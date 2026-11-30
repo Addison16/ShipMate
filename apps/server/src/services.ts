@@ -42,6 +42,7 @@ import { LocalAiService } from "./services/local-ai.js";
 import { McpService } from "./services/mcp.js";
 import { MeterService } from "./services/meters.js";
 import { type OidcDiscover, OidcService } from "./services/oidc.js";
+import { OpenRouterService } from "./services/openrouter.js";
 import { ProfileService } from "./services/profiles.js";
 import { PromptService } from "./services/prompts.js";
 import { ProviderService } from "./services/providers.js";
@@ -75,6 +76,7 @@ export interface Services {
   google: GoogleOAuthService;
   usage: UsageService;
   meters: MeterService;
+  openrouter: OpenRouterService;
   approvals: ApprovalService;
   audit: AuditService;
   skills: SkillService;
@@ -126,6 +128,8 @@ export async function createServices(
     slackPort?: SlackPort;
     /** Stand-in for OIDC discovery (tests). */
     oidcDiscover?: OidcDiscover;
+    /** Stand-in for OpenRouter's API (tests). */
+    openrouterFetch?: typeof fetch;
     /** Stand-in for Open-Meteo (tests). */
     weather?: WeatherService;
     web?: WebDeps;
@@ -182,8 +186,17 @@ export async function createServices(
     providers,
     file: join(config.dirs.pi, "plan-limits.json"),
   });
+  const openrouter = new OpenRouterService({
+    db,
+    vault,
+    settings,
+    providers,
+    ...(options.openrouterFetch ? { fetch: options.openrouterFetch } : {}),
+  });
+  await openrouter.boot();
   bridge = new Bridge({
     meters,
+    openrouter,
     themes,
     db,
     crew,
@@ -401,6 +414,7 @@ export async function createServices(
     google,
     usage,
     meters,
+    openrouter,
     approvals,
     audit,
     skills,

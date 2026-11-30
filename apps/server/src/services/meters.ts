@@ -260,6 +260,7 @@ export class MeterService {
         checkedAt: now.toISOString(),
         canCheck: false,
         note: null,
+        providerKind: r.kind,
       });
     }
     return {

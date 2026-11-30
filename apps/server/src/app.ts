@@ -33,6 +33,7 @@ import { localAiRoutes } from "./routes/local-ai.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { oidcRoutes } from "./routes/oidc.js";
 import { onboardingRoutes } from "./routes/onboarding.js";
+import { openrouterRoutes } from "./routes/openrouter.js";
 import { petRoutes } from "./routes/pets.js";
 import { profileRoutes } from "./routes/profiles.js";
 import { promptRoutes } from "./routes/prompts.js";
@@ -116,6 +117,8 @@ export async function buildApp(
     /** Stand-in for speech services (tests). */
     voiceFetch?: import("./voice/service.js").VoiceFetch;
     googleFetch?: import("./services/google-oauth.js").GoogleFetch;
+    /** Stand-in for OpenRouter's API (tests). */
+    openrouterFetch?: typeof fetch;
     /** Stand-in for image models (tests). */
     petFetch?: import("./pets/service.js").PetFetch;
     /** What "restart Shipmate" does after a restore (tests). */
@@ -233,6 +236,7 @@ export async function buildApp(
   await crewRoutes(app, services);
   await conversationRoutes(app, services);
   await limitRoutes(app, services);
+  await openrouterRoutes(app, services);
   await usageRoutes(app, services);
   await settingsRoutes(app, services);
   await onboardingRoutes(app, services);

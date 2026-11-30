@@ -49,6 +49,7 @@ export async function testApp(
     pushFetch?: PushFetch;
     voiceFetch?: VoiceFetch;
     googleFetch?: typeof fetch;
+    openrouterFetch?: typeof fetch;
     petFetch?: typeof fetch;
     codexPainter?: import("./pets/codex.js").CodexPainter;
     /** Called where a real server would restart itself (after a restore). */
@@ -92,6 +93,7 @@ export async function testApp(
     ...(options.voiceFetch ? { voiceFetch: options.voiceFetch } : {}),
     ...(options.googleFetch ? { googleFetch: options.googleFetch } : {}),
     ...(options.petFetch ? { petFetch: options.petFetch } : {}),
+    ...(options.openrouterFetch ? { openrouterFetch: options.openrouterFetch } : {}),
     ...(options.codexPainter ? { codexPainter: options.codexPainter } : {}),
     // Never the real one: it ends the process.
     restart: options.restart ?? (() => {}),

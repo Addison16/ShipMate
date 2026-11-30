@@ -4,6 +4,7 @@ import { api, errorMessage } from "../api.js";
 import { isAdmin, useUser } from "../auth.js";
 import { formatCents, formatCost } from "../lib/format.js";
 import { useResource } from "../lib/useResource.js";
+import { href } from "../router.js";
 import { Badge, Button, Card, cx, ErrorText } from "./ui.js";
 
 const fill = {
@@ -118,6 +119,14 @@ function LimitRow({
         </p>
       )}
       {limit.note && <p className="text-xs text-slate-500 dark:text-slate-400">{limit.note}</p>}
+      {everyone && limit.providerKind === "openrouter" && (
+        <a
+          href={href("/openrouter")}
+          className="inline-block text-xs font-medium text-accent-700 underline dark:text-accent-300"
+        >
+          Balance, limit and models
+        </a>
+      )}
       <ErrorText>{error}</ErrorText>
     </li>
   );

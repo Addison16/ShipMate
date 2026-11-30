@@ -8,7 +8,7 @@ import type {
 } from "@shipmate/core";
 import { type FormEvent, useCallback, useState } from "react";
 import { api, errorMessage } from "../api.js";
-import { useUser } from "../auth.js";
+import { isAdmin, useUser } from "../auth.js";
 import { ChatGptCard } from "../components/ChatGptCard.js";
 import { ClaudeCliCard } from "../components/ClaudeCliCard.js";
 import { CodexCliCard } from "../components/CodexCliCard.js";
@@ -38,6 +38,7 @@ import { cursorChoices } from "../lib/cursor-cli.js";
 import { geminiChoices } from "../lib/gemini-cli.js";
 import { groupByProvider, providerLabel } from "../lib/models.js";
 import { useResource } from "../lib/useResource.js";
+import { href } from "../router.js";
 
 const OLLAMA_URL = "http://localhost:11434/v1";
 const isSelfHosted = (auth: ProviderAuth | undefined) => auth === "none" || auth === "optional-key";
@@ -195,6 +196,7 @@ function ProviderCard({
   owner: boolean;
   onChanged: () => Promise<void>;
 }) {
+  const user = useUser();
   const selfHosted = isSelfHosted(kind?.auth) || provider.models.length > 0;
   const takesKey = kind?.auth === "api-key" || kind?.auth === "optional-key";
   const [error, setError] = useState<string | null>(null);
@@ -248,6 +250,14 @@ function ProviderCard({
             <p className="mt-1 font-mono text-xs text-slate-500 dark:text-slate-400">
               {provider.baseUrl}
             </p>
+          )}
+          {provider.kind === "openrouter" && isAdmin(user) && (
+            <a
+              href={href("/openrouter")}
+              className="mt-1 inline-block text-sm font-medium text-accent-700 underline dark:text-accent-300"
+            >
+              Balance, spending limit and models
+            </a>
           )}
         </div>
         {owner && (

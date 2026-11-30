@@ -656,6 +656,8 @@ export interface ProviderLimitDto {
   canCheck: boolean;
   /** One short line, e.g. why figures are missing. */
   note: string | null;
+  /** The provider kind for api and local rows (e.g. "openrouter"), so the page can link on. */
+  providerKind?: string;
 }
 
 export interface LimitsResponse {
@@ -1994,3 +1996,77 @@ export interface TerminalStatusDto {
   /** False when the server's settings (SHIPMATE_TERMINAL=off) keep it off. */
   allowed: boolean;
 }
+
+// ---------- OpenRouter ----------
+
+/** What OpenRouter says about the saved API key (GET /api/v1/key). Money in micro-USD. */
+export interface OpenRouterKeyDto {
+  label: string;
+  /** The key's own spending limit set on openrouter.ai; null = none. */
+  limitMicroUsd: number | null;
+  remainingMicroUsd: number | null;
+  /** How often that limit starts over ("daily", "weekly", "monthly"), or null. */
+  limitReset: string | null;
+  usedMicroUsd: number;
+  usedTodayMicroUsd: number;
+  usedWeekMicroUsd: number;
+  usedMonthMicroUsd: number;
+  freeTier: boolean;
+}
+
+export interface OpenRouterSpendRow {
+  /** Model ref, user id or crew slug; null for rows without one (e.g. a removed person). */
+  id: string | null;
+  name: string;
+  costMicroUsd: number;
+  calls: number;
+  tokens: number;
+}
+
+export interface OpenRouterResponse {
+  /** An OpenRouter API key is saved on the Providers page. */
+  configured: boolean;
+  providerId: string | null;
+  key: OpenRouterKeyDto | null;
+  keyError: string | null;
+  /** Account balance; needs a management key. Micro-USD. */
+  credits: { totalMicroUsd: number; usedMicroUsd: number; leftMicroUsd: number } | null;
+  creditsError: string | null;
+  hasManagementKey: boolean;
+  /** Shipmate's own monthly limit for OpenRouter, across everyone; null = none. */
+  budgetUsd: number | null;
+  /** This month's OpenRouter use recorded by Shipmate. */
+  spend: {
+    month: string;
+    totalMicroUsd: number;
+    byModel: OpenRouterSpendRow[];
+    byUser: OpenRouterSpendRow[];
+    byCrew: OpenRouterSpendRow[];
+  };
+  /** Model ids shown in model pickers; empty = all of them. */
+  picked: string[];
+  checkedAt: string;
+}
+
+export interface OpenRouterModelDto {
+  /** OpenRouter's id, e.g. "openai/gpt-5-mini"; the Shipmate ref is "openrouter/<id>". */
+  id: string;
+  name: string;
+  /** USD per million tokens; null when not listed. */
+  inPerMillion: number | null;
+  outPerMillion: number | null;
+  context: number | null;
+  images: boolean;
+  tools: boolean;
+  free: boolean;
+  /** Unix seconds when OpenRouter added it, for "newest first". */
+  created: number | null;
+  /** This Shipmate version can run it (it is in pi's model catalog). */
+  usable: boolean;
+}
+
+/**
+ * GET /api/openrouter → OpenRouterResponse (admins). PUT /api/openrouter/settings (owner):
+ * { budgetUsd?, models?, managementKey? }. GET /api/openrouter/models → { models, live }:
+ * OpenRouter's live list (cached for an hour), or pi's catalog when OpenRouter can't be reached.
+ */

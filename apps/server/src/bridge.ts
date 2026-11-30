@@ -89,6 +89,7 @@ import { ChatImportService, IMPORT_SOURCES } from "./services/chat-import.js";
 import type { CrewService } from "./services/crew.js";
 import type { McpService } from "./services/mcp.js";
 import type { MeterService } from "./services/meters.js";
+import type { OpenRouterService } from "./services/openrouter.js";
 import type { ProviderService } from "./services/providers.js";
 import type { SettingsService } from "./services/settings.js";
 import type { SkillService } from "./services/skills.js";
@@ -159,6 +160,8 @@ export interface BridgeDeps {
   geminiKey?: () => Promise<string | null>;
   /** Context and plan-limit meters (see MeterService). */
   meters?: MeterService;
+  /** Shipmate's own monthly limit for OpenRouter (see OpenRouterService). */
+  openrouter?: Pick<OpenRouterService, "checkBudget">;
 }
 
 /**
@@ -2267,6 +2270,10 @@ export class Bridge {
   /** A crew member's monthly ceiling (`monthlyCapUsd` in crew.yaml), across everyone. */
   async #checkCrewCap(slug: string) {
     const manifest = this.deps.crew.folder(slug).manifest;
+    if (this.deps.openrouter) {
+      const { defaultModel } = await this.deps.settings.get();
+      await this.deps.openrouter.checkBudget(this.#effectiveModel(slug, defaultModel));
+    }
     const cap = manifest.monthlyCapUsd;
     if (cap === null || cap === undefined) return;
     const row = await this.deps.crew.row(slug);
@@ -2914,7 +2921,10 @@ export class Bridge {
     }
     const available = await this.deps.providers.available();
     if (r && available.some((m) => m.provider === r.provider && m.id === r.id)) return;
-    const some = available.slice(0, 12).map((m) => `${m.provider}/${m.id}`);
+    const some = this.deps.providers
+      .offered(available)
+      .slice(0, 12)
+      .map((m) => `${m.provider}/${m.id}`);
     throw new Error(
       [
         `"${ref}" is not a model Shipmate can run.`,
@@ -2939,7 +2949,7 @@ export class Bridge {
       ...crew.map((c) => this.#effectiveModel(c.slug, settings.defaultModel)),
     ];
     const list = modelList(
-      available,
+      this.deps.providers.offered(available),
       refs.some((r) => r.startsWith("claude-code/")),
       [
         ...(refs.some((r) => r.startsWith(`${CODEX_PROVIDER}/`)) ? codexModels() : []),

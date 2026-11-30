@@ -29,6 +29,8 @@ const secretRef = (providerId: string) => `provider:${providerId}`;
 export class ProviderService {
   readonly #binder: ProviderBinder;
   #configured = new Set<string>();
+  /** OpenRouter models the owner picked to show in model pickers; empty shows them all. */
+  #openrouterPicks = new Set<string>();
 
   constructor(
     private readonly db: Db,
@@ -228,10 +230,24 @@ export class ProviderService {
     ]);
   }
 
+  /** The OpenRouter models to offer (OpenRouter page); an empty list offers all of them. */
+  setOpenRouterPicks(ids: string[]) {
+    this.#openrouterPicks = new Set(ids);
+  }
+
+  /**
+   * Leaves out OpenRouter models the owner did not pick, so pickers and the Captain's model
+   * list are not hundreds long. Crew already on such a model keep running on it.
+   */
+  offered<T extends { provider: string; id: string }>(models: readonly T[]): T[] {
+    if (!this.#openrouterPicks.size) return [...models];
+    return models.filter((m) => m.provider !== "openrouter" || this.#openrouterPicks.has(m.id));
+  }
+
   /** Every chat model pi knows, with the ones that have credentials first. */
   async models(): Promise<ModelOption[]> {
     const available = new Set((await this.available()).map((m) => `${m.provider}/${m.id}`));
-    const all = this.runtime.getModels().map((m) => ({
+    const all = this.offered(this.runtime.getModels()).map((m) => ({
       ref: `${m.provider}/${m.id}`,
       provider: m.provider,
       id: m.id,

@@ -6,6 +6,17 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **OpenRouter page.** Settings → OpenRouter (owners and admins) puts OpenRouter in one place:
+  credits left (add an optional management key, since OpenRouter only shares the balance with
+  one), what the key used today, this week and this month, and the key's own limit if it has
+  one. A monthly limit for OpenRouter stops agents on OpenRouter models once Shipmate has
+  recorded that much spend this month, alongside people's and agents' own caps. This month's
+  OpenRouter spend is broken down by model, person and agent. The model list comes live from
+  OpenRouter with prices, context size and picture support, searchable and filterable (free,
+  sees pictures, uses tools); tick the ones you want and only those show when choosing a
+  model. Models OpenRouter added after this version show "Needs an update". There is also an
+  "Add your OpenRouter key" box when none is saved, and links from the Providers and Usage pages.
+
 ## 0.4.0 — 2026-11-22
 
 - **Group chats.** In a chat's menu, Add people ticks who else in the household joins it. They

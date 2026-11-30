@@ -22,6 +22,7 @@ import { HealthPage } from "../pages/Health.js";
 import { ImportChatsPage } from "../pages/ImportChats.js";
 import { ListsPage } from "../pages/Lists.js";
 import { McpPage } from "../pages/Mcp.js";
+import { OpenRouterPage } from "../pages/OpenRouter.js";
 import { PromptsPage } from "../pages/Prompts.js";
 import { ProvidersPage } from "../pages/Providers.js";
 import { SettingsPage } from "../pages/Settings.js";
@@ -297,6 +298,9 @@ export function Shell() {
       break;
     case "providers":
       page = <ProvidersPage />;
+      break;
+    case "openrouter":
+      page = isAdmin(user) ? <OpenRouterPage /> : <NotFound />;
       break;
     case "usage":
       page = <UsagePage />;

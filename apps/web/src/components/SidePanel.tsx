@@ -1,6 +1,13 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type AppFrameMessage,
+  appFrameDocument,
+  readAppStorage,
+  writeAppStorage,
+} from "../lib/app-frame.js";
+import { appFileName, type ChatApp } from "../lib/chat-apps.js";
 import { saveTextFile } from "../lib/chat-export.js";
-import { panelFileName, panelFrameDocument } from "../lib/side-panel.js";
+import { type PanelItem, panelFileName, panelFrameDocument } from "../lib/side-panel.js";
 import { CopyButton } from "./CopyButton.js";
 import { CodeBlock, Markdown } from "./Markdown.js";
 import { useSidePanel } from "./SidePanelContext.js";
@@ -15,48 +22,82 @@ const tab = (on: boolean) =>
       : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
   );
 
+/** Phones show the panel over the whole chat; the message box is under it. */
+const narrow = () => !window.matchMedia("(min-width: 1024px)").matches;
+
 /**
- * A page, picture, document or long piece of code from a reply, opened beside the chat: a
+ * A page, picture, document, long piece of code or app from a reply, opened beside the chat: a
  * column on a wide screen, the whole screen on a phone. Renders nothing while nothing is open.
  */
 export function SidePanel() {
   const panel = useSidePanel();
-  const item = panel?.item ?? null;
-  const [source, setSource] = useState(false);
-  // A newly opened item starts on its preview.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when another item opens
-  useEffect(() => setSource(false), [item]);
+  const open = panel?.open ?? null;
+  const [full, setFull] = useState(false);
   useEffect(() => {
-    if (!item) return;
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") panel?.close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [item, panel]);
-  if (!panel || !item) return null;
-  const framed = item.kind === "page" || item.kind === "picture";
-  const hasPreview = item.kind !== "code";
+  }, [open, panel]);
+  useEffect(() => {
+    if (!open) setFull(false);
+  }, [open]);
+  if (!panel || !open) return null;
   return (
     <section
       data-side-panel
-      aria-label={`Opened beside the chat: ${item.title}`}
-      className="fixed inset-0 pt-[env(safe-area-inset-top)] lg:pt-0 z-40 flex min-w-0 flex-col bg-white lg:static lg:z-auto lg:w-[46%] lg:max-w-3xl lg:shrink-0 lg:border-l lg:border-slate-200 dark:bg-slate-900 lg:dark:border-slate-800"
+      aria-label={`Opened beside the chat: ${open.kind === "app" ? open.app.title : open.item.title}`}
+      className={cx(
+        "fixed inset-0 pt-[env(safe-area-inset-top)] z-40 flex min-w-0 flex-col bg-white dark:bg-slate-900",
+        !full &&
+          "lg:static lg:pt-0 lg:z-auto lg:w-[46%] lg:max-w-3xl lg:shrink-0 lg:border-l lg:border-slate-200 lg:dark:border-slate-800",
+      )}
     >
-      <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{item.title}</h2>
-        <button
-          type="button"
-          onClick={panel.close}
-          className={cx(
-            "rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800",
-            focusRing,
-          )}
-        >
-          Close
-        </button>
-      </div>
-      <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 px-2 py-1.5 dark:border-slate-800">
+      {open.kind === "app" ? (
+        <AppView app={open.app} full={full} setFull={setFull} />
+      ) : (
+        <ItemView item={open.item} />
+      )}
+    </section>
+  );
+}
+
+function Header({ title, children }: { title: string; children?: ReactNode }) {
+  const panel = useSidePanel();
+  return (
+    <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+      <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+      {children}
+      <button
+        type="button"
+        onClick={panel?.close}
+        className={cx(
+          "rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800",
+          focusRing,
+        )}
+      >
+        Close
+      </button>
+    </div>
+  );
+}
+
+const toolbar =
+  "flex flex-wrap items-center gap-1 border-b border-slate-200 px-2 py-1.5 dark:border-slate-800";
+
+function ItemView({ item }: { item: PanelItem }) {
+  const [source, setSource] = useState(false);
+  // A newly opened item starts on its preview.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when another item opens
+  useEffect(() => setSource(false), [item]);
+  const framed = item.kind === "page" || item.kind === "picture";
+  const hasPreview = item.kind !== "code";
+  return (
+    <>
+      <Header title={item.title} />
+      <div className={toolbar}>
         {hasPreview && (
           <>
             <button
@@ -111,6 +152,192 @@ export function SidePanel() {
           </div>
         )}
       </div>
-    </section>
+    </>
+  );
+}
+
+/**
+ * One of the chat's apps, running. Later versions of it (the agent sent it again under the same
+ * title) can be picked; while the newest is showing, a newer one replaces it as it arrives.
+ */
+function AppView({
+  app,
+  full,
+  setFull,
+}: {
+  app: ChatApp;
+  full: boolean;
+  setFull: (full: boolean) => void;
+}) {
+  const panel = useSidePanel();
+  const all = panel?.apps ?? [];
+  const versions = useMemo(() => all.filter((v) => v.key === app.key), [all, app.key]);
+  // null: follow the newest version.
+  const [picked, setPicked] = useState<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a newly opened app picks its own version
+  useEffect(() => {
+    const at = versions.findLastIndex((v) => v.text === app.text);
+    setPicked(at === -1 || at === versions.length - 1 ? null : at);
+  }, [app]);
+  const index = picked ?? versions.length - 1;
+  const shown: ChatApp = versions[index] ?? app;
+  const [source, setSource] = useState(false);
+  const [run, setRun] = useState(0);
+  const askChange = () => {
+    panel?.compose(`Change the "${shown.title}" app: `);
+    if (narrow()) panel?.close();
+  };
+  return (
+    <>
+      <Header title={shown.title}>
+        {versions.length > 1 && (
+          <label className="shrink-0">
+            <span className="sr-only">Version</span>
+            <select
+              value={index}
+              onChange={(e) => {
+                const at = Number(e.target.value);
+                setPicked(at === versions.length - 1 ? null : at);
+              }}
+              className={cx(
+                "rounded-md border border-control bg-white py-1 pr-7 pl-2 text-sm dark:bg-slate-900",
+                focusRing,
+              )}
+            >
+              {versions.map((v, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: one message can hold the same app twice
+                <option key={`${v.messageId}-${i}`} value={i}>
+                  {`Version ${i + 1}${i === versions.length - 1 ? " (latest)" : ""}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </Header>
+      <div className={toolbar}>
+        <button
+          type="button"
+          aria-pressed={!source}
+          className={tab(!source)}
+          onClick={() => setSource(false)}
+        >
+          App
+        </button>
+        <button
+          type="button"
+          aria-pressed={source}
+          className={tab(source)}
+          onClick={() => setSource(true)}
+        >
+          Code
+        </button>
+        <span className="flex-1" />
+        {source ? (
+          <>
+            <CopyButton
+              text={shown.text}
+              label="Copy"
+              className="text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            />
+            <button
+              type="button"
+              className={tab(false)}
+              onClick={() => saveTextFile(appFileName(shown), shown.text)}
+            >
+              Save
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={tab(false)}
+              onClick={() => setRun((n) => n + 1)}
+              title="Start the app again"
+            >
+              Restart
+            </button>
+            <button
+              type="button"
+              className={cx(tab(false), "max-lg:hidden")}
+              aria-pressed={full}
+              onClick={() => setFull(!full)}
+            >
+              {full ? "Side view" : "Full screen"}
+            </button>
+          </>
+        )}
+        {panel && (
+          <button
+            type="button"
+            className={cx(tab(false), "text-accent-700 dark:text-accent-300")}
+            onClick={askChange}
+          >
+            Change…
+          </button>
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto" style={{ paddingBottom: "var(--safe-bottom)" }}>
+        {source ? (
+          <div className="p-2">
+            <CodeBlock lang={shown.lang} text={shown.text} />
+          </div>
+        ) : (
+          <AppFrame key={`${shown.key}-${index}-${run}`} app={shown} scope={panel?.scope ?? ""} />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The locked frame an app runs in, and the two things it may ask of the page around it. */
+function AppFrame({ app, scope }: { app: ChatApp; scope: string }) {
+  const panel = useSidePanel();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [doc, setDoc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    appFrameDocument(app, readAppStorage(scope, app.key)).then(
+      (d) => live && setDoc(d),
+      (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [app, scope]);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      // Only this app's own frame is listened to; it can save its data or ask for a fix.
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const msg = e.data as Partial<AppFrameMessage> | null;
+      if (msg?.type === "shipmate-app:storage") {
+        writeAppStorage(scope, app.key, msg.data);
+      } else if (msg?.type === "shipmate-app:fix" && typeof msg.error === "string") {
+        panel?.compose(
+          `The "${app.title}" app shows this error:\n${msg.error.slice(0, 1000)}\nPlease fix it.`,
+        );
+        if (narrow()) panel?.close();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [app, scope, panel]);
+  if (error) {
+    return <p className="p-4 text-sm text-red-700 dark:text-red-300">Could not start: {error}</p>;
+  }
+  if (doc === null) {
+    return <p className="p-4 text-sm text-slate-500 dark:text-slate-400">Starting…</p>;
+  }
+  return (
+    // No same-origin and no network: the app runs on its own, apart from Shipmate.
+    <iframe
+      ref={frame}
+      title={app.title}
+      sandbox="allow-scripts allow-forms allow-modals"
+      referrerPolicy="no-referrer"
+      srcDoc={doc}
+      className="h-full w-full border-0 bg-white"
+    />
   );
 }

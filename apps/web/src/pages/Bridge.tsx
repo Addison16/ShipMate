@@ -12,6 +12,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -37,7 +38,7 @@ import { PeopleDialog } from "../components/PeopleDialog.js";
 import { PetDock } from "../components/Pet.js";
 import { ShareDialog } from "../components/ShareDialog.js";
 import { SidePanel } from "../components/SidePanel.js";
-import { SidePanelProvider } from "../components/SidePanelContext.js";
+import { SidePanelProvider, useSidePanel } from "../components/SidePanelContext.js";
 import { SlashMenu, slashItems } from "../components/SlashMenu.js";
 import { TaskBanner, TasksSheet, TasksStrip, TaskTag } from "../components/Tasks.js";
 import { TimelineView } from "../components/Timeline.js";
@@ -52,6 +53,7 @@ import {
   IconButton,
 } from "../components/ui.js";
 import { MicButton, speaker, useHandsFree, useVoiceStatus } from "../components/Voice.js";
+import { appVersions } from "../lib/chat-apps.js";
 import { chatFileName, chatMarkdown, saveTextFile } from "../lib/chat-export.js";
 import { formatTime } from "../lib/format.js";
 import { enterAddsLine } from "../lib/keyboard.js";
@@ -774,6 +776,41 @@ function Thread({
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // Apps the crew wrote here, for their versions, and the message box for "Change…" and "Fix it".
+  const panel = useSidePanel();
+  const setApps = panel?.setApps;
+  const setComposer = panel?.setComposer;
+  const openApp = panel?.openApp;
+  const replies = useMemo(
+    () =>
+      state.items.flatMap((it) =>
+        it.kind === "message" && it.message.author.kind === "crew"
+          ? [{ id: it.message.id, text: it.message.content }]
+          : [],
+      ),
+    [state.items],
+  );
+  const versions = useMemo(() => appVersions(replies), [replies]);
+  useEffect(() => setApps?.(versions), [versions, setApps]);
+  useEffect(() => {
+    setComposer?.((next) => {
+      setText(next);
+      requestAnimationFrame(() => {
+        const box = inputRef.current;
+        box?.focus();
+        box?.setSelectionRange(next.length, next.length);
+      });
+    });
+    return () => setComposer?.(null);
+  }, [setComposer, setText]);
+  // A new app (or a new version) opens by itself beside the chat on a wide screen.
+  useServerEvents((event) => {
+    if (event.type !== "message" || event.conversationId !== conversationId) return;
+    if (event.message.author.kind !== "crew" || !openApp) return;
+    const fresh = appVersions([{ id: event.message.id, text: event.message.content }]).at(-1);
+    if (fresh && window.matchMedia("(min-width: 1024px)").matches) openApp(fresh);
+  });
 
   function onScroll() {
     const el = scroller.current;

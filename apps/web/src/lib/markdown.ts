@@ -14,7 +14,8 @@ export type Inline =
 
 export type Block =
   | { t: "p"; children: Inline[] }
-  | { t: "code"; lang: string; text: string }
+  /** `open`: the closing fence has not come yet (a reply still being written). */
+  | { t: "code"; lang: string; text: string; open?: boolean }
   | { t: "heading"; level: 1 | 2 | 3; children: Inline[] }
   | {
       t: "list";
@@ -149,8 +150,14 @@ export function parseMarkdown(src: string): Block[] {
         body.push(lines[i] ?? "");
         i++;
       }
+      const open = i >= lines.length;
       i++; // closing fence (or end of input while streaming)
-      blocks.push({ t: "code", lang: fence[2] ?? "", text: body.join("\n") });
+      blocks.push({
+        t: "code",
+        lang: fence[2] ?? "",
+        text: body.join("\n"),
+        ...(open ? { open: true } : {}),
+      });
       continue;
     }
     if (!line.trim()) {

@@ -6,6 +6,20 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Apps in the chat.** Ask any agent for an app, game, calculator or tracker and it shows up as
+  an app card in the reply. Open runs it beside the chat (full screen on a phone, with a Full
+  screen button on a computer); Code shows what it is made of; Restart starts it again. Asking
+  for a change makes a new version under the same title, and the version picker goes back to
+  older ones. A new app opens by itself on a wide screen. Apps are a whole HTML page or a React
+  component; React and Tailwind are built in (CDN script tags for them are swapped for the
+  built-in copies, and `text/babel` scripts are compiled), and `localStorage` works and is kept
+  on this device per chat and app (up to 512 KB). Apps run in the same locked frame as other
+  previews: no network, no access to Shipmate or its sign-in. When an app breaks, a bar shows
+  the error with Fix it, which puts the error in the message box for the agent. Every engine is
+  told how to write them, in chats read in the web app. Known limits: an app's saved data stays
+  in this browser (also for a private chat after it ends), and other libraries from the internet
+  cannot load. See docs/chat-apps.md.
+
 - **OpenRouter page.** Settings → OpenRouter (owners and admins) puts OpenRouter in one place:
   credits left (add an optional management key, since OpenRouter only shares the balance with
   one), what the key used today, this week and this month, and the key's own limit if it has

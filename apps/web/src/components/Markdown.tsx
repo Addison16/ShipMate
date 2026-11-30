@@ -1,4 +1,5 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
+import { type ChatApp, chatApp } from "../lib/chat-apps.js";
 import { highlight, type TokenKind } from "../lib/highlight.js";
 import { type Block, type Inline, parseMarkdown, type TableAlign } from "../lib/markdown.js";
 import { panelItem } from "../lib/side-panel.js";
@@ -70,12 +71,25 @@ export function CodeBlock({
   lang,
   text,
   openable = false,
+  writing = false,
 }: {
   lang: string;
   text: string;
-  /** In a chat reply: offer to open a page, document or long code beside the chat. */
+  /** In a chat reply: run an app, or offer to open a page, document or long code beside the chat. */
   openable?: boolean;
+  /** The reply is still writing this block. */
+  writing?: boolean;
 }) {
+  const panel = useSidePanel();
+  const app = useMemo(
+    () => (openable && panel ? chatApp(lang, text) : null),
+    [openable, panel, lang, text],
+  );
+  if (app) return <AppCard app={app} writing={writing} />;
+  return <PlainCode lang={lang} text={text} openable={openable} />;
+}
+
+function PlainCode({ lang, text, openable }: { lang: string; text: string; openable: boolean }) {
   const tokens = useMemo(() => highlight(text, lang), [text, lang]);
   const panel = useSidePanel();
   const item = useMemo(
@@ -91,7 +105,7 @@ export function CodeBlock({
           {item && panel && (
             <button
               type="button"
-              onClick={() => panel.open(item)}
+              onClick={() => panel.openItem(item)}
               aria-label={`Open ${item.title} beside the chat`}
               className={cx(
                 "inline-flex min-h-7 items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium text-white hover:bg-white/10",
@@ -123,12 +137,82 @@ export function CodeBlock({
   );
 }
 
+/**
+ * An app in a reply: a card to run it beside the chat (full screen on a phone), with its code
+ * folded away. Versions of the app are numbered in the order they came.
+ */
+function AppCard({ app, writing }: { app: ChatApp; writing: boolean }) {
+  const panel = useSidePanel();
+  const [code, setCode] = useState(false);
+  const versions = panel?.apps.filter((v) => v.key === app.key) ?? [];
+  const at = versions.findIndex((v) => v.text === app.text);
+  const lines = app.text.split("\n").length;
+  return (
+    <div className="not-prose overflow-hidden rounded-lg border border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+      <div className="flex items-center gap-3 p-2.5">
+        <span
+          aria-hidden="true"
+          className="grid size-10 shrink-0 place-items-center rounded-md bg-accent-700/10 text-accent-700 dark:bg-accent-400/15 dark:text-accent-300"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <path d="M3 8.5h18M7 6.25h.01M9.5 6.25h.01M9 13l-2 2 2 2M15 13l2 2-2 2" />
+          </svg>
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{app.title}</span>
+          <span className="block text-xs text-slate-500 dark:text-slate-400">
+            {writing
+              ? `Writing… ${lines} lines`
+              : `App${versions.length > 1 && at !== -1 ? ` · version ${at + 1}` : ""}`}
+          </span>
+        </span>
+        <button
+          type="button"
+          disabled={writing}
+          onClick={() => panel?.openApp(app)}
+          aria-label={`Open the ${app.title} app`}
+          className={cx(
+            "min-h-9 shrink-0 rounded-md bg-accent-700 px-3.5 text-sm font-medium text-white shadow-sm hover:bg-accent-800 disabled:opacity-50 dark:bg-accent-600 dark:hover:bg-accent-700",
+            focusRing,
+          )}
+        >
+          Open
+        </button>
+      </div>
+      <button
+        type="button"
+        aria-expanded={code}
+        onClick={() => setCode(!code)}
+        className={cx(
+          "flex w-full items-center gap-1 border-t border-slate-200 px-3 py-1.5 text-left text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800",
+          focusRing,
+        )}
+      >
+        <span aria-hidden="true">{code ? "▾" : "▸"}</span>
+        {code ? "Hide code" : "Show code"}
+      </button>
+      {code && <PlainCode lang={app.lang} text={app.text} openable={false} />}
+    </div>
+  );
+}
+
 function renderBlock(b: Block, key: number): ReactNode {
   switch (b.t) {
     case "p":
       return <p key={key}>{renderInline(b.children)}</p>;
     case "code":
-      return <CodeBlock key={key} lang={b.lang} text={b.text} openable />;
+      return <CodeBlock key={key} lang={b.lang} text={b.text} openable writing={b.open} />;
     case "hr":
       return <hr key={key} className="border-slate-200 dark:border-slate-700" />;
     case "table":

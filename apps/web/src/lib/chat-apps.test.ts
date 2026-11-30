@@ -63,3 +63,13 @@ describe("apps in a chat", () => {
     expect(react && appFileName(react)).toBe("app.tsx");
   });
 });
+
+describe("Tailwind in page apps", () => {
+  it("is spotted from its class names alone", async () => {
+    const { usesTailwind } = await import("./app-frame.js");
+    expect(
+      usesTailwind('<div class="flex items-center gap-2 p-4 rounded-xl bg-slate-100">x</div>'),
+    ).toBe(true);
+    expect(usesTailwind('<div class="card"><p class="note big">x</p></div>')).toBe(false);
+  });
+});

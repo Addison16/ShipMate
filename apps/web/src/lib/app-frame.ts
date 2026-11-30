@@ -43,15 +43,18 @@ function helperScript(saved: Record<string, string>): string {
 var data=${JSON.stringify(saved).replace(/</g, "\\u003c")};
 var timer=null;
 function save(){clearTimeout(timer);timer=setTimeout(function(){parent.postMessage({type:"shipmate-app:storage",data:data},"*")},150)}
-function store(keep){var s={};
-Object.defineProperties(s,{
-getItem:{value:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(keep,k)?keep[k]:null}},
-setItem:{value:function(k,v){keep[String(k)]=String(v);if(keep===data)save()}},
-removeItem:{value:function(k){delete keep[String(k)];if(keep===data)save()}},
-clear:{value:function(){for(var k in keep)delete keep[k];if(keep===data)save()}},
-key:{value:function(i){return Object.keys(keep)[i]||null}},
-length:{get:function(){return Object.keys(keep).length}}});
-return new Proxy(s,{get:function(t,p){if(p in t)return t[p];return typeof p==="string"?t.getItem(p):undefined},set:function(t,p,v){t.setItem(p,v);return true},deleteProperty:function(t,p){t.removeItem(p);return true},ownKeys:function(){return Object.keys(keep)},getOwnPropertyDescriptor:function(t,p){return Object.prototype.hasOwnProperty.call(keep,p)?{value:keep[p],enumerable:true,configurable:true}:undefined}})}
+function store(keep){
+// The methods live on a prototype, so the stand-in's own keys are exactly the saved ones and
+// Object.keys(localStorage) or JSON.stringify(localStorage) work as in a browser.
+var proto=Object.create(null);
+proto.getItem=function(k){k=String(k);return Object.prototype.hasOwnProperty.call(keep,k)?keep[k]:null};
+proto.setItem=function(k,v){keep[String(k)]=String(v);if(keep===data)save()};
+proto.removeItem=function(k){delete keep[String(k)];if(keep===data)save()};
+proto.clear=function(){for(var k in keep)delete keep[k];if(keep===data)save()};
+proto.key=function(i){return Object.keys(keep)[i]||null};
+Object.defineProperty(proto,"length",{get:function(){return Object.keys(keep).length}});
+var s=Object.create(proto);
+return new Proxy(s,{get:function(t,p){if(p in proto)return proto[p];return typeof p==="string"?proto.getItem(p):undefined},set:function(t,p,v){proto.setItem(p,v);return true},deleteProperty:function(t,p){proto.removeItem(p);return true},has:function(t,p){return p in proto||Object.prototype.hasOwnProperty.call(keep,p)},ownKeys:function(){return Object.keys(keep)},getOwnPropertyDescriptor:function(t,p){return Object.prototype.hasOwnProperty.call(keep,p)?{value:keep[p],enumerable:true,configurable:true,writable:true}:undefined}})}
 try{Object.defineProperty(window,"localStorage",{value:store(data),configurable:true})}catch(e){}
 try{Object.defineProperty(window,"sessionStorage",{value:store({}),configurable:true})}catch(e){}
 var shown={};
@@ -79,6 +82,22 @@ const TAILWIND_SRC = /^https?:\/\/(cdn\.tailwindcss\.com|[^/]+\/(npm\/)?@tailwin
 const REACT_SRC =
   /\/(react|react-dom)(@[^/]*)?\/(umd|dist|cjs)\/|\/react(-dom)?\/[\d.]+\/|\/(react|react-dom)(\.production|\.development)/i;
 const BABEL_SRC = /babel/i;
+
+/** Class names only Tailwind gives meaning to; a few of them mean the page was written for it. */
+const TAILWIND_CLASS =
+  /^(?:-?[mp][xytrbl]?-\d|gap-\d|space-[xy]-\d|text-(?:xs|sm|base|lg|\dxl|[a-z]+-\d{2,3})|bg-[a-z]+-\d{2,3}|border-[a-z]+-\d{2,3}|rounded(?:-[a-z0-9]+)?|shadow(?:-[a-z]+)?|font-(?:bold|semibold|medium)|items-center|justify-(?:center|between)|[wh]-(?:\d|full|screen)|min-h-screen|max-w-[a-z0-9]+|grid-cols-\d|(?:sm|md|lg|hover|dark):\S+)$/;
+
+/** Whether a page leans on Tailwind classes without loading Tailwind itself. */
+export function usesTailwind(html: string): boolean {
+  const seen = new Set<string>();
+  for (const m of html.matchAll(/\bclass(?:Name)?\s*=\s*["']([^"']*)["']/gi)) {
+    for (const name of (m[1] ?? "").split(/\s+/)) {
+      if (TAILWIND_CLASS.test(name)) seen.add(name);
+      if (seen.size >= 3) return true;
+    }
+  }
+  return false;
+}
 
 type Transform = (code: string, opts: { typescript: boolean; module: boolean }) => string;
 
@@ -146,7 +165,8 @@ async function reactDocument(app: ChatApp, head: string): Promise<string> {
 async function htmlDocument(app: ChatApp, head: string): Promise<string> {
   const scripts = [...app.text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
   const srcOf = (attrs: string) => /\bsrc\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1] ?? "";
-  const wantsTailwind = scripts.some((m) => TAILWIND_SRC.test(srcOf(m[1] ?? "")));
+  const wantsTailwind =
+    scripts.some((m) => TAILWIND_SRC.test(srcOf(m[1] ?? ""))) || usesTailwind(app.text);
   const wantsReact = scripts.some((m) => {
     const src = srcOf(m[1] ?? "");
     return (src && REACT_SRC.test(src)) || /type\s*=\s*["']?text\/babel/i.test(m[1] ?? "");

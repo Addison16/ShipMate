@@ -173,13 +173,18 @@ function AppView({
   const all = panel?.apps ?? [];
   const versions = useMemo(() => all.filter((v) => v.key === app.key), [all, app.key]);
   // null: follow the newest version.
-  const [picked, setPicked] = useState<number | null>(null);
+  // Kept by which message it came in, so loading older messages above does not change it.
+  const [picked, setPicked] = useState<{ messageId: string; text: string } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a newly opened app picks its own version
   useEffect(() => {
     const at = versions.findLastIndex((v) => v.text === app.text);
-    setPicked(at === -1 || at === versions.length - 1 ? null : at);
+    const v = versions[at];
+    setPicked(!v || at === versions.length - 1 ? null : { messageId: v.messageId, text: v.text });
   }, [app]);
-  const index = picked ?? versions.length - 1;
+  const at = picked
+    ? versions.findIndex((v) => v.messageId === picked.messageId && v.text === picked.text)
+    : -1;
+  const index = at === -1 ? versions.length - 1 : at;
   const shown: ChatApp = versions[index] ?? app;
   const [source, setSource] = useState(false);
   const [run, setRun] = useState(0);
@@ -196,8 +201,11 @@ function AppView({
             <select
               value={index}
               onChange={(e) => {
-                const at = Number(e.target.value);
-                setPicked(at === versions.length - 1 ? null : at);
+                const i = Number(e.target.value);
+                const v = versions[i];
+                setPicked(
+                  !v || i === versions.length - 1 ? null : { messageId: v.messageId, text: v.text },
+                );
               }}
               className={cx(
                 "rounded-md border border-control bg-white py-1 pr-7 pl-2 text-sm dark:bg-slate-900",
@@ -283,7 +291,11 @@ function AppView({
             <CodeBlock lang={shown.lang} text={shown.text} />
           </div>
         ) : (
-          <AppFrame key={`${shown.key}-${index}-${run}`} app={shown} scope={panel?.scope ?? ""} />
+          <AppFrame
+            key={`${shown.key}-${versions[index]?.messageId ?? ""}-${shown.text.length}-${run}`}
+            app={shown}
+            scope={panel?.scope ?? ""}
+          />
         )}
       </div>
     </>

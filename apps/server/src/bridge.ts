@@ -2128,9 +2128,12 @@ export class Bridge {
     // A crew member whose model cannot see images hands this one turn to a model that can.
     let images = options.images ?? [];
     const own = session.session.model ?? session.model;
+    // Checked on the model this turn really runs on, after any fallback.
+    await this.deps.openrouter?.checkBudget(`${own.provider}/${own.id}`);
     let restore: Model<Api> | undefined;
     if (images.length && !own.input.includes("image")) {
       const vision = await this.#visionModel(own);
+      if (vision) await this.deps.openrouter?.checkBudget(`${vision.provider}/${vision.id}`);
       if (
         vision &&
         (await session.session.setModel(vision).then(
@@ -2270,10 +2273,6 @@ export class Bridge {
   /** A crew member's monthly ceiling (`monthlyCapUsd` in crew.yaml), across everyone. */
   async #checkCrewCap(slug: string) {
     const manifest = this.deps.crew.folder(slug).manifest;
-    if (this.deps.openrouter) {
-      const { defaultModel } = await this.deps.settings.get();
-      await this.deps.openrouter.checkBudget(this.#effectiveModel(slug, defaultModel));
-    }
     const cap = manifest.monthlyCapUsd;
     if (cap === null || cap === undefined) return;
     const row = await this.deps.crew.row(slug);

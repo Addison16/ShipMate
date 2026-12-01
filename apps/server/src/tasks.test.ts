@@ -331,6 +331,9 @@ describe.skipIf(!db)("background tasks: the Captain as orchestrator", () => {
     });
     const chat = await open();
     await chat.send("Compare kettles");
+    // Each round is a new task and a new Captain turn; on a slow machine the gap between them
+    // can outlast settled()'s pause, so wait for the refusal that ends the rounds.
+    await until(() => refused !== "", 20_000);
     await chat.settled();
     chat.ws.terminate();
     // The first result and each of the three sent back; the fourth try is refused.

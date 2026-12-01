@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { type AppVersion, appFileName, type ChatApp } from "../lib/chat-apps.js";
 import { saveTextFile } from "../lib/chat-export.js";
 import { runningId } from "../lib/running-apps.js";
@@ -181,14 +182,20 @@ function AppView({
     setPick({ app, picked });
   }
   const setPicked = (next: Picked) => setPick({ app, picked: next });
-  const at = picked
+  let at = picked
     ? versions.findIndex((v) => v.messageId === picked.messageId && v.text === picked.text)
     : -1;
+  if (picked && at === -1) at = versions.findLastIndex((v) => v.text === picked.text);
+  // The opened code is not among the chat's versions (yet: the chat is still loading, or the
+  // message is further up than what is loaded). Show exactly what was opened, so an app that is
+  // running in that version is brought back as it is rather than swapped for the newest.
+  const pending = !!picked && at === -1;
+  if (picked && at !== -1 && at === versions.length - 1) setPick({ app, picked: null });
   const index = at === -1 ? versions.length - 1 : at;
-  const shown: ChatApp = versions[index] ?? app;
+  const shown: ChatApp = pending ? app : (versions[index] ?? app);
   const [source, setSource] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const version = versions[index];
+  const version = pending ? undefined : versions[index];
   const runner = useRunningApps();
   const scope = panel?.scope ?? "";
   const id = runningId(scope, shown.key);
@@ -305,14 +312,22 @@ function AppView({
           </button>
         )}
       </div>
-      {sharing && version && panel?.scope && (
-        <ShareAppDialog
-          app={version}
-          versions={versions}
-          conversationId={panel.scope}
-          onClose={() => setSharing(false)}
-        />
-      )}
+      {sharing &&
+        version &&
+        panel?.scope &&
+        // On the page itself, not inside the panel: the running app's frame floats over the
+        // panel and would cover a dialog kept in it.
+        createPortal(
+          <div className="text-slate-900 dark:text-slate-100">
+            <ShareAppDialog
+              app={version}
+              versions={versions}
+              conversationId={panel.scope}
+              onClose={() => setSharing(false)}
+            />
+          </div>,
+          document.body,
+        )}
       <div className="min-h-0 flex-1 overflow-auto" style={{ paddingBottom: "var(--safe-bottom)" }}>
         {source ? (
           <div className="p-2">
@@ -341,5 +356,6 @@ type Picked = { messageId: string; text: string } | null;
 function pickedFor(app: ChatApp, versions: AppVersion[]): Picked {
   const at = versions.findLastIndex((v) => v.text === app.text);
   const v = versions[at];
-  return !v || at === versions.length - 1 ? null : { messageId: v.messageId, text: v.text };
+  if (!v) return { messageId: "", text: app.text };
+  return at === versions.length - 1 ? null : { messageId: v.messageId, text: v.text };
 }

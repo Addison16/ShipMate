@@ -241,17 +241,9 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
   }
 
   const canDirect = directCandidates(crewList).length > 0;
-  // An app whose chat is gone (deleted, or a private chat that ended) stops with it.
-  const runner = useRunningApps();
-  const runningApps = runner?.running;
-  const stopChat = runner?.stopChat;
-  const chats = conversations.data;
-  useEffect(() => {
-    if (!chats || !runningApps || !stopChat) return;
-    for (const r of runningApps) {
-      if (r.scope !== conversationId && !chats.some((c) => c.id === r.scope)) stopChat(r.scope);
-    }
-  }, [chats, runningApps, stopChat, conversationId]);
+  // An app stops with its chat when the chat is deleted or ended here. (Not being in the chat
+  // list proves nothing: task chats and chats from other places are not in it.)
+  const stopChat = useRunningApps()?.stopChat;
   const crewName = useCrewName();
   const t = useThemeText();
   const captainName = crewName(crewList.find((m) => m.captain)?.name ?? "Captain");
@@ -380,6 +372,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
                         }
                         onPinned={() => void conversations.reload()}
                         onDeleted={() => {
+                          stopChat?.(c.id);
                           conversations.setData(
                             (conversations.data ?? []).filter((x) => x.id !== c.id),
                           );
@@ -438,6 +431,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
                 }
                 onPinned={() => void conversations.reload()}
                 onDeleted={() => {
+                  if (conversationId) stopChat?.(conversationId);
                   conversations.setData(
                     (conversations.data ?? []).filter((x) => x.id !== conversationId),
                   );

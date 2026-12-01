@@ -31,12 +31,16 @@ var st=window.setTimeout,si=window.setInterval,ct=window.clearTimeout,ci=window.
 var raf=window.requestAnimationFrame,caf=window.cancelAnimationFrame;
 var now=performance.now.bind(performance);
 function call(fn,args){if(typeof fn==="function")fn.apply(window,args);else(0,eval)(String(fn))}
-window.setTimeout=function(fn,ms){var args=[].slice.call(arguments,2);
-var id=st(function(){if(paused)held.push({id:"t"+id,go:function(){call(fn,args)}});else call(fn,args)},ms);return id};
-window.clearTimeout=function(id){if(paused)dead["t"+id]=1;ct(id)};
+// Timeouts are kept here so a pause can stop their clocks: what is left of each wait is
+// remembered and counted down again after the pause. Their ids start high, clear of intervals'.
+var timers={},next=1e9;
+function arm(t,ms){t.due=now()+ms;t.n=st(function(){delete timers[t.id];call(t.fn,t.args)},ms)}
+window.setTimeout=function(fn,ms){ms=Math.max(0,+ms||0);
+var t={id:next++,fn:fn,args:[].slice.call(arguments,2),left:ms};timers[t.id]=t;if(!paused)arm(t,ms);return t.id};
+window.clearTimeout=function(id){var t=timers[id];if(t){ct(t.n);delete timers[id]}else ct(id)};
 window.setInterval=function(fn,ms){var args=[].slice.call(arguments,2);
 return si(function(){if(!paused)call(fn,args)},ms)};
-window.clearInterval=function(id){ci(id)};
+window.clearInterval=function(id){if(timers[id])window.clearTimeout(id);else ci(id)};
 window.requestAnimationFrame=function(fn){
 var id=raf(function(t){if(paused)held.push({id:"f"+id,frame:fn});else fn(t-lost)});return id};
 window.cancelAnimationFrame=function(id){if(paused)dead["f"+id]=1;caf(id)};
@@ -46,6 +50,7 @@ var sounds=[],stopped=[];
 var W=function(o){var c=new C(o);sounds.push(c);return c};W.prototype=C.prototype;
 try{window[n]=W}catch(e){}});
 function pause(){if(paused)return;paused=true;since=now();
+Object.keys(timers).forEach(function(k){var t=timers[k];ct(t.n);t.left=Math.max(0,t.due-since)});
 stopped=[].filter.call(document.querySelectorAll("audio,video"),function(m){return !m.paused});
 stopped.forEach(function(m){try{m.pause()}catch(e){}});
 sounds.forEach(function(c){try{if(c.state==="running"){c.__held=1;c.suspend()}}catch(e){}});
@@ -55,7 +60,8 @@ stopped.forEach(function(m){try{var p=m.play();if(p&&p.catch)p.catch(function(){
 sounds.forEach(function(c){try{if(c.__held){c.__held=0;c.resume()}}catch(e){}});
 var run=held,skip=dead;held=[];dead={};
 run.forEach(function(h){if(skip[h.id])return;
-if(h.frame)raf(function(t){h.frame(t-lost)});else st(h.go,0)});
+raf(function(t){h.frame(t-lost)})});
+Object.keys(timers).forEach(function(k){arm(timers[k],timers[k].left)});
 window.dispatchEvent(new Event("shipmate:resume"))}
 window.addEventListener("message",function(e){if(e.source!==parent||!e.data)return;
 if(e.data.type==="shipmate-app:pause")pause();else if(e.data.type==="shipmate-app:resume")resume()});

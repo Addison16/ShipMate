@@ -89,6 +89,8 @@ export interface ManifestForm {
   monthlyCapUsd: number | null;
   visibility: "shared" | "private";
   captain: boolean;
+  /** The coordinator only: every tool, server and skill, and the crew's files (see core). */
+  fullAccess: boolean;
   avatar: string;
 }
 
@@ -136,6 +138,7 @@ export function readManifestForm(yaml: string): ReadResult {
       monthlyCapUsd: m.monthlyCapUsd,
       visibility: m.visibility,
       captain: m.captain,
+      fullAccess: m.fullAccess,
       avatar: m.avatar ?? "",
     },
   };
@@ -202,6 +205,7 @@ export function applyManifestForm(yaml: string, form: ManifestForm): string {
   scalar("monthlyCapUsd", form.monthlyCapUsd, old.monthlyCapUsd);
   scalar("visibility", form.visibility, old.visibility);
   scalar("captain", form.captain, old.captain);
+  scalar("fullAccess", form.fullAccess, old.fullAccess);
   optional(["avatar"], form.avatar, old.avatar);
 
   return doc.toString({ flowCollectionPadding: false });

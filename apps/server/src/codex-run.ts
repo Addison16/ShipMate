@@ -37,8 +37,24 @@ export function setCodexSandboxAvailable(works: boolean | undefined) {
   sandboxCheck = works === undefined ? undefined : Promise.resolve(works);
 }
 
-/** Folders under the data folder that only Shipmate reads (secrets, sign-ins, people's files). */
-const PRIVATE_DIRS = ["pi", "claude", "cursor", "gemini", "mcp", "files", "backups"];
+/**
+ * Folders under the data folder that only Shipmate reads: sign-ins, people's files and
+ * documents, project checkouts, logs and backups.
+ */
+const PRIVATE_DIRS = [
+  "pi",
+  "claude",
+  "cursor",
+  "gemini",
+  "mcp",
+  "files",
+  "documents",
+  "workspaces",
+  "logs",
+  "backups",
+];
+/** Per-person parts of each crew folder: memories and chat sessions. */
+const PRIVATE_CREW_DIRS = ["memory", "sessions"];
 
 export class CodexUnsandboxedError extends Error {
   constructor(root: boolean) {
@@ -99,14 +115,23 @@ async function unsandboxed(
   };
 }
 
-async function closePrivateDirs() {
+/**
+ * Close Shipmate's private files to the CLI user: the folders above, the encryption key, and
+ * every crew member's memories and sessions. Only what root owns is changed, so a crew folder
+ * handed to the CLI user (a Codex crew member that edits) keeps working.
+ */
+export async function closePrivateDirs() {
   const data = process.env.SHIPMATE_DATA_DIR?.trim() || "/data";
-  for (const name of PRIVATE_DIRS) {
-    const dir = join(data, name);
-    const s = await lstat(dir).catch(() => null);
-    if (s?.isDirectory() && s.uid === 0 && s.mode & 0o077) {
-      await chmod(dir, s.mode & 0o700).catch(() => {});
-    }
+  const close = async (path: string, dir: boolean) => {
+    const s = await lstat(path).catch(() => null);
+    if (s?.uid !== 0 || (dir ? !s.isDirectory() : !s.isFile())) return;
+    if (s.mode & 0o077) await chmod(path, s.mode & 0o700).catch(() => {});
+  };
+  for (const name of PRIVATE_DIRS) await close(join(data, name), true);
+  await close(join(data, ".secret"), false);
+  const crew = join(data, "crew");
+  for (const slug of await readdir(crew).catch(() => [])) {
+    for (const name of PRIVATE_CREW_DIRS) await close(join(crew, slug, name), true);
   }
 }
 

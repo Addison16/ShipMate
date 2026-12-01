@@ -64,7 +64,26 @@ export class CrewService {
     // Starter crew beside the Captain; seeded active when missing.
     for (const slug of STARTER_CREW) this.#seedTemplate(slug);
     for (const slug of [CAPTAIN_SLUG, ...STARTER_CREW]) this.#upgradeStockPersona(slug);
+    this.#grantCoordinatorFullAccess();
     for (const folder of this.registry.list()) await this.#mirror(folder);
+  }
+
+  /**
+   * The coordinator sets everyone else up, so it starts with full access. A crew.yaml that does
+   * not mention `fullAccess` (installs from before it existed) gets `fullAccess: true` once; an
+   * owner who turned it off has `fullAccess: false` written, which is left alone.
+   */
+  #grantCoordinatorFullAccess() {
+    for (const folder of this.registry.list()) {
+      if (!folder.manifest.captain) continue;
+      const yaml = this.registry.readManifestYaml(folder.slug);
+      if (/^fullAccess\s*:/m.test(yaml)) continue;
+      try {
+        this.registry.patchManifest(folder.slug, { fullAccess: true });
+      } catch {
+        // A crew.yaml that can't be written stays as it is; it can be turned on in Settings.
+      }
+    }
   }
 
   /** Copy templates/crew/<slug> into place when that crew member is missing. */

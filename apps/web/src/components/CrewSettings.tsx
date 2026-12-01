@@ -328,6 +328,8 @@ function ManifestFields({
 
   // On the crew default, a Claude subscription (or other CLI) default runs it on that CLI.
   const running = effectiveEngine(form, crewDefault);
+  // The coordinator with full access: its access fields don't apply, so they are hidden.
+  const full = form.captain && form.fullAccess;
 
   const builtin = new Set(BUILTIN_TOOLS.map((tool) => tool.id));
   const otherTools = form.tools.filter((tool) => !builtin.has(tool));
@@ -546,7 +548,7 @@ function ManifestFields({
             ))}
           </SelectField>
         )}
-        {cli && (
+        {cli && !full && (
           <div className="space-y-4 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
             <h3 className="text-sm font-semibold">Claude Code</h3>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -611,180 +613,217 @@ function ManifestFields({
         )}
       </Section>
 
-      <Section title="Helper agents">
-        <Check disabled={readOnly} checked={form.helpers} onChange={(on) => patch({ helpers: on })}>
-          <span className="font-medium">Let it start helper agents</span>
-          <span className="block text-xs text-slate-500 dark:text-slate-400">
-            Copies of itself that work on parts of a task at the same time. They use its tools and
-            count toward its spending cap.
-          </span>
-        </Check>
-      </Section>
+      {form.captain && (
+        <Section title="Full access">
+          <Check
+            disabled={readOnly}
+            checked={form.fullAccess}
+            onChange={(fullAccess) => patch({ fullAccess })}
+          >
+            <span className="font-medium">Give it full access</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              {t(
+                "Every tool, connection and skill, and the other crew members' files, so it can set everyone up. Giving others more access still asks you.",
+              )}
+            </span>
+          </Check>
+          {form.fullAccess && (
+            <details className="text-xs text-slate-500 dark:text-slate-400">
+              <summary className="cursor-pointer">More details</summary>
+              <p className="mt-2">
+                Its tools run without approval cards. Shell commands run as a limited user that
+                can't reach Shipmate's keys, sign-ins, database or people's chats and memories (on
+                the Shipmate and Claude Code engines). Untick to choose its tools one by one.
+              </p>
+            </details>
+          )}
+        </Section>
+      )}
 
-      <Section
-        title="Tools"
-        description={
-          cli || codex || cursor || gemini
-            ? t("Used when this crew member runs on Shipmate (pi).")
-            : "Shipmate's own tools and its MCP servers are always added."
-        }
-      >
-        <Check
-          disabled={readOnly}
-          checked={form.tools.length === 0}
-          onChange={(on) => patch({ tools: on ? [] : ["read", "grep", "find", "ls"] })}
-        >
-          <span className="font-medium">Allow all built-in tools</span>
-          <span className="block text-xs text-slate-500 dark:text-slate-400">
-            Includes running shell commands. Approvals below still apply.
-          </span>
-        </Check>
-        {form.tools.length > 0 && (
-          <fieldset disabled={readOnly} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <legend className="sr-only">Built-in tools</legend>
-            {BUILTIN_TOOLS.map((tool) => (
+      {!full && (
+        <>
+          <Section title="Helper agents">
+            <Check
+              disabled={readOnly}
+              checked={form.helpers}
+              onChange={(on) => patch({ helpers: on })}
+            >
+              <span className="font-medium">Let it start helper agents</span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">
+                Copies of itself that work on parts of a task at the same time. They use its tools
+                and count toward its spending cap.
+              </span>
+            </Check>
+          </Section>
+
+          <Section
+            title="Tools"
+            description={
+              cli || codex || cursor || gemini
+                ? t("Used when this crew member runs on Shipmate (pi).")
+                : "Shipmate's own tools and its MCP servers are always added."
+            }
+          >
+            <Check
+              disabled={readOnly}
+              checked={form.tools.length === 0}
+              onChange={(on) => patch({ tools: on ? [] : ["read", "grep", "find", "ls"] })}
+            >
+              <span className="font-medium">Allow all built-in tools</span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">
+                Includes running shell commands. Approvals below still apply.
+              </span>
+            </Check>
+            {form.tools.length > 0 && (
+              <fieldset disabled={readOnly} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <legend className="sr-only">Built-in tools</legend>
+                {BUILTIN_TOOLS.map((tool) => (
+                  <Check
+                    key={tool.id}
+                    checked={form.tools.includes(tool.id)}
+                    onChange={(on) =>
+                      patch({
+                        tools: on
+                          ? [...form.tools, tool.id]
+                          : form.tools.filter((x) => x !== tool.id),
+                      })
+                    }
+                  >
+                    {tool.label} <code className="font-mono text-xs text-slate-500">{tool.id}</code>
+                  </Check>
+                ))}
+              </fieldset>
+            )}
+            {form.tools.length > 0 && (
+              <ListInput
+                label="Other tools"
+                placeholder="Tool name"
+                disabled={readOnly}
+                values={otherTools}
+                onChange={(next) =>
+                  patch({ tools: [...form.tools.filter((tool) => builtin.has(tool)), ...next] })
+                }
+              />
+            )}
+          </Section>
+
+          <Section
+            title="Connections (MCP servers)"
+            description="Install and set up servers on the MCP servers page."
+          >
+            <ErrorText>{servers.error}</ErrorText>
+            {installedIds.length > 1 && (
               <Check
-                key={tool.id}
-                checked={form.tools.includes(tool.id)}
+                disabled={readOnly}
+                checked={installedIds.every((id) => form.mcp.includes(id))}
                 onChange={(on) =>
                   patch({
-                    tools: on ? [...form.tools, tool.id] : form.tools.filter((x) => x !== tool.id),
+                    mcp: on
+                      ? cleanList([...form.mcp, ...installedIds])
+                      : form.mcp.filter((id) => !installedIds.includes(id)),
                   })
                 }
               >
-                {tool.label} <code className="font-mono text-xs text-slate-500">{tool.id}</code>
+                <span className="font-medium">All installed servers</span>
               </Check>
-            ))}
-          </fieldset>
-        )}
-        {form.tools.length > 0 && (
-          <ListInput
-            label="Other tools"
-            placeholder="Tool name"
-            disabled={readOnly}
-            values={otherTools}
-            onChange={(next) =>
-              patch({ tools: [...form.tools.filter((tool) => builtin.has(tool)), ...next] })
-            }
-          />
-        )}
-      </Section>
+            )}
+            <fieldset disabled={readOnly} className="grid gap-2 sm:grid-cols-2">
+              <legend className="sr-only">MCP servers</legend>
+              {(servers.data ?? [])
+                .filter((s) => s.installed || form.mcp.includes(s.id))
+                .map((s) => (
+                  <Check
+                    key={s.id}
+                    checked={form.mcp.includes(s.id)}
+                    onChange={(on) =>
+                      patch({ mcp: on ? [...form.mcp, s.id] : form.mcp.filter((x) => x !== s.id) })
+                    }
+                  >
+                    <span className="font-medium">{s.name}</span>{" "}
+                    {!s.installed ? (
+                      <Badge tone="warn">not installed</Badge>
+                    ) : (
+                      !s.ready && <Badge tone="warn">needs setup</Badge>
+                    )}
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      {s.description}
+                    </span>
+                  </Check>
+                ))}
+              {form.mcp
+                .filter((id) => servers.data && !servers.data.some((s) => s.id === id))
+                .map((id) => (
+                  <Check
+                    key={id}
+                    checked
+                    onChange={() => patch({ mcp: form.mcp.filter((x) => x !== id) })}
+                  >
+                    <span className="font-mono">{id}</span> <Badge tone="warn">unknown</Badge>
+                  </Check>
+                ))}
+            </fieldset>
+            {servers.data?.length === 0 && <Muted>No MCP servers installed.</Muted>}
+          </Section>
 
-      <Section
-        title="Connections (MCP servers)"
-        description="Install and set up servers on the MCP servers page."
-      >
-        <ErrorText>{servers.error}</ErrorText>
-        {installedIds.length > 1 && (
-          <Check
-            disabled={readOnly}
-            checked={installedIds.every((id) => form.mcp.includes(id))}
-            onChange={(on) =>
-              patch({
-                mcp: on
-                  ? cleanList([...form.mcp, ...installedIds])
-                  : form.mcp.filter((id) => !installedIds.includes(id)),
-              })
-            }
+          <Section title="Skills">
+            <ChoiceList
+              label="Skills it loads"
+              choices={skillNames.map((n) => ({ value: n, label: n }))}
+              empty="No skills yet. Add them on the Skills page."
+              otherPlaceholder="Skill name"
+              disabled={readOnly}
+              values={form.skills}
+              onChange={(next) => patch({ skills: next })}
+            />
+            <Check
+              disabled={readOnly}
+              checked={form.autoApproveSkills}
+              onChange={(autoApproveSkills) => patch({ autoApproveSkills })}
+            >
+              Use skills it writes right away, without waiting for a person to approve them
+            </Check>
+          </Section>
+
+          <Section
+            title="Approvals"
+            description={t(
+              "When this crew member has to ask before running a tool (Shipmate backend only).",
+            )}
           >
-            <span className="font-medium">All installed servers</span>
-          </Check>
-        )}
-        <fieldset disabled={readOnly} className="grid gap-2 sm:grid-cols-2">
-          <legend className="sr-only">MCP servers</legend>
-          {(servers.data ?? [])
-            .filter((s) => s.installed || form.mcp.includes(s.id))
-            .map((s) => (
-              <Check
-                key={s.id}
-                checked={form.mcp.includes(s.id)}
-                onChange={(on) =>
-                  patch({ mcp: on ? [...form.mcp, s.id] : form.mcp.filter((x) => x !== s.id) })
-                }
-              >
-                <span className="font-medium">{s.name}</span>{" "}
-                {!s.installed ? (
-                  <Badge tone="warn">not installed</Badge>
-                ) : (
-                  !s.ready && <Badge tone="warn">needs setup</Badge>
-                )}
-                <span className="block text-xs text-slate-500 dark:text-slate-400">
-                  {s.description}
-                </span>
-              </Check>
-            ))}
-          {form.mcp
-            .filter((id) => servers.data && !servers.data.some((s) => s.id === id))
-            .map((id) => (
-              <Check
-                key={id}
-                checked
-                onChange={() => patch({ mcp: form.mcp.filter((x) => x !== id) })}
-              >
-                <span className="font-mono">{id}</span> <Badge tone="warn">unknown</Badge>
-              </Check>
-            ))}
-        </fieldset>
-        {servers.data?.length === 0 && <Muted>No MCP servers installed.</Muted>}
-      </Section>
-
-      <Section title="Skills">
-        <ChoiceList
-          label="Skills it loads"
-          choices={skillNames.map((n) => ({ value: n, label: n }))}
-          empty="No skills yet. Add them on the Skills page."
-          otherPlaceholder="Skill name"
-          disabled={readOnly}
-          values={form.skills}
-          onChange={(next) => patch({ skills: next })}
-        />
-        <Check
-          disabled={readOnly}
-          checked={form.autoApproveSkills}
-          onChange={(autoApproveSkills) => patch({ autoApproveSkills })}
-        >
-          Use skills it writes right away, without waiting for a person to approve them
-        </Check>
-      </Section>
-
-      <Section
-        title="Approvals"
-        description={t(
-          "When this crew member has to ask before running a tool (Shipmate backend only).",
-        )}
-      >
-        <SelectField
-          label="Ask before running tools"
-          disabled={readOnly}
-          value={form.approval}
-          onChange={(e) => patch({ approval: e.target.value as ApprovalMode })}
-        >
-          <option value="ask">Ask for anything that changes things</option>
-          <option value="auto">Never ask</option>
-          <option value="never-for">Never ask, and block some tools</option>
-        </SelectField>
-        {form.approval === "never-for" && (
-          <ChoiceList
-            label="Never allowed"
-            choices={toolChoices}
-            otherPlaceholder="Tool name, e.g. mcp__github__merge_pull_request"
-            disabled={readOnly}
-            values={form.neverFor}
-            onChange={(neverFor) => patch({ neverFor })}
-          />
-        )}
-        {form.approval === "ask" && (
-          <ChoiceList
-            label="Runs without asking"
-            hint='"Always allow" on an approval card adds here too.'
-            choices={toolChoices}
-            otherPlaceholder="Tool name"
-            disabled={readOnly}
-            values={form.allow}
-            onChange={(allow) => patch({ allow })}
-          />
-        )}
-      </Section>
+            <SelectField
+              label="Ask before running tools"
+              disabled={readOnly}
+              value={form.approval}
+              onChange={(e) => patch({ approval: e.target.value as ApprovalMode })}
+            >
+              <option value="ask">Ask for anything that changes things</option>
+              <option value="auto">Never ask</option>
+              <option value="never-for">Never ask, and block some tools</option>
+            </SelectField>
+            {form.approval === "never-for" && (
+              <ChoiceList
+                label="Never allowed"
+                choices={toolChoices}
+                otherPlaceholder="Tool name, e.g. mcp__github__merge_pull_request"
+                disabled={readOnly}
+                values={form.neverFor}
+                onChange={(neverFor) => patch({ neverFor })}
+              />
+            )}
+            {form.approval === "ask" && (
+              <ChoiceList
+                label="Runs without asking"
+                hint='"Always allow" on an approval card adds here too.'
+                choices={toolChoices}
+                otherPlaceholder="Tool name"
+                disabled={readOnly}
+                values={form.allow}
+                onChange={(allow) => patch({ allow })}
+              />
+            )}
+          </Section>
+        </>
+      )}
 
       <Section title="Spending">
         <TextField

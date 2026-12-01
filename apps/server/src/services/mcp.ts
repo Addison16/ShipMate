@@ -154,6 +154,13 @@ export class McpService {
     return this.get(id);
   }
 
+  /** Every server a crew member could be given: core ones and those installed. */
+  async availableIds(): Promise<string[]> {
+    if (!this.enabled) return [];
+    const { entries, installed } = await this.#entries();
+    return entries.filter((e) => e.tier === "core" || installed.has(e.id)).map((e) => e.id);
+  }
+
   async serversFor(
     crew: CrewFolder,
   ): Promise<{ servers: Record<string, McpServerConfig>; skipped: string[] }> {

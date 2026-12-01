@@ -55,6 +55,16 @@ export interface CreateCrewSessionOptions {
    * and the shell runs through `bash` (a sandbox container), never on the Shipmate host.
    */
   workspace?: { dir: string; bash: BashOperations };
+  /**
+   * Full access (the coordinator): extra paths its file tools may read and change, or only read,
+   * on top of its own folder.
+   */
+  files?: { readWrite: string[]; readOnly: string[] };
+  /**
+   * Where shell commands run outside a workspace, instead of as Shipmate on the host (the
+   * full-access coordinator's commands run as a limited user).
+   */
+  shell?: BashOperations;
 }
 
 export interface CrewSession {
@@ -133,7 +143,11 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
       factory: guardExtension({
         root: cwd,
         // In a workspace the crew member can still read its own folder (skills, prompts).
-        readable: workspace ? [crew.dir, ...skillPaths] : skillPaths,
+        readable: [
+          ...(workspace ? [crew.dir, ...skillPaths] : skillPaths),
+          ...(options.files?.readOnly ?? []),
+        ],
+        ...(options.files?.readWrite.length ? { writable: options.files.readWrite } : {}),
       }),
     });
   }
@@ -194,9 +208,11 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
       ? [createBashToolDefinition(cwd, { operations: workspace.bash }) as unknown as ToolDefinition]
       : shell
         ? [
-            createBashToolDefinition(cwd, {
-              spawnHook: (ctx) => ({ ...ctx, env: childEnv(ctx.env) }),
-            }) as unknown as ToolDefinition,
+            (options.shell
+              ? createBashToolDefinition(cwd, { operations: options.shell })
+              : createBashToolDefinition(cwd, {
+                  spawnHook: (ctx) => ({ ...ctx, env: childEnv(ctx.env) }),
+                })) as unknown as ToolDefinition,
           ]
         : []),
   ];

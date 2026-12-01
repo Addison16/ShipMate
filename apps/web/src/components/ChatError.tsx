@@ -1,13 +1,22 @@
 import { useId, useState } from "react";
-import { cx, ErrorText, focusRing } from "./ui.js";
+import { cx, ErrorText, focusRing, Notice } from "./ui.js";
 
 /** Why the last reply failed, with the provider's own words behind "More details". */
-export function ChatError({ message, detail }: { message: string; detail: string | null }) {
+export function ChatError({
+  message,
+  detail,
+  tone = "error",
+}: {
+  message: string;
+  detail: string | null;
+  /** "note": something went wrong but is being taken care of (a reply picked back up). */
+  tone?: "error" | "note";
+}) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   return (
     <div>
-      <ErrorText>{message}</ErrorText>
+      {tone === "note" ? <Notice>{message}</Notice> : <ErrorText>{message}</ErrorText>}
       {detail && (
         <>
           <button

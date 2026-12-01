@@ -22,6 +22,7 @@ import { AttachmentService } from "./files/service.js";
 import { ReleaseChecker } from "./health/releases.js";
 import { HealthService } from "./health/service.js";
 import { Updater } from "./health/updater.js";
+import { stopRun } from "./lifecycle.js";
 import { type CodexPainter, codexPainter } from "./pets/codex.js";
 import { type PetFetch, PetService } from "./pets/service.js";
 import { PushService } from "./push/service.js";
@@ -316,7 +317,13 @@ export async function createServices(
     {
       databaseUrl: config.DATABASE_URL,
       // The container's restart policy brings Shipmate back up on the restored data.
-      restart: options.restart ?? (() => process.exit(0)),
+      restart:
+        options.restart ??
+        (() => {
+          // Replies the backup caught mid-way are old news: noted at the next start, not resumed.
+          stopRun(config.dirs.root, "restored");
+          process.exit(0);
+        }),
       quiesce: async () => {
         await watches.stop();
         shipyard.jobs.stop();

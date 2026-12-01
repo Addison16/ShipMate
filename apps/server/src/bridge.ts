@@ -66,7 +66,20 @@ import {
   watches,
   watchRuns,
 } from "@shipmate/db";
-import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { accessSummary } from "./access-summary.js";
 import { HttpError, type UserRow } from "./auth.js";
 import { chatTitle } from "./chat/title.js";
@@ -79,6 +92,7 @@ import type { EverydayTools } from "./everyday.js";
 import type { AttachmentService } from "./files/service.js";
 import { toDto as toAttachmentDto } from "./files/service.js";
 import { GeminiCliTurns, geminiModels } from "./gemini-cli-turn.js";
+import type { LastStop } from "./lifecycle.js";
 import { contextFullError, ModelError, serviceName, toModelError } from "./model-errors.js";
 import { modelList, modelPrice } from "./model-price.js";
 import { petHost } from "./pets/host.js";
@@ -103,6 +117,8 @@ type ConversationRow = typeof conversations.$inferSelect;
 type Send = (event: ServerEvent) => void;
 
 const IDLE_MS = 30 * 60_000;
+/** A reply a restart cut off is picked back up only if it started this recently (see recover). */
+const RESUME_WITHIN_MS = 6 * 3600_000;
 /** A private chat left alone this long is deleted. */
 export const PRIVATE_IDLE_MS = 60 * 60_000;
 
@@ -320,6 +336,8 @@ export class Bridge {
   readonly cliTools = new CliToolServer();
   /** Bumped on every crew change, so idle sessions pick up the new crew list (see send). */
   #crewVersion = 0;
+  /** Set while Shipmate stops (see close). */
+  #closing = false;
 
   readonly #imports: ChatImportService;
 
@@ -1175,9 +1193,9 @@ export class Bridge {
           : {}),
       });
     } catch (err) {
-      if (!run.aborted) await this.#failed(user, conv, slug, err);
+      if (!run.aborted && !this.#closing) await this.#failed(user, conv, slug, err);
     } finally {
-      await this.#markTurn(conversationId, false);
+      if (!this.#closing) await this.#markTurn(conversationId, false);
       run.busy = false;
       this.emit(user.id, { type: "status", conversationId, busy: false });
       run.idleTimer = setTimeout(() => this.#dispose(conversationId), IDLE_MS);
@@ -1292,9 +1310,9 @@ export class Bridge {
       await this.#markTurn(conversationId, true);
       await this.#turn(user, conv, run, CAPTAIN_SLUG, notes.join("\n\n"), { nudge: true });
     } catch (err) {
-      if (!run.aborted) await this.#failed(user, conv, CAPTAIN_SLUG, err);
+      if (!run.aborted && !this.#closing) await this.#failed(user, conv, CAPTAIN_SLUG, err);
     } finally {
-      await this.#markTurn(conversationId, false);
+      if (!this.#closing) await this.#markTurn(conversationId, false);
       run.busy = false;
       this.emit(user.id, { type: "status", conversationId, busy: false });
       run.idleTimer = setTimeout(() => this.#dispose(conversationId), IDLE_MS);
@@ -1362,28 +1380,115 @@ export class Bridge {
   }
 
   /**
-   * At startup: chats where the crew were still answering when the server stopped get a note,
-   * since that reply is gone and nobody is working on it any more.
+   * At startup: chats where the crew were still answering when the server stopped get a note.
+   * A reply to a person's message that was cut off recently is picked back up, once: if
+   * Shipmate stops again during that second try, the chat only gets the note, so a message that
+   * crashes Shipmate can't make it restart over and over.
    */
-  async recover(): Promise<number> {
+  async recover(lastStop: LastStop = { kind: "unknown" }): Promise<number> {
     const stuck = await this.deps.db
       .select()
       .from(conversations)
       .where(isNotNull(conversations.turnStartedAt));
+    const why =
+      lastStop.kind === "clean"
+        ? "Shipmate was restarted"
+        : lastStop.kind === "unexpected"
+          ? "Shipmate stopped unexpectedly"
+          : "Shipmate restarted";
+    const detail =
+      lastStop.kind !== "unexpected"
+        ? undefined
+        : lastStop.detail
+          ? `The error that stopped it:\n${lastStop.detail}`
+          : "No error was recorded, so something outside Shipmate most likely stopped it, such as the container running out of memory. `docker logs shipmate` shows more.";
+    const resumes: (() => Promise<void>)[] = [];
     for (const conv of stuck) {
       const slug = conv.kind === "direct" ? await this.#slugOf(conv.crewMemberId) : CAPTAIN_SLUG;
       const name = (slug && this.#crewName(slug)) ?? "The crew";
+      const pickUp =
+        // A task's own chat is ended by the task service (tasks.recover), not picked up here.
+        lastStop.kind !== "restored" && slug && conv.surface !== "task"
+          ? await this.#interrupted(conv).catch(() => null)
+          : null;
       const note = await this.#store(conv, {
         role: "system",
-        content: `Shipmate restarted while ${name} was working, so that reply was lost. Send your message again to carry on.`,
+        content: pickUp
+          ? `${why} while ${name} was working, so the reply was cut off. ${name} is picking it back up.`
+          : `${why} while ${name} was working, so that reply was lost. Send your message again to carry on.`,
         authorName: "Shipmate",
-        meta: { turnError: true, restarted: true },
+        meta: {
+          restarted: true,
+          ...(pickUp ? { resumed: true } : { turnError: true }),
+          ...(detail ? { detail } : {}),
+        },
       });
       // Cleared only once its note is saved, so a failure here is retried on the next start.
       await this.#markTurn(conv.id, false);
       this.emit(conv.userId, { type: "message", conversationId: conv.id, message: note });
+      if (pickUp && slug) resumes.push(() => this.#resume(pickUp.user, conv, slug, pickUp.text));
     }
+    // In the background: startup goes on, and each chat shows its reply streaming as usual.
+    for (const resume of resumes) void resume().catch(() => {});
     return stuck.length;
+  }
+
+  /**
+   * The person's message whose reply a restart cut off, when it is worth picking back up: the
+   * turn answered a message (not a routine or a task's news), recently, and was not itself
+   * already a second try.
+   */
+  async #interrupted(conv: ConversationRow): Promise<{ user: UserRow; text: string } | null> {
+    const started = conv.turnStartedAt;
+    if (!started || Date.now() - started.getTime() > RESUME_WITHIN_MS) return null;
+    const [last] = await this.deps.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.conversationId, conv.id), eq(messages.role, "user")))
+      .orderBy(desc(messages.createdAt))
+      .limit(1);
+    // send() marks the turn before it saves the message, so the message is the newer one.
+    if (!last?.userId || last.createdAt.getTime() < started.getTime() - 1000) return null;
+    const since = await this.deps.db
+      .select({ meta: messages.meta })
+      .from(messages)
+      .where(and(eq(messages.conversationId, conv.id), gt(messages.createdAt, last.createdAt)));
+    if (since.some((m) => (m.meta as { resumed?: boolean } | null)?.resumed)) return null;
+    const [user] = await this.deps.db.select().from(users).where(eq(users.id, last.userId));
+    if (!user) return null;
+    return { user, text: last.content };
+  }
+
+  /** Answer a message again after a restart cut the first reply off (see recover). */
+  async #resume(user: UserRow, conv: ConversationRow, slug: string, text: string) {
+    const run = this.#run(conv.id);
+    if (run.busy) return;
+    run.busy = true;
+    run.aborted = false;
+    run.unprompted = 0;
+    clearTimeout(run.idleTimer);
+    this.emit(user.id, { type: "status", conversationId: conv.id, busy: true });
+    try {
+      await this.#checkCap(user, slug);
+      await this.#assertActive(slug, user);
+      await this.#freshen(run);
+      await this.#markTurn(conv.id, true);
+      const prompt = [
+        `[Shipmate note, not written by ${user.displayName}.] Shipmate restarted while you were answering ${user.displayName}'s message below, so your reply was cut off and they never saw it.`,
+        "Some of the work may already be done (files written, commands run, tasks or helpers started). Check what is already there before doing anything again, then carry on and give your whole reply.",
+        `Their message was:\n\n${text || "(only files, sent earlier in this chat)"}`,
+      ].join(" ");
+      await this.#turn(user, conv, run, slug, (await this.#groupNote(conv, user)) + prompt, {});
+    } catch (err) {
+      if (!run.aborted && !this.#closing) await this.#failed(user, conv, slug, err);
+    } finally {
+      if (!this.#closing) await this.#markTurn(conv.id, false);
+      run.busy = false;
+      this.emit(user.id, { type: "status", conversationId: conv.id, busy: false });
+      run.idleTimer = setTimeout(() => this.#dispose(conv.id), IDLE_MS);
+      run.idleTimer.unref?.();
+      void this.#drainNudges(conv.id);
+    }
   }
 
   async abort(user: UserRow, conversationId: string): Promise<void> {
@@ -1430,10 +1535,12 @@ export class Bridge {
       return { text, sessionFile: run.sessions.get(slug)?.sessionFile, aborted: run.aborted };
     } catch (err) {
       // A task's chat keeps why it stopped, for whoever opens it later.
-      if (options.task && conv && !run.aborted) await this.#failed(user, conv, slug, err);
+      if (options.task && conv && !run.aborted && !this.#closing) {
+        await this.#failed(user, conv, slug, err);
+      }
       throw err;
     } finally {
-      await this.#markTurn(conversationId, false);
+      if (!this.#closing) await this.#markTurn(conversationId, false);
       run.busy = false;
       if (options.task && conv) {
         this.emit(user.id, { type: "status", conversationId, busy: false });
@@ -1448,6 +1555,9 @@ export class Bridge {
   }
 
   async close(): Promise<void> {
+    // Turns cut off by the stop keep their mark, so the next start picks them back up instead
+    // of saving them as failed.
+    this.#closing = true;
     for (const id of [...this.#runs.keys()]) this.#dispose(id);
   }
 

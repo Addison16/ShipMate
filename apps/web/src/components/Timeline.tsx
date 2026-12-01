@@ -261,6 +261,19 @@ function MessageView({
       </div>
     );
   }
+  if (message.meta?.resumed === true) {
+    // Shipmate restarted mid-reply and the crew member is answering again below.
+    const detail = message.meta.detail;
+    return (
+      <div className="mx-auto w-full max-w-[85%]">
+        <ChatError
+          tone="note"
+          message={`${t(message.content)} · ${formatTime(message.createdAt)}`}
+          detail={typeof detail === "string" ? detail : null}
+        />
+      </div>
+    );
+  }
   if (a.kind === "system" || message.role === "system") {
     return (
       <div className="mx-auto max-w-[85%] text-center text-xs text-slate-500 dark:text-slate-400">

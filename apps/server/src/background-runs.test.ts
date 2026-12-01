@@ -1,5 +1,6 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
+import { users } from "@shipmate/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TEST_DATABASE_URL, testApp } from "./testing.js";
@@ -154,5 +155,141 @@ describe.skipIf(!db)("crew keep working when the page closes", () => {
     });
     // Only once: the mark is cleared.
     expect(await t.app.services.bridge.recover()).toBe(0);
+  });
+
+  /** A chat whose reply to "Plan the week" was cut off by a stop, as the database is left. */
+  const cutOff = async () => {
+    const conv = (await api("POST", "/api/conversations", {})).json().conversation;
+    const [me] = await t.app.db.execute<{ id: string }>(sql`select id from users limit 1`);
+    await t.app.db.execute(
+      sql`update conversations set turn_started_at = now() - interval '1 second' where id = ${conv.id}`,
+    );
+    await t.app.db.execute(
+      sql`insert into messages (conversation_id, role, content, user_id)
+          values (${conv.id}, 'user', 'Plan the week', ${me?.id})`,
+    );
+    return conv as { id: string };
+  };
+  const settled = async (id: string, count: number) => {
+    let messages: { content: string; meta: Record<string, unknown> | null }[] = [];
+    for (let i = 0; i < 200; i++) {
+      messages = (await api("GET", `/api/conversations/${id}/messages`)).json().messages;
+      const [row] = await t.app.db.execute<{ turn_started_at: Date | null }>(
+        sql`select turn_started_at from conversations where id = ${id}`,
+      );
+      if (messages.length >= count && !row?.turn_started_at) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return messages;
+  };
+
+  it("picks a cut-off reply back up after a restart, and says why it stopped", async () => {
+    const conv = await cutOff();
+    const prompts: string[] = [];
+    t.faux.setResponses([
+      (context: { messages: unknown[] }) => {
+        prompts.push(JSON.stringify(context.messages.at(-1)));
+        return fauxAssistantMessage("Monday: tacos.");
+      },
+    ]);
+    expect(await t.app.services.bridge.recover({ kind: "unexpected" })).toBe(1);
+    const messages = await settled(conv.id, 3);
+    expect(messages.map((m) => m.content)).toEqual([
+      "Plan the week",
+      "Shipmate stopped unexpectedly while Captain was working, so the reply was cut off. Captain is picking it back up.",
+      "Monday: tacos.",
+    ]);
+    expect(messages[1]?.meta).toMatchObject({
+      restarted: true,
+      resumed: true,
+      detail: expect.stringContaining("out of memory"),
+    });
+    expect(messages[1]?.meta?.turnError).toBeUndefined();
+    // The crew member is told what happened and what was asked.
+    expect(prompts[0]).toContain("Shipmate restarted while you were answering");
+    expect(prompts[0]).toContain("Plan the week");
+  });
+
+  it("does not pick the same reply up twice, so a crash can't repeat forever", async () => {
+    const conv = await cutOff();
+    // The first stop: picked back up, and that second try is cut off too.
+    t.faux.setResponses([fauxAssistantMessage("(cut off)")]);
+    await t.app.services.bridge.recover({ kind: "clean" });
+    await settled(conv.id, 3);
+    await t.app.db.execute(sql`delete from messages where content = '(cut off)'`);
+    await t.app.db.execute(
+      sql`update conversations set turn_started_at = now() where id = ${conv.id}`,
+    );
+    const calls = t.faux.getPendingResponseCount();
+    expect(await t.app.services.bridge.recover({ kind: "unexpected", detail: "Error: boom" })).toBe(
+      1,
+    );
+    const messages = await settled(conv.id, 3);
+    expect(messages.at(-1)).toMatchObject({
+      content:
+        "Shipmate stopped unexpectedly while Captain was working, so that reply was lost. Send your message again to carry on.",
+      meta: { turnError: true, restarted: true, detail: expect.stringContaining("Error: boom") },
+    });
+    expect(messages[1]?.content).toMatch(/^Shipmate was restarted while Captain/);
+    expect(t.faux.getPendingResponseCount()).toBe(calls);
+  });
+
+  it("does not pick replies back up after a backup is restored", async () => {
+    const conv = await cutOff();
+    await t.app.services.bridge.recover({ kind: "restored" });
+    const messages = await settled(conv.id, 2);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]?.meta).toMatchObject({ turnError: true });
+  });
+});
+
+describe.skipIf(!db)("a clean stop mid-reply", () => {
+  it("keeps the turn marked, so the next start picks it up instead of calling it failed", async () => {
+    const t = await testApp(db as string);
+    try {
+      const res = await t.app.inject({
+        method: "POST",
+        url: "/api/setup",
+        payload: { email: "o@example.com", displayName: "Addison", password: "correct horse" },
+      });
+      const cookie = String(res.headers["set-cookie"]).split(";")[0] ?? "";
+      const api = (method: "POST" | "PUT", url: string, body: unknown) =>
+        t.app.inject({ method, url, payload: body as object, headers: { cookie } });
+      await api("PUT", "/api/settings", { defaultModel: "faux/m" });
+      const conv = (await api("POST", "/api/conversations", {})).json().conversation;
+      let started!: () => void;
+      const running = new Promise<void>((r) => {
+        started = r;
+      });
+      let stop!: () => void;
+      const stopped = new Promise<void>((r) => {
+        stop = r;
+      });
+      // The model call fails as the server goes down under it.
+      t.faux.setResponses([
+        async () => {
+          started();
+          await stopped;
+          return fauxAssistantMessage([], { stopReason: "error", errorMessage: "terminated" });
+        },
+      ]);
+      const [row] = await t.app.db.select().from(users).limit(1);
+      if (!row) throw new Error("no owner");
+      const turn = t.app.services.bridge.send(row, conv.id, "Plan the week");
+      await running;
+      await t.app.services.bridge.close();
+      stop();
+      await turn;
+      const [mark] = await t.app.db.execute<{ turn_started_at: Date | null }>(
+        sql`select turn_started_at from conversations where id = ${conv.id}`,
+      );
+      expect(mark?.turn_started_at).not.toBeNull();
+      const notes = await t.app.db.execute<{ content: string }>(
+        sql`select content from messages where conversation_id = ${conv.id} and role = 'system'`,
+      );
+      expect(notes).toHaveLength(0);
+    } finally {
+      await t.app.close();
+    }
   });
 });

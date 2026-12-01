@@ -124,6 +124,8 @@ export async function buildApp(
     petFetch?: import("./pets/service.js").PetFetch;
     /** What "restart Shipmate" does after a restore (tests). */
     restart?: () => void;
+    /** How the last run ended (see lifecycle.ts); main.ts reads it at start. */
+    lastStop?: import("./lifecycle.js").LastStop;
   } = {},
 ) {
   const app = Fastify({
@@ -143,7 +145,9 @@ export async function buildApp(
   let privateSweep: NodeJS.Timeout | undefined;
   app.addHook("onReady", async () => {
     // Replies cut off by a restart get a note in their chat, so nobody waits for them.
-    await services.bridge.recover().catch((err: Error) => app.log.error(err, "recover failed"));
+    await services.bridge
+      .recover(options.lastStop)
+      .catch((err: Error) => app.log.error(err, "recover failed"));
     // Background tasks cut off the same way are marked, with a note in the chat they came from.
     await services.tasks.recover().catch((err: Error) => app.log.error(err, "recover failed"));
     if (options.watches !== false) {

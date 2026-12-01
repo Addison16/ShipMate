@@ -6,6 +6,21 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **A reply cut off by a restart picks itself back up.** When Shipmate stops in the middle of a
+  reply (an update, a restart, or a crash), the agent now carries on by itself once Shipmate is
+  back, instead of leaving "that reply was lost". It is told what happened and to check what is
+  already done before redoing anything. This happens once per message, within 6 hours, and not
+  after restoring a backup; if the second try is cut off too, the chat says so and waits for you.
+  Stopping Shipmate cleanly (`docker stop`, an update) no longer marks the reply as failed.
+- **The note says why Shipmate stopped.** "Shipmate was restarted" for an update or restart,
+  "Shipmate stopped unexpectedly" for a crash or the container running out of memory, with the
+  error itself behind More details when Shipmate saw it.
+- **Fewer crashes.** A stray error in one chat (a promise nobody waited for, or a connection
+  that closed mid-write) is logged and Shipmate keeps running, instead of the whole server
+  stopping and cutting off every reply in progress. Other errors are logged in full before it
+  stops, so `docker logs shipmate` shows the cause. Checking ChatGPT plan limits can no longer
+  crash Shipmate when Codex exits early.
+
 ## 0.5.0 — 2026-12-01
 
 - **Apps get their own link.** In an open app, Share gives it its own address on your Shipmate

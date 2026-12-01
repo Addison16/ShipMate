@@ -1,14 +1,47 @@
 import { runMigrations } from "@shipmate/db";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { describe, isConnectionError, recordCrash, startRun, stopRun } from "./lifecycle.js";
 
 const config = loadConfig();
+const dataDir = config.dirs.root;
+
+// One bad promise or a socket that closed mid-write must not stop every chat in progress.
+// A promise nobody waited for is logged and left; a thrown error from a connection that went
+// away is logged and left; anything else is kept for the note in cut-off chats, and Shipmate
+// stops so the container's restart policy brings it back in a clean state.
+let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+const log = (level: "error" | "fatal", msg: string, err: unknown) => {
+  if (app) app.log[level]({ err }, msg);
+  else console.error(`${msg}: ${describe(err)}`);
+};
+process.on("unhandledRejection", (err) => {
+  log("error", "unhandled promise rejection (Shipmate keeps running)", err);
+});
+process.on("uncaughtException", (err) => {
+  if (isConnectionError(err)) {
+    log("error", "a connection closed mid-write (Shipmate keeps running)", err);
+    return;
+  }
+  log("fatal", "uncaught error, Shipmate is stopping", err);
+  recordCrash(dataDir, err);
+  process.exit(1);
+});
+
 await runMigrations(config.DATABASE_URL);
-const app = await buildApp(config);
+const lastStop = startRun(dataDir);
+app = await buildApp(config, { lastStop });
+if (lastStop.kind === "unexpected") {
+  app.log.warn(
+    { detail: lastStop.detail },
+    "Shipmate did not stop cleanly last time (a crash, or the container ran out of memory)",
+  );
+}
 
 const shutdown = async (signal: string) => {
-  app.log.info({ signal }, "shutting down");
-  await app.close();
+  app?.log.info({ signal }, "shutting down");
+  stopRun(dataDir);
+  await app?.close();
   process.exit(0);
 };
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

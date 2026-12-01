@@ -5,6 +5,7 @@
 //   navigation        -> network first, fall back to the cached shell
 //   /assets/* (hashed) -> cache first (file names change on every build)
 //   icons, manifest   -> stale-while-revalidate
+//   /apps/* (shared apps) -> network only
 //   anything else     -> network only
 
 const VERSION = "shipmate-v2";
@@ -18,6 +19,8 @@ function strategyFor(method, url, mode, origin) {
   const p = u.pathname;
   if (p === "/api" || p.startsWith("/api/") || p === "/healthz") return "network";
   if (p === "/sw.js") return "network";
+  // An app shared from a chat is its own page, never the Shipmate shell.
+  if (p.startsWith("/apps/")) return "network";
   if (mode === "navigate") return "shell";
   if (p.startsWith("/assets/")) return "cache-first";
   if (p.startsWith("/icons/") || p === "/manifest.webmanifest" || p === "/favicon.svg") {

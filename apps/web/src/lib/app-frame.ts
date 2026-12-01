@@ -38,9 +38,11 @@ const inline = (js: string) => js.replace(/<\/script/gi, "<\\/script");
  * Runs first in the frame. Stands in for `localStorage` (a locked frame has none), passing
  * changes up to be kept on this device, and shows errors over the app with a "Fix it" button.
  */
-function helperScript(saved: Record<string, string>): string {
+function helperScript(saved: Record<string, string>, hosted: boolean): string {
+  // A hosted app's page puts its saved data in place of the marker (routes/hosted-apps.ts).
   return `(function(){
-var data=${JSON.stringify(saved).replace(/</g, "\\u003c")};
+var data=/*shipmate-data*/${JSON.stringify(saved).replace(/</g, "\\u003c")};
+var hosted=${hosted};
 var timer=null;
 function save(){clearTimeout(timer);timer=setTimeout(function(){parent.postMessage({type:"shipmate-app:storage",data:data},"*")},150)}
 function store(keep){
@@ -64,7 +66,7 @@ if(!bar){bar=document.createElement("div");bar.id="__shipmate_error";bar.setAttr
 bar.style.cssText="position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:#7f1d1d;color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)";
 var t=document.createElement("div");t.style.cssText="flex:1;min-width:0;overflow-wrap:anywhere;max-height:30vh;overflow:auto";bar.appendChild(t);
 var fix=document.createElement("button");fix.type="button";fix.textContent="Fix it";fix.style.cssText="flex:none;border:0;border-radius:8px;padding:6px 12px;background:#fff;color:#7f1d1d;font:600 14px system-ui,sans-serif;cursor:pointer";
-fix.onclick=function(){parent.postMessage({type:"shipmate-app:fix",error:bar.firstChild.textContent},"*")};bar.appendChild(fix);
+fix.onclick=function(){parent.postMessage({type:"shipmate-app:fix",error:bar.firstChild.textContent},"*")};if(!hosted)bar.appendChild(fix);
 var x=document.createElement("button");x.type="button";x.textContent="\\u00d7";x.setAttribute("aria-label","Hide");x.style.cssText="flex:none;border:0;background:none;color:#fff;font:20px/1 system-ui;cursor:pointer;padding:2px 4px";x.onclick=function(){bar.remove()};bar.appendChild(x);
 (document.body||document.documentElement).appendChild(bar)}
 bar.firstChild.textContent=bar.firstChild.textContent?bar.firstChild.textContent+"\\n"+msg:msg};
@@ -205,15 +207,19 @@ async function htmlDocument(app: ChatApp, head: string): Promise<string> {
   return `${doctype || "<!doctype html>"}${head}${kits}${text}`;
 }
 
-/** The whole document an app runs in, with `saved` as its `localStorage`. */
+/**
+ * The whole document an app runs in, with `saved` as its `localStorage`. `hosted`: for the app's
+ * own address, where nobody can ask for a fix and its page fills in the saved data.
+ */
 export async function appFrameDocument(
   app: ChatApp,
   saved: Record<string, string>,
+  { hosted = false }: { hosted?: boolean } = {},
 ): Promise<string> {
   const head =
     `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PAGE_RULES}">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<script>${inline(helperScript(saved))}</script>`;
+    `<script>${inline(helperScript(hosted ? {} : saved, hosted))}</script>`;
   return app.flavor === "react" ? reactDocument(app, head) : htmlDocument(app, head);
 }
 

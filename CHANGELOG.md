@@ -6,6 +6,15 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Apps get their own link.** In an open app, Share gives it its own address on your Shipmate
+  (`/apps/<name>-<random>`), full screen with no chat around it, so people can use an app as
+  soon as an agent builds it. Pick who can open it: anyone with the link, or only people signed
+  in to this Shipmate. The link stays on the version you shared until you tap "Update to this
+  version"; Stop sharing turns it off. Settings → Shared apps lists every shared app (owners and
+  admins see everyone's). The app runs in the same locked frame as in the chat, now behind a
+  strict page policy too: no network, no Shipmate sign-in or API, and nothing it saves leaves
+  the visitor's browser. Apps from private chats cannot be shared. Database migration 0026.
+
 - **Apps in the chat.** Ask any agent for an app, game, calculator or tracker and it shows up as
   an app card in the reply. Open runs it beside the chat (full screen on a phone, with a Full
   screen button on a computer); Code shows what it is made of; Restart starts it again. Asking

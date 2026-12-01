@@ -91,8 +91,8 @@ server {
 
 SWAG's `proxy.conf` already passes WebSockets and the `X-Forwarded-*` headers. Add SWAG's
 `authelia` or `authentik` includes only if you want a second sign-in in front of Shipmate's own;
-GitHub webhooks (`/api/hooks/`) and push actions (`/api/push/act/`) must still reach Shipmate
-without it.
+GitHub webhooks (`/api/hooks/`), push actions (`/api/push/act/`) and apps shared with "anyone
+with the link" (`/apps/`) must still reach Shipmate without it.
 
 ## Traefik
 

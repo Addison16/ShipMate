@@ -532,6 +532,44 @@ export interface ChatPeopleDto {
 }
 
 /**
+ * An app from a chat, hosted at its own address on this Shipmate (`/apps/<slug>`). The link
+ * shows the version it was made from until it is updated.
+ * GET /api/apps[?conversationId=] → { apps: HostedAppDto[] } your own (owners and admins: all)
+ * POST /api/apps HostAppRequest → { app } makes the link, or moves it to the given version
+ * PATCH /api/apps/:id { access } → { app }
+ * DELETE /api/apps/:id → { ok: true } the link stops working
+ * GET /apps/:slug (a page, not JSON) → the app, full screen
+ */
+export interface HostedAppDto {
+  id: string;
+  slug: string;
+  title: string;
+  /** "link": anyone with the link. "members": only people signed in to this Shipmate. */
+  access: HostedAppAccess;
+  /** The chat and app it came from; null once that chat is deleted. */
+  conversationId: string | null;
+  appKey: string;
+  /** The message holding the version the link shows. */
+  messageId: string | null;
+  ownerName: string;
+  mine: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type HostedAppAccess = "link" | "members";
+
+export interface HostAppRequest {
+  conversationId: string;
+  appKey: string;
+  messageId: string;
+  title: string;
+  /** The whole page the app runs as, built by the web app (see app-frame.ts). */
+  html: string;
+  access?: HostedAppAccess | undefined;
+}
+
+/**
  * A read-only link to one chat. Anyone who has the link can read the chat as it was when it was
  * shared (or last updated), without signing in.
  * GET /api/conversations/:id/share → { share: ChatShareDto | null }

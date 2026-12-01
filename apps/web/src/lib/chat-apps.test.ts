@@ -73,3 +73,15 @@ describe("Tailwind in page apps", () => {
     expect(usesTailwind('<div class="card"><p class="note big">x</p></div>')).toBe(false);
   });
 });
+
+describe("shared app addresses", () => {
+  it("sit next to the app, under a sub-path too", async () => {
+    const { hostedAppUrl } = await import("./hosted-apps.js");
+    expect(hostedAppUrl("tip-ab12", { origin: "https://s.example", pathname: "/" })).toBe(
+      "https://s.example/apps/tip-ab12",
+    );
+    expect(
+      hostedAppUrl("tip-ab12", { origin: "https://h.example", pathname: "/shipmate/index.html" }),
+    ).toBe("https://h.example/shipmate/apps/tip-ab12");
+  });
+});

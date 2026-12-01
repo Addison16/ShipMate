@@ -43,8 +43,13 @@ message an agent. A key can only message agents and read the chats it started. S
 
 - Consequential actions wait for an **approval** from the person who asked. Changing what an
   agent may do always asks first, whatever its settings.
-- Code runs in a **sandbox** container with none of Shipmate's secrets (see
-  [shipyard.md](shipyard.md)). Agents' shell commands never see Shipmate's own keys.
+- **Project (Shipyard) commands** run in a separate sandbox container with none of Shipmate's
+  secrets (see [shipyard.md](shipyard.md)).
+- **Outside projects**, an agent that has the `bash` tool runs commands inside the Shipmate
+  container itself. Its environment is stripped of Shipmate's secrets, but it is **not
+  isolated**: it can read and change files in `/data`, including the key that unlocks saved
+  passwords and API keys. Only give `bash` to agents you trust, keep it on the approval list,
+  and read a command before you approve it.
 - Apps and pages from chats run in a locked frame with no network and no access to Shipmate.
 - Web reading refuses addresses on your home network.
 - Every tool call, sign-in pause and terminal opening is in the **Audit log**

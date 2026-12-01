@@ -619,6 +619,8 @@ export function codexRateLimits(
     let child: ChildProcess;
     try {
       child = spawn(bin, ["app-server"], { env, stdio: ["pipe", "pipe", "pipe"] });
+      // Codex can exit before reading; a write to its closed stdin must not crash Shipmate.
+      child.stdin?.on("error", () => {});
     } catch (err) {
       reject(isMissing(err) ? new CodexCliMissingError(bin) : err);
       return;

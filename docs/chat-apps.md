@@ -27,6 +27,13 @@ screen with no chat around it. On a phone, people can add it to their home scree
 - People outside your home network can only open it if your Shipmate is reachable from the
   internet (see [reverse-proxy.md](reverse-proxy.md)). The link uses the address you opened
   Shipmate at, so open Shipmate at its public address before copying a link to send.
+- **Behind Authelia, Authentik or another sign-in in front of Shipmate?** Links set to "anyone
+  with the link" need `/apps/` to reach Shipmate without that extra sign-in, or visitors hit
+  your login page instead of the app. Add a bypass rule for `/apps/` (in Authelia, an
+  `access_control` rule with `policy: bypass` and `resources: ['^/apps/.*$']` for your Shipmate
+  domain; see [Authelia's access control docs](https://www.authelia.com/configuration/security/access-control/)).
+  Links set to "only people signed in" work either way. See
+  [reverse-proxy.md](reverse-proxy.md#swag-linuxserverio).
 
 A shared app is just as locked as in the chat. Each visitor's saved data stays in their own
 browser.

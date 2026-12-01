@@ -37,6 +37,7 @@ import { CrewBundleService } from "./services/crew-bundles.js";
 import { DocumentService } from "./services/documents.js";
 import { GeminiKeyService } from "./services/gemini-key.js";
 import { type GoogleFetch, GoogleOAuthService } from "./services/google-oauth.js";
+import { HostedAppService } from "./services/hosted-apps.js";
 import { ListService } from "./services/lists.js";
 import { LocalAiService } from "./services/local-ai.js";
 import { McpService } from "./services/mcp.js";
@@ -94,6 +95,7 @@ export interface Services {
   documents: DocumentService;
   prompts: PromptService;
   chatShare: ChatShareService;
+  hostedApps: HostedAppService;
   twoStep: TwoStepService;
   apiKeys: ApiKeyService;
   chatImport: ChatImportService;
@@ -429,6 +431,7 @@ export async function createServices(
     documents,
     prompts: new PromptService(db),
     chatShare: new ChatShareService(db, bridge),
+    hostedApps: new HostedAppService(db, bridge),
     twoStep: new TwoStepService(db, vault, config.SHIPMATE_SIGN_IN_CODES === "on"),
     apiKeys: new ApiKeyService({ db, bridge, crew }),
     chatImport: new ChatImportService(db),

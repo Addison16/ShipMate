@@ -26,6 +26,7 @@ import { OpenRouterPage } from "../pages/OpenRouter.js";
 import { PromptsPage } from "../pages/Prompts.js";
 import { ProvidersPage } from "../pages/Providers.js";
 import { SettingsPage } from "../pages/Settings.js";
+import { SharedAppsPage } from "../pages/SharedApps.js";
 import { ShipyardPage } from "../pages/Shipyard.js";
 import { SkillsPage } from "../pages/Skills.js";
 import { UsagePage } from "../pages/Usage.js";
@@ -280,6 +281,9 @@ export function Shell() {
       break;
     case "prompts":
       page = <PromptsPage />;
+      break;
+    case "shared-apps":
+      page = <SharedAppsPage />;
       break;
     case "import":
       page = <ImportChatsPage />;

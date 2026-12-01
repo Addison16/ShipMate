@@ -10,6 +10,7 @@ import { saveTextFile } from "../lib/chat-export.js";
 import { type PanelItem, panelFileName, panelFrameDocument } from "../lib/side-panel.js";
 import { CopyButton } from "./CopyButton.js";
 import { CodeBlock, Markdown } from "./Markdown.js";
+import { ShareAppDialog } from "./ShareAppDialog.js";
 import { useSidePanel } from "./SidePanelContext.js";
 import { cx, focusRing } from "./ui.js";
 
@@ -36,7 +37,8 @@ export function SidePanel() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") panel?.close();
+      // A dialog on top (sharing) closes first.
+      if (e.key === "Escape" && !document.querySelector('[role="dialog"]')) panel?.close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -188,6 +190,8 @@ function AppView({
   const shown: ChatApp = versions[index] ?? app;
   const [source, setSource] = useState(false);
   const [run, setRun] = useState(0);
+  const [sharing, setSharing] = useState(false);
+  const version = versions[index];
   const askChange = () => {
     panel?.compose(`Change the "${shown.title}" app: `);
     if (narrow()) panel?.close();
@@ -284,7 +288,20 @@ function AppView({
             Change…
           </button>
         )}
+        {panel?.scope && version && (
+          <button type="button" className={tab(false)} onClick={() => setSharing(true)}>
+            Share
+          </button>
+        )}
       </div>
+      {sharing && version && panel?.scope && (
+        <ShareAppDialog
+          app={version}
+          versions={versions}
+          conversationId={panel.scope}
+          onClose={() => setSharing(false)}
+        />
+      )}
       <div className="min-h-0 flex-1 overflow-auto" style={{ paddingBottom: "var(--safe-bottom)" }}>
         {source ? (
           <div className="p-2">

@@ -183,6 +183,13 @@
       "when": 1795405113979,
       "tag": "0025_group_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796084310965,
+      "tag": "0026_hosted_apps",
+      "breakpoints": true
     }
   ]
 }

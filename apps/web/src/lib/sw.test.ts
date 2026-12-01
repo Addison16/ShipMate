@@ -26,6 +26,8 @@ describe("service worker routing", () => {
   it("serves navigations network-first from the shell", () => {
     expect(strategyFor("GET", `${O}/bridge/abc`, "navigate", O)).toBe("shell");
     expect(strategyFor("GET", `${O}/`, "navigate", O)).toBe("shell");
+    // A shared app is its own page: never answered with, or saved as, the Shipmate shell.
+    expect(strategyFor("GET", `${O}/apps/tip-calculator-x7k2`, "navigate", O)).toBe("network");
   });
 
   it("caches hashed assets and leaves other origins and sw.js alone", () => {

@@ -13,6 +13,24 @@ that remembers my checks", and the reply shows an app card. Tap **Open** to use 
 - If the app breaks, a red bar shows the error. **Fix it** puts the error in the message box
   for the agent.
 
+## Give an app its own link
+
+Tap **Share** in an open app and **Make a link**. The app gets its own address on your
+Shipmate, like `https://shipmate.example.com/apps/tip-calculator-x7k2m9p4qa`, and opens full
+screen with no chat around it. On a phone, people can add it to their home screen.
+
+- **Who can open it:** anyone who has the link, or only people signed in to this Shipmate.
+- **Versions:** the link keeps the version you shared. After asking for changes, open the new
+  version and tap Share, then **Update to this version**.
+- **Stop sharing** turns the link off. **Settings → Shared apps** lists every app you share.
+- Apps from private chats cannot be shared.
+- People outside your home network can only open it if your Shipmate is reachable from the
+  internet (see [reverse-proxy.md](reverse-proxy.md)). The link uses the address you opened
+  Shipmate at, so open Shipmate at its public address before copying a link to send.
+
+A shared app is just as locked as in the chat. Each visitor's saved data stays in their own
+browser.
+
 ## What apps can do
 
 Apps run in a locked frame: they cannot reach the internet, Shipmate, your sign-in or your

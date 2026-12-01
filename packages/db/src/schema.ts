@@ -685,6 +685,36 @@ export const savedPrompts = pgTable(
   (t) => [index("saved_prompts_owner_idx").on(t.ownerId)],
 );
 
+// ---------- hosted apps ----------
+
+/**
+ * Apps from chats, each at its own address (`/apps/<slug>`). `html` is the whole page the app
+ * runs as, built by the web app with React and Tailwind inside; it is always served in a locked
+ * frame, never as a page of this site.
+ */
+export const hostedApps = pgTable(
+  "hosted_apps",
+  {
+    id: id(),
+    slug: text("slug").notNull().unique(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
+    appKey: text("app_key").notNull(),
+    messageId: uuid("message_id"),
+    title: text("title").notNull(),
+    html: text("html").notNull(),
+    /** "link" (anyone with the link) or "members" (signed in here). */
+    access: text("access").notNull().default("link"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("hosted_apps_owner_idx").on(t.ownerId)],
+);
+
 // ---------- custom themes ----------
 
 /**

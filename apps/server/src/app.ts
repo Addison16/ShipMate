@@ -27,6 +27,7 @@ import { documentRoutes } from "./routes/documents.js";
 import { fileRoutes } from "./routes/files.js";
 import { geminiCliRoutes } from "./routes/gemini-cli.js";
 import { healthRoutes } from "./routes/health.js";
+import { hostedAppRoutes } from "./routes/hosted-apps.js";
 import { limitRoutes } from "./routes/limits.js";
 import { listRoutes } from "./routes/lists.js";
 import { localAiRoutes } from "./routes/local-ai.js";
@@ -264,6 +265,7 @@ export async function buildApp(
   await documentRoutes(app, services);
   await webRoutes(app, services);
   await promptRoutes(app, services);
+  await hostedAppRoutes(app, services);
   await apiKeyRoutes(app, services);
   await voiceRoutes(app, services);
   await petRoutes(app, services);

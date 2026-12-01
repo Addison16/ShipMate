@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: "http://localhost:3000", ws: true },
       "/healthz": "http://localhost:3000",
+      "/apps/": "http://localhost:3000",
     },
   },
 });

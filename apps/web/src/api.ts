@@ -316,7 +316,7 @@ export const api = {
   // settings
   getSettings: () => request<SettingsDto>("GET", "/api/settings"),
   updateSettings: (
-    body: Partial<Pick<SettingsDto, "captainName" | "defaultModel" | "tasksAtOnce">>,
+    body: Partial<Pick<SettingsDto, "captainName" | "defaultModel" | "tasksAtOnce" | "appSizeMb">>,
   ) => request<SettingsDto>("PUT", "/api/settings", body),
 
   // skills

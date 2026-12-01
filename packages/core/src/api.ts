@@ -763,10 +763,13 @@ export interface SettingsDto {
   visionModel: string;
   /** How many background tasks run at the same time (1 to 8); more wait their turn. */
   tasksAtOnce: number;
+  /** Largest app an agent may publish from files, in MB (1 to 200; 50 unless changed). */
+  appSizeMb: number;
 }
 /**
  * GET /api/settings → SettingsDto.
- * PUT /api/settings (owner) Partial<captainName, defaultModel, visionModel> → SettingsDto
+ * PUT /api/settings (owner) Partial<captainName, defaultModel, visionModel, tasksAtOnce, appSizeMb>
+ *   → SettingsDto
  */
 
 // ---------- skills (phase 2) ----------

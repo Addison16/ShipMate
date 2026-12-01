@@ -90,7 +90,7 @@ export async function hostedAppRoutes(app: FastifyInstance, s: Services) {
     return { apps: await s.hostedApps.list(req.user, conversationId) };
   });
 
-  app.post("/api/apps", { bodyLimit: MAX_APP_HTML * 2 }, async (req) => {
+  app.post("/api/apps", { bodyLimit: Math.round(MAX_APP_HTML * 1.5) }, async (req) => {
     const body = z
       .object({
         conversationId: z.string().uuid(),

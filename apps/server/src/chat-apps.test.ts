@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
-import { conversations } from "@shipmate/db";
+import { conversations, messages } from "@shipmate/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TEST_DATABASE_URL, testApp } from "./testing.js";
@@ -151,5 +151,50 @@ describe.skipIf(!db)("Apps in the chat", () => {
       (await t.app.inject({ method: "GET", url: `/api/chat-apps/${reply.meta.apps[0].id}` }))
         .statusCode,
     ).toBe(401);
+  });
+
+  it("lets the owner set how big an app may be, 50 MB unless changed", async () => {
+    const put = (body: Record<string, unknown>) =>
+      t.app.inject({ method: "PUT", url: "/api/settings", payload: body, headers: { cookie } });
+    const get = async () =>
+      (await t.app.inject({ method: "GET", url: "/api/settings", headers: { cookie } })).json();
+    expect((await get()).appSizeMb).toBe(50);
+    expect((await put({ appSizeMb: 0 })).statusCode).toBe(400);
+    expect((await put({ appSizeMb: 500 })).statusCode).toBe(400);
+    expect((await put({ appSizeMb: 100 })).json().appSizeMb).toBe(100);
+    expect((await get()).appSizeMb).toBe(100);
+    expect(await t.app.services.bridge.publishedApps.sizeLimitMb()).toBe(100);
+
+    // An app's own link takes a page far over the old 3 MB cap, and keeps to the setting.
+    const chat = (
+      await t.app.inject({
+        method: "POST",
+        url: "/api/conversations",
+        payload: {},
+        headers: { cookie },
+      })
+    ).json().conversation;
+    const [message] = await t.app.db
+      .insert(messages)
+      .values({ conversationId: chat.id, role: "assistant", content: "Here." })
+      .returning();
+    const host = (html: string) =>
+      t.app.inject({
+        method: "POST",
+        url: "/api/apps",
+        headers: { cookie },
+        payload: {
+          conversationId: chat.id,
+          appKey: "big",
+          messageId: message?.id,
+          title: "Big",
+          html,
+        },
+      });
+    const big = `<!doctype html><p>${"x".repeat(12_000_000)}</p>`;
+    expect((await host(big)).statusCode).toBe(200);
+    await put({ appSizeMb: 5 });
+    expect((await host(big)).statusCode).toBe(413);
+    await put({ appSizeMb: 50 });
   });
 });

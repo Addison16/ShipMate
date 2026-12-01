@@ -3,6 +3,7 @@ import { CAPTAIN_SLUG } from "@shipmate/crew";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireRole } from "../auth.js";
+import { MAX_APP_SIZE_MB } from "../services/published-apps.js";
 import { MAX_TASKS_AT_ONCE } from "../services/tasks.js";
 import { currentMonth } from "../services/usage.js";
 import type { Services } from "../services.js";
@@ -64,6 +65,7 @@ export async function settingsDto(s: Services): Promise<SettingsDto> {
     mcpEnabled: s.mcp.isEnabled,
     visionModel: settings.visionModel,
     tasksAtOnce: await s.tasks.atOnce(),
+    appSizeMb: await s.bridge.publishedApps.sizeLimitMb(),
   };
 }
 
@@ -86,11 +88,13 @@ export async function settingsRoutes(app: FastifyInstance, s: Services) {
           .regex(/^([a-z0-9-]+\/.+)?$/)
           .optional(),
         tasksAtOnce: z.number().int().min(1).max(MAX_TASKS_AT_ONCE).optional(),
+        appSizeMb: z.number().int().min(1).max(MAX_APP_SIZE_MB).optional(),
       })
       .parse(req.body);
-    const { tasksAtOnce, ...rest } = body;
+    const { tasksAtOnce, appSizeMb, ...rest } = body;
     await s.settings.set(rest);
     if (tasksAtOnce !== undefined) await s.tasks.setAtOnce(tasksAtOnce);
+    if (appSizeMb !== undefined) await s.bridge.publishedApps.setSizeLimitMb(appSizeMb);
     if (body.captainName) await s.crew.renameCaptain(body.captainName);
     return dto();
   });

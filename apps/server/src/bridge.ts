@@ -2091,6 +2091,7 @@ export class Bridge {
                   (d): d is string => !!d,
                 ),
                 roots,
+                maxChars: (await this.publishedApps.sizeLimitMb()) * 1_000_000,
               });
             } catch (err) {
               if (err instanceof AppBundleError) return `The app was not published: ${err.message}`;

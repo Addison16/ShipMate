@@ -21,6 +21,9 @@ const tab = (on: boolean) =>
       : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
   );
 
+/** Most of an app's code shown in the Code tab. */
+const CODE_SHOWN = 300_000;
+
 /** Phones show the panel over the whole chat; the message box is under it. */
 const narrow = () => !window.matchMedia("(min-width: 1024px)").matches;
 
@@ -336,7 +339,15 @@ function AppView({
         {source ? (
           <div className="p-2">
             {code.text !== null ? (
-              <CodeBlock lang={shown.lang} text={code.text} />
+              <CodeBlock
+                lang={shown.lang}
+                text={
+                  // A big app's whole page would freeze the screen; Copy and Save take all of it.
+                  code.text.length > CODE_SHOWN
+                    ? `${code.text.slice(0, CODE_SHOWN)}\n\n… (${(code.text.length / 1_000_000).toFixed(1)} MB in all: Save gets the whole app)`
+                    : code.text
+                }
+              />
             ) : (
               <p className="p-2 text-sm text-slate-500 dark:text-slate-400">
                 {code.error ?? "Loading…"}

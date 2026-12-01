@@ -5,13 +5,16 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { atLeast, HttpError, type UserRow } from "../auth.js";
 import type { Bridge } from "../bridge.js";
+import { MAX_APP_SIZE_MB } from "./published-apps.js";
 
 type Row = typeof hostedApps.$inferSelect;
 
 /** Most apps one person can host. */
 const MAX_APPS = 100;
-/** Largest app page, in characters (React and Tailwind inside make up about 0.5 MB). */
-export const MAX_APP_HTML = 3_000_000;
+/** Room for what the web app adds around an app's own page (React and Tailwind: about 0.5 MB). */
+const PAGE_EXTRA = 5_000_000;
+/** Largest page any owner setting allows, for the route's body limit. */
+export const MAX_APP_HTML = MAX_APP_SIZE_MB * 1_000_000 + PAGE_EXTRA;
 
 /** "Tip calculator!" → "tip-calculator", for the start of an app's address. */
 function slugBase(title: string): string {
@@ -63,6 +66,10 @@ export class HostedAppService {
   async host(user: UserRow, input: HostAppRequest): Promise<HostedAppDto> {
     const conv = await this.bridge.openConversation(user, input.conversationId);
     if (conv.privateChat) throw new HttpError(400, "Apps from a private chat cannot be shared.");
+    const mb = await this.bridge.publishedApps.sizeLimitMb();
+    if (input.html.length > mb * 1_000_000 + PAGE_EXTRA) {
+      throw new HttpError(413, `This app is over the ${mb} MB limit for apps.`);
+    }
     const [msg] = await this.db
       .select({ id: messages.id })
       .from(messages)

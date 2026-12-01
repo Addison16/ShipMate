@@ -1,3 +1,4 @@
+import { format } from "node:util";
 import { SHIPMATE_VERSION } from "@shipmate/core";
 import { runMigrations } from "@shipmate/db";
 import { buildApp } from "./app.js";
@@ -9,6 +10,18 @@ const config = loadConfig();
 const dataDir = config.dirs.root;
 // Kept in the data folder too, so Settings > Logs still has it after a crash.
 const serverLog = new ServerLog(dataDir);
+// Parts of Shipmate that report problems with console.error / console.warn (chat bridges, push,
+// tasks, usage) land in the same file.
+for (const [method, level] of [
+  ["error", "error"],
+  ["warn", "warn"],
+] as const) {
+  const write = console[method].bind(console);
+  console[method] = (...args: unknown[]) => {
+    write(...args);
+    serverLog.appendText(level, format(...args));
+  };
+}
 
 // One bad promise or a socket that closed mid-write must not stop every chat in progress.
 // A promise nobody waited for is logged and left; a thrown error from a connection that went
@@ -17,10 +30,7 @@ const serverLog = new ServerLog(dataDir);
 let app: Awaited<ReturnType<typeof buildApp>> | undefined;
 const log = (level: "error" | "fatal", msg: string, err: unknown) => {
   if (app) app.log[level]({ err }, msg);
-  else {
-    console.error(`${msg}: ${describe(err)}`);
-    serverLog.appendText(level, `${msg}: ${describe(err)}`);
-  }
+  else console.error(`${msg}: ${describe(err)}`);
 };
 process.on("unhandledRejection", (err) => {
   log("error", "unhandled promise rejection (Shipmate keeps running)", err);

@@ -27,19 +27,27 @@ const LEVELS: Record<number, LogLineDto["level"]> = {
   60: "fatal",
 };
 
-/**
- * Hide keys and passwords before a line is kept, so the Logs page and its download are safe to
- * paste into a chat or an issue.
- */
-export function redact(text: string): string {
+const SECRET_KEY =
+  "password|passwd|passphrase|secret|token|api[_-]?key|apikey|authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key";
+/** A field whose whole value is secret, whatever it looks like. */
+const SECRET_FIELD = new RegExp(`^(?:${SECRET_KEY})$`, "i");
+/** `password="two words"`, `token='x'` in free text: the whole quoted value. */
+const QUOTED = new RegExp(`\\b((?:${SECRET_KEY})["']?\\s*[:=]\\s*)(["'])[^"']*\\2`, "gi");
+/** `password=hunter2`, `Authorization: Basic …` in free text: up to the end of the line. */
+const HEADER = /\b((?:authorization|cookie|set-cookie)\s*:\s*)[^\n]+/gi;
+const BARE = new RegExp(
+  `\\b((?:${SECRET_KEY})["']?\\s*[:=]\\s*)(?!\\[hidden\\])[^\\s"',;&}]+`,
+  "gi",
+);
+
+/** Hide keys and passwords in free text (a message, an error, a stack). */
+export function redactText(text: string): string {
   return (
     text
-      // "password": "...", token=..., and the like.
-      .replace(
-        /("?(?:password|passwd|secret|token|api[_-]?key|apikey|authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|client[_-]?secret)"?\s*[:=]\s*"?)([^"\s,}&]+)/gi,
-        "$1[hidden]",
-      )
+      .replace(HEADER, "$1[hidden]")
+      .replace(QUOTED, "$1$2[hidden]$2")
       .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, "$1 [hidden]")
+      .replace(BARE, "$1[hidden]")
       // Provider and app keys by their look.
       .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, "sk-[hidden]")
       .replace(/\bshipmate_[A-Za-z0-9_-]{8,}/g, "shipmate_[hidden]")
@@ -52,6 +60,34 @@ export function redact(text: string): string {
       // user:password@ in an address.
       .replace(/(\/\/[^/\s:@]+:)[^@\s/]+@/g, "$1[hidden]@")
   );
+}
+
+function redactValue(value: unknown, key: string | null): unknown {
+  if (key !== null && SECRET_FIELD.test(key) && value !== null && value !== "") return "[hidden]";
+  if (typeof value === "string") return redactText(value);
+  if (Array.isArray(value)) return value.map((v) => redactValue(v, null));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactValue(v, k)]));
+  }
+  return value;
+}
+
+/**
+ * Hide keys and passwords before a line is kept, so the Logs page and its download are safe to
+ * paste into a chat or an issue. A JSON log line is redacted field by field (a secret field's
+ * whole value, and the text of every string), so it stays valid JSON.
+ */
+export function redact(line: string): string {
+  const nl = line.endsWith("\n") ? "\n" : "";
+  const body = nl ? line.slice(0, -1) : line;
+  if (body.startsWith("{")) {
+    try {
+      return JSON.stringify(redactValue(JSON.parse(body), null)) + nl;
+    } catch {
+      // Not JSON after all: treated as text.
+    }
+  }
+  return redactText(body) + nl;
 }
 
 /**

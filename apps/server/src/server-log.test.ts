@@ -14,6 +14,24 @@ describe("Shipmate's own log", () => {
     expect(out).toContain('"password":"[hidden]"');
   });
 
+  it("hides whole values, even with spaces, and keeps JSON lines valid", () => {
+    const json = redact(
+      `${JSON.stringify({
+        level: 50,
+        msg: 'provider failed: password="correct horse battery staple"',
+        headers: { authorization: "Bearer abcdefghijklmnop" },
+      })}\n`,
+    );
+    expect(json.endsWith("\n")).toBe(true);
+    const parsed = JSON.parse(json);
+    expect(parsed.level).toBe(50);
+    expect(parsed.headers.authorization).toBe("[hidden]");
+    expect(parsed.msg).toBe('provider failed: password="[hidden]"');
+    expect(json).not.toMatch(/horse|abcdefghijklmnop/);
+    expect(redact("Authorization: Basic dXNlcjpwYXNz more words")).toBe("Authorization: [hidden]");
+    expect(redact("password='two words' then")).toBe("password='[hidden]' then");
+  });
+
   it("keeps lines across files, filters problems, and remembers starts", () => {
     const log = new ServerLog(mkdtempSync(join(tmpdir(), "shipmate-log-")));
     log.append(JSON.stringify({ level: 30, time: 1, msg: "Server listening" }));

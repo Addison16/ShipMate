@@ -21,10 +21,11 @@ import { ApiError, api, errorMessage } from "./api.js";
 import { useAuth } from "./auth.js";
 import {
   applyAppearance,
+  DEFAULT_APPEARANCE,
   type PaintedTheme,
   paintTheme,
-  readCachedAppearance,
   readCachedTheme,
+  readSavedLook,
 } from "./lib/theme.js";
 import { useServerEvents } from "./ws.js";
 
@@ -71,13 +72,34 @@ export function useCrewName(): (name: string) => string {
 
 /**
  * Keeps <html> in step with the signed-in user's appearance and custom theme, and shares the
- * theme's words with the app. Signed out, the last applied one stays, so the sign-in page
- * matches. Auto follows the device as it switches.
+ * theme's words with the app. Signed out, the sign-in page shows the look this device last
+ * showed, or on a device nobody has signed in on, the owner's colors, logo and words.
+ * Auto follows the device as it switches.
  */
 export function AppearanceProvider({ children }: { children: ReactNode }) {
-  const { user, setUser, refresh } = useAuth();
-  const [fallback] = useState(() => cached(readCachedAppearance));
-  const prefs = user?.preferences ?? fallback;
+  const { user, setUser, refresh, signInLook } = useAuth();
+  const signedIn = user !== null;
+  // Read again on sign-out, so the sign-in page keeps the look of whoever just left.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: signedIn triggers a fresh read
+  const signedOut = useMemo(() => {
+    const saved = cached(readSavedLook);
+    if (saved) return { ...saved, fromDevice: true };
+    if (!signInLook) return { prefs: DEFAULT_APPEARANCE, painted: null, fromDevice: false };
+    const custom = signInLook.customTheme;
+    return {
+      prefs: {
+        ...DEFAULT_APPEARANCE,
+        colorTheme: signInLook.colorTheme,
+        style: signInLook.style,
+        customTheme: custom?.id ?? null,
+      },
+      painted: custom ? paintTheme(custom.id, custom.theme) : null,
+      fromDevice: false,
+    };
+  }, [signedIn, signInLook]);
+  // Only a look someone picked is saved on the device; the install's is asked for each time.
+  const remember = signedIn || signedOut.fromDevice;
+  const prefs = user?.preferences ?? signedOut.prefs;
   const { themeMode, colorTheme, customTheme, style } = prefs;
   const [painted, setPainted] = useState<PaintedTheme | null>(() => cached(readCachedTheme));
   const [reloads, setReloads] = useState(0);
@@ -119,17 +141,18 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id, customTheme, reloads]);
 
-  const active = painted && painted.id === customTheme ? painted : null;
+  const shown = user ? painted : signedOut.painted;
+  const active = shown && shown.id === customTheme ? shown : null;
 
   useEffect(() => {
     const appearance = { themeMode, colorTheme, customTheme, style };
-    applyAppearance(appearance, undefined, active);
+    applyAppearance(appearance, undefined, active, remember);
     if (themeMode !== "auto") return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => applyAppearance(appearance, media.matches, active);
+    const onChange = () => applyAppearance(appearance, media.matches, active, remember);
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
-  }, [themeMode, colorTheme, customTheme, style, active]);
+  }, [themeMode, colorTheme, customTheme, style, active, remember]);
 
   const value = useMemo<ActiveTheme>(
     () => ({ theme: active?.theme ?? null, words: themeWords(active?.theme, style) }),

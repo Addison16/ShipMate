@@ -4,10 +4,11 @@ import {
   type LoginResponse,
   type MeResponse,
   parseUserPreferences,
+  type SignInLook,
   ThemeMode,
 } from "@shipmate/core";
 import { users } from "@shipmate/db";
-import { eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { HttpError, hashPassword, toUserDto, verifyPassword } from "../auth.js";
@@ -26,12 +27,32 @@ export async function authRoutes(app: FastifyInstance, s: Services) {
     return (row?.n ?? 0) === 0;
   };
 
+  /** The first owner's colors, wording style and custom theme, for signed-out pages. */
+  const signInLook = async (): Promise<SignInLook | undefined> => {
+    const [owner] = await s.db
+      .select()
+      .from(users)
+      .where(eq(users.role, "owner"))
+      .orderBy(asc(users.createdAt))
+      .limit(1);
+    if (!owner) return undefined;
+    const prefs = parseUserPreferences(owner.preferences);
+    const theme = await s.themes.activeFor(owner);
+    return {
+      colorTheme: prefs.colorTheme,
+      style: prefs.style,
+      customTheme: theme && prefs.customTheme ? { id: prefs.customTheme, theme } : null,
+    };
+  };
+
   app.get("/api/auth/me", async (req): Promise<MeResponse> => {
     const user = await s.sessions.user(req);
+    const look = user ? undefined : await signInLook();
     return {
       user: user ? toUserDto(user) : null,
       setupRequired: await setupRequired(),
       ...(user?.role === "owner" ? { onboarding: await onboardingState(s) } : {}),
+      ...(look ? { signInLook: look } : {}),
     };
   });
 

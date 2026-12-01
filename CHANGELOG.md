@@ -6,6 +6,13 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **The sign-in screen matches your theme.** On a phone or home-screen app nobody has signed in
+  on yet, the sign-in screen now shows the owner's colors, logo and app name instead of the stock
+  teal Shipmate look (light or dark still follows the device). After someone has signed in, it
+  keeps their look, now also right after signing out. Opening a members-only shared app while
+  signed out now goes to this sign-in screen instead of a plain white note, and opens the app
+  once you sign in (single sign-on too).
+
 - **Fixed: Shipmate crashed when a Claude Code agent wrote a file.** The tool summary shown in
   chat expected every tool's `content` to be a list, but Write (and other tools) send the file's
   text there, so `summarize` threw inside the CLI's output stream and the whole server stopped,

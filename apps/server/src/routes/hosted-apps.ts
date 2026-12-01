@@ -69,6 +69,12 @@ try{localStorage.setItem(key,json)}catch(e){}
 })();</script></body></html>`;
 }
 
+/**
+ * The web app's sign-in page for a members-only app, which opens the app again once signed in.
+ * Relative, so it works when Shipmate lives under a sub-path behind a proxy.
+ */
+export const appSignInUrl = (slug: string) => `../#/apps/${encodeURIComponent(slug)}`;
+
 function notePage(reply: FastifyReply, status: number, title: string, body: string) {
   return reply
     .code(status)
@@ -114,12 +120,8 @@ export async function hostedAppRoutes(app: FastifyInstance, s: Services) {
       return notePage(reply, 404, "App not found", "<p>This app is not shared any more.</p>");
     }
     if (row.access === "members" && !(await s.sessions.user(req))) {
-      return notePage(
-        reply,
-        401,
-        row.title,
-        `<p><strong>${escapeHtml(row.title)}</strong> is only for people who use this Shipmate.</p><p><a href="/">Sign in</a>, then open this link again.</p>`,
-      );
+      // Shipmate's own sign-in page, in this install's look, which comes back here after.
+      return reply.header("cache-control", "no-store").redirect(appSignInUrl(row.slug));
     }
     return reply
       .header("content-type", "text/html; charset=utf-8")

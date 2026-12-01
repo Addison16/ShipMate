@@ -156,6 +156,13 @@ describe.skipIf(!db)("Shipmate server", () => {
     expect((await api("PATCH", "/api/auth/preferences", { colorTheme: "plaid" })).statusCode).toBe(
       400,
     );
+    // Signed out, the sign-in page gets the owner's colors and words (not light or dark).
+    expect((await api("GET", "/api/auth/me", undefined, "")).json().signInLook).toEqual({
+      colorTheme: "coral-reef",
+      style: "plain",
+      customTheme: null,
+    });
+    expect((await api("GET", "/api/auth/me")).json().signInLook).toBeUndefined();
     // Another user's preferences are untouched.
     const login = await api(
       "POST",

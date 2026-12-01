@@ -4,6 +4,7 @@ import { api, errorMessage } from "../api.js";
 import { useAuth } from "../auth.js";
 import { AuthLayout } from "../components/AuthLayout.js";
 import { Button, cx, ErrorText, focusRing, TextField } from "../components/ui.js";
+import { signInAppSlug } from "../lib/hosted-apps.js";
 import { loginErrorCode, oidcApi, oidcErrorMessage, oidcStartUrl } from "../lib/oidc.js";
 
 /** The hash to return to after single sign-on; the login route itself is not worth returning to. */
@@ -27,6 +28,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [sso, setSso] = useState<OidcPublicDto | null>(null);
   const [next] = useState(() => returnRoute(window.location.hash));
+  const forApp = next ? signInAppSlug(next) !== null : false;
 
   useEffect(() => {
     // The error came from a single sign-on redirect; drop it from the address bar once shown.
@@ -74,7 +76,12 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Sign in">
+    <AuthLayout
+      title="Sign in"
+      subtitle={
+        forApp ? "This app is only for people who use this site. Sign in to open it." : undefined
+      }
+    >
       {sso?.enabled && (
         <>
           <a

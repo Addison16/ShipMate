@@ -84,4 +84,12 @@ describe("shared app addresses", () => {
       hostedAppUrl("tip-ab12", { origin: "https://h.example", pathname: "/shipmate/index.html" }),
     ).toBe("https://h.example/shipmate/apps/tip-ab12");
   });
+
+  it("reads which app a sign-in address should open", async () => {
+    const { signInAppSlug } = await import("./hosted-apps.js");
+    expect(signInAppSlug("#/apps/tip-ab12")).toBe("tip-ab12");
+    expect(signInAppSlug("#/apps/")).toBeNull();
+    expect(signInAppSlug("#/apps/x/../../evil")).toBeNull();
+    expect(signInAppSlug("#/settings")).toBeNull();
+  });
 });

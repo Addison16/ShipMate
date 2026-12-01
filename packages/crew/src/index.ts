@@ -25,6 +25,7 @@ export {
   claudeConfigDir,
   rateLimitOf,
   runClaudeCli,
+  safeListener,
 } from "./claude-cli.js";
 export {
   CODEX_MCP_TOKEN_ENV,

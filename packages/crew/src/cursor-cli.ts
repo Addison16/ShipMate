@@ -20,7 +20,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { CursorCliSettings } from "@shipmate/core";
-import { type ClaudeCliEvent, childEnv } from "./claude-cli.js";
+import { type ClaudeCliEvent, childEnv, safeListener } from "./claude-cli.js";
 
 /** Where the CLI keeps its login, chats and settings: its HOME (the image uses /data/cursor). */
 export function cursorHome(env: NodeJS.ProcessEnv = process.env): string {
@@ -279,7 +279,7 @@ export async function runCursorCli(options: CursorCliRunOptions): Promise<Cursor
 
 function runOnce(options: CursorCliRunOptions): Promise<CursorCliResult> {
   const bin = options.bin ?? cursorCliBin();
-  const emit = options.onEvent ?? (() => {});
+  const emit = safeListener(options.onEvent);
   const result: CursorCliResult = {
     sessionId: null,
     text: "",

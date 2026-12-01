@@ -137,6 +137,11 @@ process.stdin.on("end", () => {
   out({ type: "assistant", session_id: sid, message: { id: "m1", content: [{ type: "text", text: "Hello there" }] } });
   out({ type: "assistant", session_id: sid, message: { id: "m1", content: [{ type: "tool_use", id: "tu1", name: "Read", input: { file_path: "notes.md" } }] } });
   out({ type: "user", session_id: sid, message: { content: [{ type: "tool_result", tool_use_id: "tu1", content: "the notes", is_error: false }] } });
+  if (prompt.includes("save it")) {
+    // Write's input carries the file's text as a plain string under "content".
+    out({ type: "assistant", session_id: sid, message: { id: "m1", content: [{ type: "tool_use", id: "tu2", name: "Write", input: { file_path: "haiku.txt", content: "old pond\\nfrog leaps in" } }] } });
+    out({ type: "user", session_id: sid, message: { content: [{ type: "tool_result", tool_use_id: "tu2", content: [{ type: "text", text: "File created" }], is_error: false }] } });
+  }
   // No partial deltas for this one: the full message carries the text.
   out({ type: "assistant", session_id: sid, message: { id: "m2", content: [{ type: "text", text: "Done: " + prompt.trim() }] } });
   out({ type: "result", subtype: "success", is_error: false, result: "Hello there\\n\\nDone: " + prompt.trim(), session_id: sid, total_cost_usd: 0.0123, usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 5, cache_creation_input_tokens: 7 }, modelUsage: { "claude-fake-1": {} } });
@@ -613,6 +618,25 @@ describe.skipIf(!db)("claude-code-cli backend through the Bridge", () => {
     // No Docker in tests: the sandbox refuses, and nothing ran on the Shipmate host.
     expect(text).toContain("Docker socket");
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it("survives a tool whose input has text under content (Write)", async () => {
+    // A chat of its own, so the other tests' usage and session checks are untouched.
+    const own = (
+      await api("POST", "/api/conversations", { kind: "direct", crewSlug: "scribe" })
+    ).json().conversation.id;
+    const { events, ws } = await turn(own, "write a haiku and save it");
+    ws.terminate();
+    expect(events.find((e) => e.type === "error")).toBeUndefined();
+    const tools = events.flatMap((e) =>
+      e.type === "tool" ? [`${e.phase}:${e.toolName}:${e.summary}`] : [],
+    );
+    expect(tools).toContain("start:Write:file_path: haiku.txt");
+    expect(tools).toContain("end:Write:File created");
+    const msgs = (await api("GET", `/api/conversations/${own}/messages`)).json().messages;
+    expect(msgs.at(-1)).toMatchObject({
+      content: "Hello there\n\nDone: write a haiku and save it",
+    });
   });
 
   it("streams a full CLI turn into messages and records its usage", async () => {

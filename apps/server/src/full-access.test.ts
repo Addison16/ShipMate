@@ -1,6 +1,7 @@
 import { execSync } from "node:child_process";
 import {
   chmodSync,
+  chownSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -101,10 +102,20 @@ describe("full access for the coordinator", () => {
     writeFileSync(join(crew, "CREW.md"), "# Captain\n");
     writeFileSync(join(crew, "memory", "addison.md"), "private\n", { mode: 0o644 });
     writeFileSync(join(data, ".secret"), "key", { mode: 0o644 });
+    // Codex's home belongs to the Codex user (1500); the shell user must not read its sign-in.
+    const codex = join(data, "codex");
+    mkdirSync(codex, { mode: 0o755 });
+    writeFileSync(join(codex, "auth.json"), "{}", { mode: 0o644 });
+    chownSync(codex, 1500, 1500);
+    chownSync(join(codex, "auth.json"), 1500, 1500);
     const before = process.env.SHIPMATE_DATA_DIR;
+    const beforeCodex = process.env.CODEX_HOME;
     process.env.SHIPMATE_DATA_DIR = data;
+    process.env.CODEX_HOME = codex;
     try {
-      const shell = limitedShell({ SHIPMATE_CLI_UID: "1500", SHIPMATE_CLI_GID: "1500" });
+      // Never the Codex user itself.
+      expect(limitedShell({ SHIPMATE_CLI_UID: "1500", SHIPMATE_SHELL_UID: "1500" })).toBeNull();
+      const shell = limitedShell({ SHIPMATE_CLI_UID: "1500", SHIPMATE_SHELL_UID: "1501" });
       expect(shell).not.toBeNull();
       const out = async (command: string) => {
         let text = "";
@@ -116,7 +127,8 @@ describe("full access for the coordinator", () => {
         });
         return { exitCode, text };
       };
-      expect((await out("id -u")).text.trim()).toBe("1500");
+      expect((await out("id -u")).text.trim()).toBe("1501");
+      expect((await out(`cat ${codex}/auth.json`)).exitCode).not.toBe(0);
       expect((await out("cat CREW.md")).text).toContain("# Captain");
       expect((await out("cat ../../.secret")).exitCode).not.toBe(0);
       expect((await out("cat memory/addison.md")).exitCode).not.toBe(0);
@@ -125,10 +137,12 @@ describe("full access for the coordinator", () => {
     } finally {
       if (before === undefined) delete process.env.SHIPMATE_DATA_DIR;
       else process.env.SHIPMATE_DATA_DIR = before;
+      if (beforeCodex === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = beforeCodex;
     }
   });
 
-  it("has no limited shell without a CLI user", () => {
+  it("has no limited shell without a shell user", () => {
     expect(limitedShell({})).toBeNull();
   });
 });
@@ -220,6 +234,12 @@ describe.skipIf(!db)("the coordinator with full access, through the Bridge", () 
     });
     await t.app.services.crew.boot();
     expect(await yaml("captain")).toMatch(/^fullAccess: false$/m);
+    // However the key is written.
+    await api("PUT", "/api/crew/captain", {
+      manifestYaml: on.replace(/^fullAccess: true$/m, '"fullAccess": false'),
+    });
+    await t.app.services.crew.boot();
+    expect(await yaml("captain")).toMatch(/^"fullAccess": false$/m);
     await api("PUT", "/api/crew/captain", { manifestYaml: on });
   });
 

@@ -4,20 +4,37 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import { childEnv } from "@shipmate/crew";
-import { cliUser, closePrivateDirs } from "./codex-run.js";
+import { closePrivateDirs } from "./codex-run.js";
+
+/**
+ * The image's user for the coordinator's shell (SHIPMATE_SHELL_UID/GID); null when unset. Not
+ * the Codex user: that one owns Codex's sign-in.
+ */
+export function shellUser(
+  env: NodeJS.ProcessEnv = process.env,
+): { uid: number; gid: number } | null {
+  const uid = Number(env.SHIPMATE_SHELL_UID);
+  const gid = Number(env.SHIPMATE_SHELL_GID ?? env.SHIPMATE_SHELL_UID);
+  const ok = (n: number) => Number.isInteger(n) && n > 0;
+  if (!ok(uid) || !ok(gid)) return null;
+  // Sharing the Codex user would hand the shell Codex's sign-in.
+  if (uid === Number(env.SHIPMATE_CLI_UID)) return null;
+  return { uid, gid };
+}
 
 /**
  * Shell commands for the full-access coordinator outside a Shipyard project. They run on the
  * Shipmate host, so instead of as Shipmate (root, which can read the encryption key and the
- * database) they run as the image's unprivileged CLI user (SHIPMATE_CLI_UID/GID, the same one
- * Codex uses): it can read crew folders but change nothing of Shipmate's, and can't open its
- * keys, sign-ins, database, people's memories, chats, files or project checkouts (see
- * closePrivateDirs). Null when Shipmate is not root or has no such user (outside the image);
+ * database) they run as the image's unprivileged shell user (SHIPMATE_SHELL_UID/GID, its own,
+ * not the Codex user, which owns Codex's sign-in): it can read crew folders but change nothing
+ * of Shipmate's, and can't open its keys, sign-ins (Codex's included), database, people's
+ * memories, chats, files or project checkouts (see closePrivateDirs). Null when Shipmate is not
+ * root or has no such user (outside the image, or an image from before it existed);
  * the coordinator's commands then keep asking a person first.
  */
 export function limitedShell(env: NodeJS.ProcessEnv = process.env): BashOperations | null {
   if (process.getuid?.() !== 0) return null;
-  const user = cliUser(env);
+  const user = shellUser(env);
   if (!user) return null;
   return {
     exec: async (command, cwd, { onData, signal, timeout, env: callEnv }) => {
@@ -31,7 +48,7 @@ export function limitedShell(env: NodeJS.ProcessEnv = process.env): BashOperatio
         uid: user.uid,
         gid: user.gid,
         detached: true,
-        env: { ...childEnv(callEnv ?? process.env), HOME: home, USER: "shipmate-cli" },
+        env: { ...childEnv(callEnv ?? process.env), HOME: home, USER: "shipmate-shell" },
         stdio: ["ignore", "pipe", "pipe"],
       });
       const kill = () => {

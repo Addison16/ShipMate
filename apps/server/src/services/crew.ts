@@ -20,6 +20,7 @@ import {
 } from "@shipmate/crew";
 import { crewMembers, type Db } from "@shipmate/db";
 import { eq } from "drizzle-orm";
+import { parse as parseYaml } from "yaml";
 import { atLeast, HttpError, type UserRow } from "../auth.js";
 import { petDto } from "../pets/files.js";
 
@@ -77,7 +78,14 @@ export class CrewService {
     for (const folder of this.registry.list()) {
       if (!folder.manifest.captain) continue;
       const yaml = this.registry.readManifestYaml(folder.slug);
-      if (/^fullAccess\s*:/m.test(yaml)) continue;
+      let mentioned = true;
+      try {
+        const raw: unknown = parseYaml(yaml);
+        mentioned = typeof raw === "object" && raw !== null && "fullAccess" in raw;
+      } catch {
+        // Unreadable YAML is left as it is.
+      }
+      if (mentioned) continue;
       try {
         this.registry.patchManifest(folder.slug, { fullAccess: true });
       } catch {

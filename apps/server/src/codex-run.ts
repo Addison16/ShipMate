@@ -116,18 +116,20 @@ async function unsandboxed(
 }
 
 /**
- * Close Shipmate's private files to the CLI user: the folders above, the encryption key, and
- * every crew member's memories and sessions. Only what root owns is changed, so a crew folder
- * handed to the CLI user (a Codex crew member that edits) keeps working.
+ * Close Shipmate's private files to other users: the folders above, the encryption key, every
+ * crew member's memories and sessions, and Codex's home (its sign-in). Group and other access is
+ * removed; the owner keeps theirs, so a folder handed to the Codex user (its home, a Codex crew
+ * member that edits) keeps working for Codex while the shell user can't open it.
  */
 export async function closePrivateDirs() {
   const data = process.env.SHIPMATE_DATA_DIR?.trim() || "/data";
   const close = async (path: string, dir: boolean) => {
     const s = await lstat(path).catch(() => null);
-    if (s?.uid !== 0 || (dir ? !s.isDirectory() : !s.isFile())) return;
+    if (!s || (dir ? !s.isDirectory() : !s.isFile())) return;
     if (s.mode & 0o077) await chmod(path, s.mode & 0o700).catch(() => {});
   };
   for (const name of PRIVATE_DIRS) await close(join(data, name), true);
+  await close(codexHome(), true);
   await close(join(data, ".secret"), false);
   const crew = join(data, "crew");
   for (const slug of await readdir(crew).catch(() => [])) {

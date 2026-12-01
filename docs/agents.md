@@ -53,9 +53,9 @@ existing ones on their first start after updating). That means:
   and the shared skill folders. It can read their `crew.yaml` but changes settings through its
   edit tool, so those approval cards still show. People's memories and chats are not files it
   can open;
-- shell commands run as Shipmate's limited user (the same one Codex uses), which can read agent
-  files but can't change Shipmate's files or reach its keys, sign-ins, database, people's files,
-  memories, chats or project checkouts. Outside the Docker image (no limited user) each command
+- shell commands run as a limited user of their own, which can read agent files but can't
+  change Shipmate's files or reach its keys, sign-ins (Codex's included), database, people's
+  files, memories, chats or project checkouts. Outside the Docker image (no limited user) each command
   still asks first. In a project, commands run in the project's sandbox as before.
 
 This applies on the Shipmate and Claude Code engines. Codex, Cursor and Gemini CLI keep their own

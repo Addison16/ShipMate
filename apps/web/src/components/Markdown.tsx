@@ -131,7 +131,11 @@ function PlainCode({
               {item.kind === "code" ? "Open" : "Open preview"}
             </button>
           )}
-          <CopyButton text={copyText} label="Copy code" className="text-slate-300 hover:bg-white/10" />
+          <CopyButton
+            text={copyText}
+            label="Copy code"
+            className="text-slate-300 hover:bg-white/10"
+          />
         </span>
       </div>
       <pre className="overflow-x-auto px-3 pb-3 font-mono text-[0.85em] leading-relaxed">

@@ -13,6 +13,7 @@ RUN pnpm -r build
 RUN pnpm --filter @shipmate/server --prod deploy --legacy /out/server
 
 FROM base AS runtime
+LABEL org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
 # git for the Shipyard, python3/pipx for uvx-based MCP servers, docker CLI (no daemon) for sandboxes,
 # Chromium for the browser MCP server, and Postgres for installs that don't point DATABASE_URL
 # elsewhere (docker/entrypoint.sh).

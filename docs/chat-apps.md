@@ -55,6 +55,26 @@ screen with no chat around it. On a phone, people can add it to their home scree
 A shared app is just as locked as in the chat. Each visitor's saved data stays in their own
 browser.
 
+## Big apps, written as files
+
+A big game or app does not fit in one reply: it gets cut off. For those, the agent writes the app
+as files in its working folder (an `index.html` with its scripts, styles, pictures and sounds next
+to it) and calls `publish_app` with the folder. The app then shows on the reply like any other,
+with the same Open, versions, Code and Share.
+
+- Shipmate puts the files together into one page: scripts and styles are written into it (ES
+  modules, JSX and TypeScript are bundled), pictures, sounds and fonts go inside, and files the
+  code loads by name (`fetch("levels.json")`, `new Audio("hit.mp3")`) are found too.
+- Up to 2.5 MB once put together. Only files inside the agent's own folder (or its Shipyard
+  project) can go in, never hidden files.
+- React is built in; other packages must be written into the app's own files.
+- Publishing again with the same title makes the next version.
+- Asked for its own page (for example "so I can add it to my home screen"), the agent publishes
+  with `link`, and the app's link is made as soon as you see the reply: **Its own page** under
+  the app has Copy link and Open. It is the same link as **Share** makes.
+- Works on every engine, as long as the agent may write files. Shipmate's own engine and Claude
+  Code can; Codex only when its crew settings let it change files (it is read-only by default).
+
 ## What apps can do
 
 Apps run in a locked frame: they cannot reach the internet, Shipmate, your sign-in or your

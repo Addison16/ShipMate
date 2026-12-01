@@ -1,5 +1,6 @@
+import type { PublishedAppRef } from "@shipmate/core";
 import { describe, expect, it } from "vitest";
-import { appFileName, appVersions, chatApp } from "./chat-apps.js";
+import { appFileName, appVersions, chatApp, publishedApp, publishedApps } from "./chat-apps.js";
 
 const page = (title: string, body = "<script>go()</script>") =>
   `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
@@ -53,6 +54,28 @@ describe("apps in a chat", () => {
       "timer@a",
       "quiz@c",
       "timer@d",
+    ]);
+  });
+
+  it("counts apps published as files among the versions, by title", () => {
+    const ref: PublishedAppRef = {
+      id: "a1",
+      title: "Timer",
+      size: 120_000,
+      files: 7,
+      link: "members",
+      linkFor: "u1",
+    };
+    const versions = appVersions([
+      { id: "a", text: `\`\`\`html\n${page("Timer")}\n\`\`\`` },
+      { id: "b", text: "Here it is.", meta: { apps: [ref, { id: 5 }, { id: "x", title: "" }] } },
+    ]);
+    expect(versions.map((v) => `${v.key}@${v.messageId}`)).toEqual(["timer@a", "timer@b"]);
+    expect(versions[1]?.source).toEqual(ref);
+    // The same app object every time, so a screen showing it keeps it.
+    expect(publishedApp(ref)).toBe(publishedApp({ ...ref }));
+    expect(publishedApps({ apps: [{ id: "y", title: "Pond", link: "link" }] })).toEqual([
+      { id: "y", title: "Pond", size: 0, files: 1 },
     ]);
   });
 

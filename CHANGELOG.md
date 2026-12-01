@@ -17,7 +17,12 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
   Shipmate and Claude Code engines.
 - The limited user Codex runs as can no longer read agents' memories and chat sessions, the
   document library, project checkouts or the logs.
-
+- **Big apps and games no longer have to fit in one reply.** An agent can now build an app as
+  files (a page with its scripts, styles, pictures and sounds) and put it on its reply with the
+  new `publish_app` tool, on every engine. Shipmate packs the files into one app that opens like
+  any other, with versions, Code and Share. Ask for its own page ("so I can add it to my home
+  screen") and its link is made for you, shown under the app. Up to 2.5 MB per app. See
+  [docs/chat-apps.md](docs/chat-apps.md#big-apps-written-as-files).
 - **Apps in chats keep running.** Until now an app stopped the moment you closed its panel,
   switched chats or went to another page, and started over next time. Now it keeps going (timers,
   music, games) while you move around Shipmate. A **Running apps** list above your chats opens

@@ -6,7 +6,7 @@
  */
 import tailwindUrl from "@tailwindcss/browser?url";
 import reactKitUrl from "../app-kit/react-kit.ts?worker&url";
-import type { ChatApp } from "./chat-apps.js";
+import { appSource, type ChatApp } from "./chat-apps.js";
 import { PAGE_RULES } from "./side-panel.js";
 
 /** Most a single app may keep in its saved data, in characters. */
@@ -266,6 +266,7 @@ export async function appFrameDocument(
   saved: Record<string, string>,
   { hosted = false }: { hosted?: boolean } = {},
 ): Promise<string> {
+  if (app.source) app = { ...app, text: await appSource(app) };
   const head =
     `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PAGE_RULES}">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1">` +

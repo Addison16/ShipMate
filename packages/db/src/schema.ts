@@ -715,6 +715,32 @@ export const hostedApps = pgTable(
   (t) => [index("hosted_apps_owner_idx").on(t.ownerId)],
 );
 
+/**
+ * Apps an agent built as files and published to a chat (`publish_app`): the files bundled into
+ * one page, shown on the reply like an app written in a code block.
+ */
+export const publishedApps = pgTable(
+  "published_apps",
+  {
+    id: id(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    /** The reply it shows on; null until that reply is saved. */
+    messageId: uuid("message_id").references(() => messages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    crewSlug: text("crew_slug").notNull(),
+    title: text("title").notNull(),
+    html: text("html").notNull(),
+    /** Files that went into it. */
+    files: integer("files").notNull().default(1),
+    createdAt: createdAt(),
+  },
+  (t) => [index("published_apps_conversation_idx").on(t.conversationId)],
+);
+
 // ---------- custom themes ----------
 
 /**

@@ -190,6 +190,13 @@
       "when": 1796084310965,
       "tag": "0026_hosted_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796098854026,
+      "tag": "0027_published_apps",
+      "breakpoints": true
     }
   ]
 }

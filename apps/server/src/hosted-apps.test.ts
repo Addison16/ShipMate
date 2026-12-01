@@ -109,10 +109,11 @@ describe.skipIf(!db)("Apps with their own address", () => {
     expect(page.body).not.toContain("<b>x</b>");
     expect(page.body.match(/<\/script>/g)).toHaveLength(2);
 
-    // Members only: a stranger gets a sign-in note, someone signed in gets the app.
+    // Members only: a stranger goes to the sign-in page, someone signed in gets the app.
     await api("PATCH", `/api/apps/${app.id}`, { access: "members" });
     const stranger = await api("GET", `/apps/${app.slug}`, undefined, "");
-    expect(stranger.statusCode).toBe(401);
+    expect(stranger.statusCode).toBe(302);
+    expect(stranger.headers.location).toBe(`../#/apps/${app.slug}`);
     expect(stranger.body).not.toContain("shipmate-data");
     expect((await api("GET", `/apps/${app.slug}`, undefined, kid)).statusCode).toBe(200);
 

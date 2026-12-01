@@ -179,6 +179,10 @@ describe.skipIf(!db)("custom themes", () => {
     expect(prompt).toContain("Addison's theme: Head Office");
     expect(prompt).toContain('the coordinator is called \\"CEO\\"');
     expect(prompt).toContain("Let's ship it");
+    // The owner's theme is also the sign-in page's look for devices nobody signed in on yet.
+    const look = (await api("GET", "/api/auth/me", undefined, "")).json().signInLook;
+    expect(look.customTheme.id).toBe(id);
+    expect(look.customTheme.theme.words.captain).toBe("CEO");
 
     // Back to the standard look.
     t.faux.setResponses([

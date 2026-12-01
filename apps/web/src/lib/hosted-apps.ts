@@ -31,3 +31,12 @@ export const ACCESS_LABEL: Record<HostedAppAccess, string> = {
   link: "Anyone with the link",
   members: "Only people signed in here",
 };
+
+/**
+ * The app a sign-in address like "#/apps/<slug>" asks for: opening a members-only app while
+ * signed out lands on the sign-in page there, which opens the app once signed in.
+ */
+export function signInAppSlug(hash: string): string | null {
+  const m = /^#\/apps\/([a-z0-9-]{1,64})$/.exec(hash);
+  return m?.[1] ?? null;
+}

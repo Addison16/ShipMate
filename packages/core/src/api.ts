@@ -8,7 +8,14 @@
 import type { CaptainVoice, OnboardingDto } from "./onboarding.js";
 import type { PetDto } from "./pets.js";
 import type { GitHubWatchEvent } from "./routine.js";
-import type { HouseholdFacts, PersonProfile, UserPreferences, UserRole } from "./user.js";
+import type { CustomThemeSpec, ThemeStyle } from "./theme.js";
+import type {
+  ColorTheme,
+  HouseholdFacts,
+  PersonProfile,
+  UserPreferences,
+  UserRole,
+} from "./user.js";
 
 // ---------- users and auth ----------
 
@@ -43,6 +50,19 @@ export interface MeResponse {
   setupRequired: boolean;
   /** The first-launch guide's state; only sent to the owner. */
   onboarding?: OnboardingDto;
+  /**
+   * Signed out only: the owner's look, so the sign-in page of a device nobody has signed in on
+   * yet matches the install instead of showing the stock colors. Light or dark follows the device.
+   */
+  signInLook?: SignInLook;
+}
+
+/** The look shown before anyone signs in (see MeResponse.signInLook). */
+export interface SignInLook {
+  colorTheme: ColorTheme;
+  style: ThemeStyle;
+  /** The owner's custom theme, when they use one. */
+  customTheme: { id: string; theme: CustomThemeSpec } | null;
 }
 
 /** POST /api/setup (only while setupRequired) → { user: UserDto } and sets the session cookie. */

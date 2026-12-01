@@ -100,6 +100,17 @@ export function readCachedTheme(storage: Pick<Storage, "getItem"> | null): Paint
   }
 }
 
+/**
+ * The look this device last showed (appearance and custom theme), or null when it has never
+ * saved one: then sign-in pages use the install's look instead.
+ */
+export function readSavedLook(
+  storage: Pick<Storage, "getItem"> | null,
+): { prefs: UserPreferences; painted: PaintedTheme | null } | null {
+  if (!storage?.getItem(APPEARANCE_STORAGE_KEY)) return null;
+  return { prefs: readCachedAppearance(storage), painted: readCachedTheme(storage) };
+}
+
 /** The North Star, for the tab icon of a custom theme without a logo of its own. */
 const NORTH_STAR_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="7 7 50 50" fill="currentColor"><path d="M32 7 26.5 26.5 32 32ZM57 32 37.5 26.5 32 32ZM32 57 37.5 37.5 32 32ZM7 32 26.5 37.5 32 32Z"/><path opacity=".55" d="M32 7 37.5 26.5 32 32ZM57 32 37.5 37.5 32 32ZM32 57 26.5 37.5 32 32ZM7 32 26.5 26.5 32 32Z"/><circle cx="32" cy="32" r="16" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="2.5"/></svg>';
@@ -166,13 +177,14 @@ function applyAppIcons(colorTheme: ColorTheme, favicon?: string): void {
 }
 
 /**
- * Puts the appearance on <html> and remembers it for the next page load. `custom` paints over
- * the color theme when it is the custom theme the preferences pick.
+ * Puts the appearance on <html> and remembers it for the next page load (unless `remember` is
+ * false). `custom` paints over the color theme when it is the custom theme the preferences pick.
  */
 export function applyAppearance(
   prefs: UserPreferences,
   systemDark = systemPrefersDark(),
   custom: PaintedTheme | null = null,
+  remember = true,
 ): void {
   const root = document.documentElement;
   const dark = isDark(prefs.themeMode, systemDark);
@@ -191,6 +203,7 @@ export function applyAppearance(
         : barColor(prefs, systemDark),
     );
   applyAppIcons(prefs.colorTheme, painted?.favicon);
+  if (!remember) return;
   try {
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,

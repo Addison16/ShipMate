@@ -1,4 +1,4 @@
-import type { MeResponse, OnboardingDto, UserDto } from "@shipmate/core";
+import type { MeResponse, OnboardingDto, SignInLook, UserDto } from "@shipmate/core";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { api, errorMessage } from "./api.js";
 
@@ -9,6 +9,8 @@ interface AuthState {
   setupRequired: boolean;
   /** The owner's first-launch guide; null for everyone else. */
   onboarding: OnboardingDto | null;
+  /** Signed out: the owner's look, for sign-in pages on a device nobody has signed in on. */
+  signInLook: SignInLook | null;
 }
 
 interface AuthContextValue extends AuthState {
@@ -28,6 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user: null,
     setupRequired: false,
     onboarding: null,
+    signInLook: null,
   });
 
   const refresh = useCallback(async (): Promise<MeResponse | null> => {
@@ -39,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user: me.user,
         setupRequired: me.setupRequired,
         onboarding: me.onboarding ?? null,
+        signInLook: me.signInLook ?? null,
       });
       return me;
     } catch (err) {

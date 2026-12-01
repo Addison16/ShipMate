@@ -12,6 +12,12 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
   Copy and Download all. Keys, tokens and passwords are hidden, so it is safe to paste. The log
   is kept in `/data/logs` (two files of up to 2 MB), so it survives a crash or an update.
 
+- **The LICENSE file is PolyForm Noncommercial 1.0.0 again.** Since October 12 it had held the
+  GPL v2 text by mistake, while the README, NOTICE and image labels said PolyForm Noncommercial.
+  It now has the official PolyForm Noncommercial 1.0.0 terms, and every package and the Docker
+  image say the same. Shipmate is source-available: free for noncommercial use; commercial use
+  needs a separate license.
+
 - **A reply cut off by a restart picks itself back up.** When Shipmate stops in the middle of a
   reply (an update, a restart, or a crash), the agent now carries on by itself once Shipmate is
   back, instead of leaving "that reply was lost". It is told what happened and to check what is

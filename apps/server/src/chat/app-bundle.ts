@@ -1,0 +1,453 @@
+/**
+ * An app an agent wrote as files, put into one page that runs in a chat's locked frame (no
+ * network): its scripts and styles are written into the page (ES modules, JSX and TypeScript
+ * bundled with esbuild), pictures, sounds and fonts become data addresses, and files its code
+ * loads by name (`fetch("level.json")`, `new Audio("hit.mp3")`) are kept in a small table the page
+ * looks in first.
+ */
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { type BuildFailure, build, type Plugin } from "esbuild";
+
+/** Largest bundled page, in characters (the hosted link adds React and Tailwind on top). */
+export const MAX_APP_BUNDLE = 2_500_000;
+/** Most files one app may take in. */
+const MAX_FILES = 400;
+/** Folders an app's files are never taken from. */
+const SKIP_DIRS = new Set(["node_modules", "dist-ssr", "__pycache__"]);
+
+/** Something the agent can fix; the message is for the agent. */
+export class AppBundleError extends Error {}
+
+const MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".bmp": "image/bmp",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".oga": "audio/ogg",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".flac": "audio/flac",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".json": "application/json",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+  ".xml": "application/xml",
+  ".glsl": "text/plain",
+  ".css": "text/css",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".wasm": "application/wasm",
+};
+
+/** React comes with Shipmate (see the web app's app kit), so imports of it point there. */
+const REACT_MODULES = new Set([
+  "react",
+  "react-dom",
+  "react-dom/client",
+  "react/jsx-runtime",
+  "react/jsx-dev-runtime",
+]);
+/** A CDN tag the web app swaps for its built-in React (see htmlDocument in app-frame.ts). */
+const REACT_TAG = '<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>';
+
+const posix = (p: string) => p.split(sep).join("/");
+const inlineScript = (js: string) => js.replace(/<\/script/gi, "<\\/script");
+const inlineStyle = (css: string) => css.replace(/<\/style/gi, "<\\/style");
+const attr = (tag: string, name: string) =>
+  new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(tag);
+const attrValue = (m: RegExpExecArray | null) => (m ? (m[1] ?? m[2] ?? m[3] ?? "") : null);
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The bundled app, ready to show. */
+export interface AppBundle {
+  html: string;
+  /** From the page's <title>, else the folder's name. */
+  title: string;
+  /** Files taken in. */
+  files: number;
+}
+
+/**
+ * Bundle the app at `path` (a folder holding index.html, or an .html file). Relative paths are
+ * looked for in each of `bases` in turn; every file must sit inside one of `roots`.
+ */
+export async function bundleApp(
+  path: string,
+  { bases, roots }: { bases: string[]; roots: string[] },
+): Promise<AppBundle> {
+  if (!path.trim()) throw new AppBundleError("Give the app's folder or .html file as `path`.");
+  const realRoots = (await Promise.all(roots.map((r) => realpath(r).catch(() => null)))).filter(
+    (r): r is string => r !== null,
+  );
+  const inside = (p: string) =>
+    realRoots.find((r) => p === r || p.startsWith(r.endsWith(sep) ? r : r + sep));
+  /** A real path inside the roots, with no hidden folder or file on the way; else null. */
+  const allowed = async (p: string): Promise<string | null> => {
+    let real: string;
+    try {
+      real = await realpath(p);
+    } catch {
+      return null;
+    }
+    const root = inside(real);
+    if (!root) return null;
+    if (
+      relative(root, real)
+        .split(sep)
+        .some((s) => s.startsWith("."))
+    )
+      return null;
+    return real;
+  };
+
+  let entry: string | null = null;
+  for (const base of isAbsolute(path) ? [""] : bases) {
+    const candidate = base ? resolve(base, path) : path;
+    if (await exists(candidate)) {
+      entry = candidate;
+      break;
+    }
+  }
+  if (!entry) {
+    throw new AppBundleError(
+      `${path} was not found. Give a path in your working folder (or a full path), to the app's folder or its .html file.`,
+    );
+  }
+  const real = await allowed(entry);
+  if (!real) {
+    throw new AppBundleError(
+      `${path} is outside your working folder, or hidden. Put the app in your working folder.`,
+    );
+  }
+  let page = real;
+  if ((await stat(real)).isDirectory()) {
+    page = join(real, "index.html");
+    if (!(await exists(page))) {
+      const htmls = (await readdir(real)).filter((f) => /\.html?$/i.test(f));
+      if (htmls.length !== 1) {
+        throw new AppBundleError(
+          `${path} has no index.html. Name the app's page index.html, or give the .html file as the path.`,
+        );
+      }
+      page = join(real, htmls[0] as string);
+    }
+  } else if (!/\.html?$/i.test(real)) {
+    throw new AppBundleError("`path` must be the app's folder or its .html file.");
+  }
+  const dir = dirname(page);
+  const used = new Set<string>([page]);
+  const take = (p: string) => {
+    used.add(p);
+    if (used.size > MAX_FILES) {
+      throw new AppBundleError(
+        `The app uses over ${MAX_FILES} files. Put fewer, bigger files in it.`,
+      );
+    }
+  };
+
+  /** A file the page points to, or null for addresses elsewhere (and ones not found). */
+  const local = async (ref: string, from = dir): Promise<string | null> => {
+    const r = ref.trim();
+    if (!r || r.startsWith("#") || r.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(r))
+      return null;
+    let clean = r.split(/[?#]/)[0] ?? "";
+    try {
+      clean = decodeURIComponent(clean);
+    } catch {}
+    const target = clean.startsWith("/") ? join(dir, clean) : resolve(from, clean);
+    return allowed(target);
+  };
+
+  const dataUrl = async (file: string) => {
+    take(file);
+    const mime = MIME[extname(file).toLowerCase()] ?? "application/octet-stream";
+    return `data:${mime};base64,${(await readFile(file)).toString("base64")}`;
+  };
+
+  /** url(...) in CSS: files next to it become data addresses. */
+  const cssUrls = async (css: string, from: string) => {
+    const refs = [...css.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi)];
+    let out = css;
+    for (const m of refs) {
+      const file = await local(m[2] ?? "", from);
+      if (file) {
+        const url = `url("${await dataUrl(file)}")`;
+        out = out.replace(m[0], () => url);
+      }
+    }
+    return out;
+  };
+
+  const guard: Plugin = {
+    name: "shipmate-app",
+    setup(b) {
+      b.onResolve({ filter: /^react(-dom)?(\/.*)?$/ }, (args) =>
+        REACT_MODULES.has(args.path) ? { path: args.path, namespace: "shipmate-react" } : undefined,
+      );
+      b.onLoad({ filter: /.*/, namespace: "shipmate-react" }, (args) => ({
+        contents: `module.exports = window.__shipmateModules[${JSON.stringify(args.path)}];`,
+        loader: "js",
+      }));
+      b.onLoad({ filter: /.*/, namespace: "file" }, async (args) => {
+        const ok = await allowed(args.path);
+        if (!ok) {
+          return {
+            errors: [{ text: `${args.path} is outside the app's working folder, or hidden` }],
+          };
+        }
+        take(ok);
+        return undefined;
+      });
+    },
+  };
+
+  let usesReact = false;
+  /** Run esbuild on one entry (a file, or inline code read from `from`). */
+  const bundle = async (
+    input: { file: string } | { code: string; from: string },
+    format: "esm" | "iife",
+  ): Promise<{ js: string; css: string }> => {
+    try {
+      const result = await build({
+        ...("file" in input
+          ? { entryPoints: [input.file] }
+          : {
+              stdin: {
+                contents: input.code,
+                resolveDir: input.from,
+                loader: "tsx",
+                sourcefile: "inline.js",
+              },
+            }),
+        bundle: true,
+        write: false,
+        outdir: "/shipmate-app-out",
+        absWorkingDir: dir,
+        format,
+        platform: "browser",
+        target: "es2022",
+        jsx: "automatic",
+        charset: "utf8",
+        logLevel: "silent",
+        metafile: true,
+        loader: {
+          ...Object.fromEntries(
+            Object.keys(MIME)
+              .filter((e) => !/^\.(json|css|js|mjs|txt|csv|xml|glsl)$/.test(e))
+              .map((e) => [e, "dataurl" as const]),
+          ),
+          ".txt": "text",
+          ".csv": "text",
+          ".xml": "text",
+          ".glsl": "text",
+          ".js": "jsx",
+        },
+        plugins: [guard],
+      });
+      if (Object.keys(result.metafile?.inputs ?? {}).some((i) => i.startsWith("shipmate-react:"))) {
+        usesReact = true;
+      }
+      let js = "";
+      let css = "";
+      for (const f of result.outputFiles ?? []) {
+        if (f.path.endsWith(".css")) css += f.text;
+        else if (f.path.endsWith(".js")) js += f.text;
+      }
+      return { js, css };
+    } catch (err) {
+      const failure = err as Partial<BuildFailure>;
+      const first = failure.errors?.[0];
+      if (!first) throw err;
+      const where = first.location
+        ? ` (${posix(relative(dir, resolve(dir, first.location.file)))}:${first.location.line})`
+        : "";
+      const hint = /Could not resolve "([^".][^"]*)"/.exec(first.text)
+        ? " Only React is built in; any other package must be written into the app's own files."
+        : "";
+      throw new AppBundleError(
+        `The app's code could not be put together: ${first.text}${where}.${hint}`,
+      );
+    }
+  };
+
+  let html = (await readFile(page, "utf8")).replace(/^﻿/, "");
+  const parts: string[] = [];
+  let last = 0;
+  // Scripts, style sheets and <style> blocks, in order.
+  const tags =
+    /<script\b([^>]*)>([\s\S]*?)<\/script\s*>|<link\b([^>]*)>|<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
+  for (const m of html.matchAll(tags)) {
+    parts.push(html.slice(last, m.index));
+    last = (m.index ?? 0) + m[0].length;
+    if (m[1] !== undefined) {
+      const attrs = m[1];
+      const code = m[2] ?? "";
+      const type = (attrValue(attr(attrs, "type")) ?? "").toLowerCase();
+      const module = type === "module";
+      const src = attrValue(attr(attrs, "src"));
+      const file = src ? await local(src) : null;
+      if (src && !file) {
+        parts.push(m[0]);
+        continue;
+      }
+      if (file) {
+        const ext = extname(file).toLowerCase();
+        if (module || /^\.(jsx|tsx|ts|mts)$/.test(ext)) {
+          const out = await bundle({ file }, module ? "esm" : "iife");
+          if (out.css) parts.push(`<style>${inlineStyle(out.css)}</style>`);
+          parts.push(`<script${module ? ' type="module"' : ""}>${inlineScript(out.js)}</script>`);
+        } else {
+          take(file);
+          parts.push(`<script>${inlineScript(await readFile(file, "utf8"))}</script>`);
+        }
+        continue;
+      }
+      if (module && /\bimport\b/.test(code)) {
+        const out = await bundle({ code, from: dir }, "esm");
+        if (out.css) parts.push(`<style>${inlineStyle(out.css)}</style>`);
+        parts.push(`<script type="module">${inlineScript(out.js)}</script>`);
+        continue;
+      }
+      parts.push(m[0]);
+      continue;
+    }
+    if (m[3] !== undefined) {
+      const attrs = m[3];
+      const rel = (attrValue(attr(attrs, "rel")) ?? "").toLowerCase();
+      const href = attrValue(attr(attrs, "href"));
+      const file = href ? await local(href) : null;
+      if (!file) {
+        parts.push(m[0]);
+        continue;
+      }
+      if (rel.includes("stylesheet")) {
+        const out = await bundle({ file }, "esm");
+        parts.push(`<style>${inlineStyle(out.css)}</style>`);
+      } else if (rel.includes("icon")) {
+        const url = await dataUrl(file);
+        parts.push(m[0].replace(href as string, () => url));
+      }
+      // Preloads and manifests of local files are not needed once everything is inside.
+      continue;
+    }
+    parts.push(`<style${m[4] ?? ""}>${inlineStyle(await cssUrls(m[5] ?? "", dir))}</style>`);
+  }
+  parts.push(html.slice(last));
+  html = parts.join("");
+
+  // Pictures, sounds and videos the page names, and inline style="url(...)".
+  const media = [...html.matchAll(/<(img|audio|video|source|image|input|track)\b[^>]*>/gi)];
+  for (const m of media) {
+    let tag = m[0];
+    for (const name of ["src", "poster", "href", "xlink:href"]) {
+      const value = attrValue(attr(tag, name));
+      if (!value || value.startsWith("data:")) continue;
+      const file = await local(value);
+      if (file) {
+        const url = await dataUrl(file);
+        tag = tag.replace(value, () => url);
+      }
+    }
+    if (tag !== m[0]) html = html.replace(m[0], () => tag);
+  }
+  for (const m of [...html.matchAll(/\bstyle\s*=\s*"([^"]*url\([^"]*)"/gi)]) {
+    const css = await cssUrls(m[1] ?? "", dir);
+    if (css !== m[1]) html = html.replace(m[0], () => `style="${css.replace(/"/g, "'")}"`);
+  }
+
+  // Files the code asks for by name at run time: kept in a table the page looks in first.
+  const table: Record<string, string> = {};
+  for (const file of await listFiles(dir)) {
+    if (used.has(file)) continue;
+    const ext = extname(file).toLowerCase();
+    if (!MIME[ext] || ext === ".html" || ext === ".htm") continue;
+    const rel = posix(relative(dir, file));
+    if (!html.includes(rel) && !html.includes(basename(file))) continue;
+    if (!(await allowed(file))) continue;
+    table[rel] = await dataUrl(file);
+    if (html.length + JSON.stringify(table).length > MAX_APP_BUNDLE) break;
+  }
+  const head = [
+    usesReact ? REACT_TAG : "",
+    Object.keys(table).length ? `<script>${inlineScript(fileTable(table))}</script>` : "",
+  ].join("");
+  if (head) {
+    const at = /<head\b[^>]*>/i.exec(html);
+    if (at)
+      html = html.slice(0, at.index + at[0].length) + head + html.slice(at.index + at[0].length);
+    else {
+      const doctype = /^\s*<!doctype[^<>]*>/i.exec(html)?.[0] ?? "";
+      html = `${doctype}${head}${html.slice(doctype.length)}`;
+    }
+  }
+  if (html.length > MAX_APP_BUNDLE) {
+    throw new AppBundleError(
+      `The app comes to ${Math.round(html.length / 1000)} KB, over the ${MAX_APP_BUNDLE / 1_000_000} MB limit. Make pictures and sounds smaller or fewer.`,
+    );
+  }
+  const title =
+    /<title[^<>]{0,200}>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.replace(/\s+/g, " ").trim() ||
+    basename(dir);
+  return { html, title: title.slice(0, 80), files: used.size };
+}
+
+/** Files under `dir`, a few levels down, leaving out hidden ones and installed packages. */
+async function listFiles(dir: string, depth = 0): Promise<string[]> {
+  if (depth > 4) return [];
+  const out: string[] = [];
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...(await listFiles(p, depth + 1)));
+    else if (e.isFile()) out.push(p);
+    if (out.length > 2000) break;
+  }
+  return out;
+}
+
+/**
+ * Runs first in the page: `fetch`, pictures and sounds given one of the app's own file names get
+ * the file from the table instead of the network (which the frame does not have).
+ */
+function fileTable(table: Record<string, string>): string {
+  return `(function(){var F=${JSON.stringify(table)};
+function find(u){if(u==null)return null;u=String(u&&u.url||u);if(/^(data|blob|https?|about):/i.test(u))return null;
+u=u.split(/[?#]/)[0].replace(/^(\\.\\/)+/,"").replace(/^\\//,"");try{u=decodeURIComponent(u)}catch(e){}
+if(F[u])return F[u];var k=Object.keys(F);for(var i=0;i<k.length;i++){if(u.slice(-k[i].length-1)==="/"+k[i])return F[k[i]]}return null}
+window.__shipmateFile=find;
+var f=window.fetch;window.fetch=function(i,o){var d=find(i);if(d){var c=d.indexOf(","),mime=d.slice(5,d.indexOf(";")),b=atob(d.slice(c+1)),a=new Uint8Array(b.length);
+for(var j=0;j<b.length;j++)a[j]=b.charCodeAt(j);return Promise.resolve(new Response(a,{status:200,headers:{"content-type":mime}}))}return f.apply(this,arguments)};
+function hook(C,name){if(!C)return;var d=Object.getOwnPropertyDescriptor(C.prototype,name);if(!d||!d.set)return;
+Object.defineProperty(C.prototype,name,{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){var x=find(v);d.set.call(this,x||v)}})}
+hook(window.HTMLImageElement,"src");hook(window.HTMLMediaElement,"src");hook(window.HTMLSourceElement,"src");
+var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if(/^(src|href|poster)$/i.test(n)){var x=find(v);if(x)v=x}return sa.call(this,n,v)};
+})();`;
+}

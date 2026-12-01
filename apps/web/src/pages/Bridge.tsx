@@ -798,7 +798,7 @@ function Thread({
     () =>
       state.items.flatMap((it) =>
         it.kind === "message" && it.message.author.kind === "crew"
-          ? [{ id: it.message.id, text: it.message.content }]
+          ? [{ id: it.message.id, text: it.message.content, meta: it.message.meta }]
           : [],
       ),
     [state.items],
@@ -820,7 +820,9 @@ function Thread({
   useServerEvents((event) => {
     if (event.type !== "message" || event.conversationId !== conversationId) return;
     if (event.message.author.kind !== "crew" || !openApp) return;
-    const fresh = appVersions([{ id: event.message.id, text: event.message.content }]).at(-1);
+    const fresh = appVersions([
+      { id: event.message.id, text: event.message.content, meta: event.message.meta },
+    ]).at(-1);
     if (!user.preferences.appsOpenThemselves) return;
     if (fresh && window.matchMedia("(min-width: 1024px)").matches) openApp(fresh);
   });

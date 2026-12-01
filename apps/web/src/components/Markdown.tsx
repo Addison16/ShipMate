@@ -5,6 +5,7 @@ import { highlight, type TokenKind } from "../lib/highlight.js";
 import { type Block, type Inline, parseMarkdown, type TableAlign } from "../lib/markdown.js";
 import { panelItem } from "../lib/side-panel.js";
 import { CopyButton } from "./CopyButton.js";
+import { AppLinkRow, sizeLabel, useAppCode } from "./PublishedApp.js";
 import { useRunningApps } from "./RunningApps.js";
 import { useSidePanel } from "./SidePanelContext.js";
 import { cx, focusRing } from "./ui.js";
@@ -143,9 +144,22 @@ function PlainCode({ lang, text, openable }: { lang: string; text: string; opena
  * An app in a reply: a card to run it beside the chat (full screen on a phone), with its code
  * folded away. Versions of the app are numbered in the order they came.
  */
-function AppCard({ app, writing }: { app: ChatApp; writing: boolean }) {
+/** Most of an app's code shown on its card. */
+const CODE_PREVIEW = 60_000;
+
+export function AppCard({
+  app,
+  writing = false,
+  messageId,
+}: {
+  app: ChatApp;
+  writing?: boolean;
+  /** The reply it came in; given for apps published as files. */
+  messageId?: string;
+}) {
   const panel = useSidePanel();
   const [code, setCode] = useState(false);
+  const source = useAppCode(app, code);
   const versions = panel?.apps.filter((v) => v.key === app.key) ?? [];
   const at = versions.findIndex((v) => v.text === app.text);
   const lines = app.text.split("\n").length;
@@ -184,7 +198,7 @@ function AppCard({ app, writing }: { app: ChatApp; writing: boolean }) {
           <span className="block text-xs text-slate-500 dark:text-slate-400">
             {writing
               ? `Writing… ${lines} lines`
-              : `App${versions.length > 1 && at !== -1 ? ` · version ${at + 1}` : ""}${status ? ` · ${status}` : ""}`}
+              : `App${versions.length > 1 && at !== -1 ? ` · version ${at + 1}` : ""}${app.source ? ` · ${sizeLabel(app.source.size)}` : ""}${status ? ` · ${status}` : ""}`}
           </span>
         </span>
         <button
@@ -212,7 +226,23 @@ function AppCard({ app, writing }: { app: ChatApp; writing: boolean }) {
         <span aria-hidden="true">{code ? "▾" : "▸"}</span>
         {code ? "Hide code" : "Show code"}
       </button>
-      {code && <PlainCode lang={app.lang} text={app.text} openable={false} />}
+      {code &&
+        (source.text !== null ? (
+          <PlainCode
+            lang={app.lang}
+            text={
+              source.text.length > CODE_PREVIEW
+                ? `${source.text.slice(0, CODE_PREVIEW)}\n\n… (the rest is in the app's Code tab)`
+                : source.text
+            }
+            openable={false}
+          />
+        ) : (
+          <p className="border-t border-slate-200 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+            {source.error ?? "Loading…"}
+          </p>
+        ))}
+      {app.source && messageId && <AppLinkRow app={app} messageId={messageId} />}
     </div>
   );
 }

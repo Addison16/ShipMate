@@ -590,6 +590,24 @@ export interface HostAppRequest {
 }
 
 /**
+ * An app an agent built as files and published to a chat with `publish_app`. It shows on the
+ * reply (`meta.apps`) like an app written in a code block, and versions by title the same way.
+ * GET /api/chat-apps/:id → { app: PublishedAppRef, html } for people in that chat
+ */
+export interface PublishedAppRef {
+  id: string;
+  title: string;
+  /** Characters in the bundled page. */
+  size: number;
+  /** Files that went into it. */
+  files: number;
+  /** The agent asked for the app's own address too; the web app makes it (see hosted apps). */
+  link?: HostedAppAccess | undefined;
+  /** Whose browser makes that address: the person the agent was working for. */
+  linkFor?: string | undefined;
+}
+
+/**
  * A read-only link to one chat. Anyone who has the link can read the chat as it was when it was
  * shared (or last updated), without signing in.
  * GET /api/conversations/:id/share → { share: ChatShareDto | null }

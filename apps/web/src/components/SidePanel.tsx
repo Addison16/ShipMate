@@ -6,6 +6,7 @@ import { runningId } from "../lib/running-apps.js";
 import { type PanelItem, panelFileName, panelFrameDocument } from "../lib/side-panel.js";
 import { CopyButton } from "./CopyButton.js";
 import { CodeBlock, Markdown } from "./Markdown.js";
+import { useAppCode } from "./PublishedApp.js";
 import { AppSlot, useRunningApps } from "./RunningApps.js";
 import { ShareAppDialog } from "./ShareAppDialog.js";
 import { useSidePanel } from "./SidePanelContext.js";
@@ -195,6 +196,7 @@ function AppView({
   const shown: ChatApp = pending ? app : (versions[index] ?? app);
   const [source, setSource] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const code = useAppCode(shown, source);
   const version = pending ? undefined : versions[index];
   const runner = useRunningApps();
   const scope = panel?.scope ?? "";
@@ -263,20 +265,22 @@ function AppView({
         </button>
         <span className="flex-1" />
         {source ? (
-          <>
-            <CopyButton
-              text={shown.text}
-              label="Copy"
-              className="text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-            />
-            <button
-              type="button"
-              className={tab(false)}
-              onClick={() => saveTextFile(appFileName(shown), shown.text)}
-            >
-              Save
-            </button>
-          </>
+          code.text !== null && (
+            <>
+              <CopyButton
+                text={code.text}
+                label="Copy"
+                className="text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              />
+              <button
+                type="button"
+                className={tab(false)}
+                onClick={() => code.text !== null && saveTextFile(appFileName(shown), code.text)}
+              >
+                Save
+              </button>
+            </>
+          )
         ) : (
           <>
             <button
@@ -331,7 +335,13 @@ function AppView({
       <div className="min-h-0 flex-1 overflow-auto" style={{ paddingBottom: "var(--safe-bottom)" }}>
         {source ? (
           <div className="p-2">
-            <CodeBlock lang={shown.lang} text={shown.text} />
+            {code.text !== null ? (
+              <CodeBlock lang={shown.lang} text={code.text} />
+            ) : (
+              <p className="p-2 text-sm text-slate-500 dark:text-slate-400">
+                {code.error ?? "Loading…"}
+              </p>
+            )}
           </div>
         ) : (
           <AppSlot

@@ -1,4 +1,6 @@
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
 import { conversations } from "@shipmate/db";
 import { eq } from "drizzle-orm";
@@ -63,5 +65,91 @@ describe.skipIf(!db)("Apps in the chat", () => {
     ws.terminate();
     expect(prompt).toContain("## Apps in the chat");
     expect(prompt).toContain("export default function App()");
+  });
+
+  it("publishes an app written as files onto the reply, for people in the chat only", async () => {
+    const chat = (
+      await t.app.inject({
+        method: "POST",
+        url: "/api/conversations",
+        payload: {},
+        headers: { cookie },
+      })
+    ).json().conversation;
+    const dir = t.app.services.crew.folder("captain").dir;
+    mkdirSync(join(dir, "tavern", "src"), { recursive: true });
+    writeFileSync(
+      join(dir, "tavern", "index.html"),
+      '<!doctype html><html><head><title>Fish Tavern</title><link rel="stylesheet" href="style.css"></head><body><div id="root"></div><script type="module" src="src/main.jsx"></script></body></html>',
+    );
+    writeFileSync(join(dir, "tavern", "style.css"), "body{color:teal}");
+    writeFileSync(
+      join(dir, "tavern", "src", "main.jsx"),
+      'import { useState } from "react";\nimport { createRoot } from "react-dom/client";\nimport { fish } from "./fish.js";\nfunction App(){const [n,setN]=useState(0);return <button onClick={()=>setN(n+1)}>{fish} {n}</button>}\ncreateRoot(document.getElementById("root")).render(<App/>);\nfetch("levels/one.json");',
+    );
+    writeFileSync(join(dir, "tavern", "src", "fish.js"), 'export const fish = "Trout";');
+    mkdirSync(join(dir, "tavern", "levels"), { recursive: true });
+    writeFileSync(join(dir, "tavern", "levels", "one.json"), '{"pond":1}');
+    writeFileSync(join(dir, ".secret.json"), '{"key":"no"}');
+
+    const results: string[] = [];
+    t.faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("publish_app", { path: "../../../etc" })]),
+      (context) => {
+        results.push(JSON.stringify(context.messages.at(-1)));
+        return fauxAssistantMessage([
+          fauxToolCall("publish_app", { path: "tavern", link: "members" }),
+        ]);
+      },
+      (context) => {
+        results.push(JSON.stringify(context.messages.at(-1)));
+        return fauxAssistantMessage("Your tavern is ready.");
+      },
+    ]);
+    const ws = await t.app.injectWS("/api/ws", { headers: { cookie } });
+    const events: ServerEvent[] = [];
+    ws.on("message", (raw: Buffer) => events.push(JSON.parse(raw.toString()) as ServerEvent));
+    ws.send(JSON.stringify({ type: "send", conversationId: chat.id, text: "build the tavern" }));
+    await until(() => events.some((e) => e.type === "status" && !e.busy));
+    await until(
+      async () =>
+        (await t.app.db.select().from(conversations).where(eq(conversations.id, chat.id)))[0]
+          ?.turnStartedAt === null,
+    );
+    ws.terminate();
+    expect(results[0]).toContain("was not published");
+    expect(results[1]).toContain("Fish Tavern");
+    expect(results[1]).toContain("Home Screen");
+
+    const messages = (
+      await t.app.inject({
+        method: "GET",
+        url: `/api/conversations/${chat.id}/messages`,
+        headers: { cookie },
+      })
+    ).json().messages;
+    const reply = messages.at(-1);
+    expect(reply.content).toBe("Your tavern is ready.");
+    expect(reply.meta.apps).toMatchObject([{ title: "Fish Tavern", link: "members", files: 5 }]);
+    const res = await t.app.inject({
+      method: "GET",
+      url: `/api/chat-apps/${reply.meta.apps[0].id}`,
+      headers: { cookie },
+    });
+    expect(res.statusCode).toBe(200);
+    const { html } = res.json() as { html: string };
+    // Everything is inside: styles, the bundled modules, React from the app kit, the level file.
+    expect(html).toContain("color: teal");
+    expect(html).toContain("Trout");
+    expect(html).toContain("__shipmateModules");
+    expect(html).toContain("react@18/umd");
+    expect(html).toContain('"levels/one.json":"data:application/json;base64,');
+    expect(html).not.toContain("/src/main.jsx");
+    expect(html).not.toContain(dir);
+    // Not for people outside the chat, and not without signing in.
+    expect(
+      (await t.app.inject({ method: "GET", url: `/api/chat-apps/${reply.meta.apps[0].id}` }))
+        .statusCode,
+    ).toBe(401);
   });
 });

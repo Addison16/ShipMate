@@ -8,6 +8,7 @@ export {
   isConsequential,
   matches,
 } from "./approval.js";
+export { type AppHost, type AppLink, appTools } from "./apps.js";
 export {
   CLAUDE_CLI_SIGN_IN_HINT,
   type ClaudeCliEvent,

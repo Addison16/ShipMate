@@ -1,15 +1,11 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import {
-  type AppFrameMessage,
-  appFrameDocument,
-  readAppStorage,
-  writeAppStorage,
-} from "../lib/app-frame.js";
-import { appFileName, type ChatApp } from "../lib/chat-apps.js";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type AppVersion, appFileName, type ChatApp } from "../lib/chat-apps.js";
 import { saveTextFile } from "../lib/chat-export.js";
+import { runningId } from "../lib/running-apps.js";
 import { type PanelItem, panelFileName, panelFrameDocument } from "../lib/side-panel.js";
 import { CopyButton } from "./CopyButton.js";
 import { CodeBlock, Markdown } from "./Markdown.js";
+import { AppSlot, useRunningApps } from "./RunningApps.js";
 import { ShareAppDialog } from "./ShareAppDialog.js";
 import { useSidePanel } from "./SidePanelContext.js";
 import { cx, focusRing } from "./ui.js";
@@ -176,22 +172,26 @@ function AppView({
   const versions = useMemo(() => all.filter((v) => v.key === app.key), [all, app.key]);
   // null: follow the newest version.
   // Kept by which message it came in, so loading older messages above does not change it.
-  const [picked, setPicked] = useState<{ messageId: string; text: string } | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a newly opened app picks its own version
-  useEffect(() => {
-    const at = versions.findLastIndex((v) => v.text === app.text);
-    const v = versions[at];
-    setPicked(!v || at === versions.length - 1 ? null : { messageId: v.messageId, text: v.text });
-  }, [app]);
+  // Worked out as the app opens (not a moment later), so an app already running in an older
+  // version is shown as it is rather than swapped for the newest and back.
+  const [pick, setPick] = useState(() => ({ app, picked: pickedFor(app, versions) }));
+  let picked = pick.picked;
+  if (pick.app !== app) {
+    picked = pickedFor(app, versions);
+    setPick({ app, picked });
+  }
+  const setPicked = (next: Picked) => setPick({ app, picked: next });
   const at = picked
     ? versions.findIndex((v) => v.messageId === picked.messageId && v.text === picked.text)
     : -1;
   const index = at === -1 ? versions.length - 1 : at;
   const shown: ChatApp = versions[index] ?? app;
   const [source, setSource] = useState(false);
-  const [run, setRun] = useState(0);
   const [sharing, setSharing] = useState(false);
   const version = versions[index];
+  const runner = useRunningApps();
+  const scope = panel?.scope ?? "";
+  const id = runningId(scope, shown.key);
   const askChange = () => {
     panel?.compose(`Change the "${shown.title}" app: `);
     if (narrow()) panel?.close();
@@ -225,6 +225,17 @@ function AppView({
             </select>
           </label>
         )}
+        <button
+          type="button"
+          className={tab(false)}
+          onClick={() => {
+            runner?.stop(id);
+            panel?.close();
+          }}
+          title="Close the app and stop it running"
+        >
+          Stop
+        </button>
       </Header>
       <div className={toolbar}>
         <button
@@ -264,7 +275,7 @@ function AppView({
             <button
               type="button"
               className={tab(false)}
-              onClick={() => setRun((n) => n + 1)}
+              onClick={() => runner?.restart(id)}
               title="Start the app again"
             >
               Restart
@@ -308,10 +319,15 @@ function AppView({
             <CodeBlock lang={shown.lang} text={shown.text} />
           </div>
         ) : (
-          <AppFrame
-            key={`${shown.key}-${versions[index]?.messageId ?? ""}-${shown.text.length}-${run}`}
+          <AppSlot
+            scope={scope}
             app={shown}
-            scope={panel?.scope ?? ""}
+            onFix={(error) => {
+              panel?.compose(
+                `The "${shown.title}" app shows this error:\n${error.slice(0, 1000)}\nPlease fix it.`,
+              );
+              if (narrow()) panel?.close();
+            }}
           />
         )}
       </div>
@@ -319,54 +335,11 @@ function AppView({
   );
 }
 
-/** The locked frame an app runs in, and the two things it may ask of the page around it. */
-function AppFrame({ app, scope }: { app: ChatApp; scope: string }) {
-  const panel = useSidePanel();
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [doc, setDoc] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    appFrameDocument(app, readAppStorage(scope, app.key)).then(
-      (d) => live && setDoc(d),
-      (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [app, scope]);
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      // Only this app's own frame is listened to; it can save its data or ask for a fix.
-      if (!frame.current || e.source !== frame.current.contentWindow) return;
-      const msg = e.data as Partial<AppFrameMessage> | null;
-      if (msg?.type === "shipmate-app:storage") {
-        writeAppStorage(scope, app.key, msg.data);
-      } else if (msg?.type === "shipmate-app:fix" && typeof msg.error === "string") {
-        panel?.compose(
-          `The "${app.title}" app shows this error:\n${msg.error.slice(0, 1000)}\nPlease fix it.`,
-        );
-        if (narrow()) panel?.close();
-      }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [app, scope, panel]);
-  if (error) {
-    return <p className="p-4 text-sm text-red-700 dark:text-red-300">Could not start: {error}</p>;
-  }
-  if (doc === null) {
-    return <p className="p-4 text-sm text-slate-500 dark:text-slate-400">Starting…</p>;
-  }
-  return (
-    // No same-origin and no network: the app runs on its own, apart from Shipmate.
-    <iframe
-      ref={frame}
-      title={app.title}
-      sandbox="allow-scripts allow-forms allow-modals"
-      referrerPolicy="no-referrer"
-      srcDoc={doc}
-      className="h-full w-full border-0 bg-white"
-    />
-  );
+type Picked = { messageId: string; text: string } | null;
+
+/** The version a newly opened app shows: null (follow the newest) unless it is an older one. */
+function pickedFor(app: ChatApp, versions: AppVersion[]): Picked {
+  const at = versions.findLastIndex((v) => v.text === app.text);
+  const v = versions[at];
+  return !v || at === versions.length - 1 ? null : { messageId: v.messageId, text: v.text };
 }

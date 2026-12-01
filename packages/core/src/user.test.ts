@@ -8,12 +8,16 @@ describe("parseUserPreferences", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      appsInBackground: true,
+      appsOpenThemselves: true,
     });
     expect(parseUserPreferences(null)).toEqual({
       themeMode: "auto",
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      appsInBackground: true,
+      appsOpenThemselves: true,
     });
   });
 
@@ -23,6 +27,8 @@ describe("parseUserPreferences", () => {
       colorTheme: "admiral",
       style: "plain",
       customTheme: null,
+      appsInBackground: true,
+      appsOpenThemselves: true,
     });
     expect(
       parseUserPreferences({ themeMode: "neon", colorTheme: "plaid", customTheme: "x", extra: 1 }),
@@ -31,8 +37,12 @@ describe("parseUserPreferences", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      appsInBackground: true,
+      appsOpenThemselves: true,
     });
     const id = "6f1c2a7e-8d3b-4c5a-9e0f-1a2b3c4d5e6f";
     expect(parseUserPreferences({ customTheme: id }).customTheme).toBe(id);
+    expect(parseUserPreferences({ appsInBackground: false }).appsInBackground).toBe(false);
+    expect(parseUserPreferences({ appsInBackground: "no" }).appsInBackground).toBe(true);
   });
 });

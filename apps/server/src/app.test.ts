@@ -130,6 +130,8 @@ describe.skipIf(!db)("Shipmate server", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      appsInBackground: true,
+      appsOpenThemselves: true,
     });
     expect(
       (await api("PATCH", "/api/auth/preferences", { themeMode: "dark" }, "")).statusCode,
@@ -141,6 +143,8 @@ describe.skipIf(!db)("Shipmate server", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      appsInBackground: true,
+      appsOpenThemselves: true,
     });
     const both = await api("PATCH", "/api/auth/preferences", {
       colorTheme: "coral-reef",
@@ -152,10 +156,16 @@ describe.skipIf(!db)("Shipmate server", () => {
       colorTheme: "coral-reef",
       style: "plain",
       customTheme: null,
+      appsInBackground: true,
+      appsOpenThemselves: true,
     });
     expect((await api("PATCH", "/api/auth/preferences", { colorTheme: "plaid" })).statusCode).toBe(
       400,
     );
+    // Apps in chats: pausing in the background is each person's own choice.
+    const paused = await api("PATCH", "/api/auth/preferences", { appsInBackground: false });
+    expect(paused.json().user.preferences.appsInBackground).toBe(false);
+    expect(paused.json().user.preferences.colorTheme).toBe("coral-reef");
     // Signed out, the sign-in page gets the owner's colors and words (not light or dark).
     expect((await api("GET", "/api/auth/me", undefined, "")).json().signInLook).toEqual({
       colorTheme: "coral-reef",
@@ -176,6 +186,8 @@ describe.skipIf(!db)("Shipmate server", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      appsInBackground: true,
+      appsOpenThemselves: true,
     });
   });
 

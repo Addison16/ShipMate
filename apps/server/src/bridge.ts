@@ -150,6 +150,7 @@ export const APPS_NOTE = [
   "- Either a complete HTML page in an `html` block, with its CSS and JavaScript inside it and a short `<title>`,",
   '- or a React component in a `jsx` block: `export default function App()`, importing only from "react", with a first line like `// Title: Habit tracker`.',
   "- It runs offline in a locked frame: no internet, no fetch, no scripts, fonts or pictures from other sites (draw with SVG, canvas or emoji). Tailwind classes and React are built in. `localStorage` works and is kept on the person's device.",
+  "- Save progress to `localStorage` as it changes (scores, the state of a game, what was typed), and load it on start, so the app picks up where it left off after the page is closed.",
   "- To change an app, send the whole new block again with the same title; it becomes the next version. Never send only the changed part.",
   "- Keep the words around it short; do not repeat the code.",
 ].join("\n");

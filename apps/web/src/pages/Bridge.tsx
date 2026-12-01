@@ -36,6 +36,7 @@ import {
 import { NavIcon } from "../components/icons.js";
 import { PeopleDialog } from "../components/PeopleDialog.js";
 import { PetDock } from "../components/Pet.js";
+import { RunningAppsList, useRunningApps } from "../components/RunningApps.js";
 import { ShareDialog } from "../components/ShareDialog.js";
 import { SidePanel } from "../components/SidePanel.js";
 import { SidePanelProvider, useSidePanel } from "../components/SidePanelContext.js";
@@ -240,6 +241,17 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
   }
 
   const canDirect = directCandidates(crewList).length > 0;
+  // An app whose chat is gone (deleted, or a private chat that ended) stops with it.
+  const runner = useRunningApps();
+  const runningApps = runner?.running;
+  const stopChat = runner?.stopChat;
+  const chats = conversations.data;
+  useEffect(() => {
+    if (!chats || !runningApps || !stopChat) return;
+    for (const r of runningApps) {
+      if (r.scope !== conversationId && !chats.some((c) => c.id === r.scope)) stopChat(r.scope);
+    }
+  }, [chats, runningApps, stopChat, conversationId]);
   const crewName = useCrewName();
   const t = useThemeText();
   const captainName = crewName(crewList.find((m) => m.captain)?.name ?? "Captain");
@@ -305,6 +317,12 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
                 creating={creating}
                 onNewBridge={() => void createBridge()}
                 onOpened={opened}
+              />
+              <RunningAppsList
+                chatTitle={(id) => {
+                  const c = conversations.data?.find((x) => x.id === id);
+                  return c ? conversationTitle(c, crewList, crewName, t) : null;
+                }}
               />
               <div className="relative">
                 <label htmlFor="conv-search" className="sr-only">
@@ -809,6 +827,7 @@ function Thread({
     if (event.type !== "message" || event.conversationId !== conversationId) return;
     if (event.message.author.kind !== "crew" || !openApp) return;
     const fresh = appVersions([{ id: event.message.id, text: event.message.content }]).at(-1);
+    if (!user.preferences.appsOpenThemselves) return;
     if (fresh && window.matchMedia("(min-width: 1024px)").matches) openApp(fresh);
   });
 

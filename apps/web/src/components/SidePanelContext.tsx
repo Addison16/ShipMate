@@ -3,12 +3,14 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import type { AppVersion, ChatApp } from "../lib/chat-apps.js";
 import type { PanelItem } from "../lib/side-panel.js";
+import { useRunningApps } from "./RunningApps.js";
 
 /** What is open beside the chat: a page, picture, document or code, or one of the chat's apps. */
 export type PanelOpen = { kind: "item"; item: PanelItem } | { kind: "app"; app: ChatApp };
@@ -60,6 +62,17 @@ export function SidePanelProvider({ scope, children }: { scope: string; children
   const setComposer = useCallback((fn: ((text: string) => void) | null) => {
     composer.current = fn;
   }, []);
+  // "Open" on a running app elsewhere in Shipmate: show it once its chat is on screen.
+  const runner = useRunningApps();
+  const wanted = runner?.wanted;
+  const want = runner?.want;
+  const running = runner?.running;
+  useEffect(() => {
+    if (!wanted || wanted.scope !== scope) return;
+    const app = running?.find((r) => r.scope === scope && r.app.key === wanted.key)?.app;
+    if (app) setState({ scope, open: { kind: "app", app } });
+    want?.(null);
+  }, [wanted, want, running, scope]);
   const control = useMemo<PanelControl>(
     () => ({
       scope,

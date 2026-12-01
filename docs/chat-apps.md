@@ -13,6 +13,23 @@ that remembers my checks", and the reply shows an app card. Tap **Open** to use 
 - If the app breaks, a red bar shows the error. **Fix it** puts the error in the message box
   for the agent.
 
+## Apps keep running
+
+Close an app's panel, switch chats or go to another page of Shipmate, and the app keeps going:
+a timer keeps counting, music keeps playing, a game carries on.
+
+- **Running apps** shows above your chat list. **Open** brings an app back as it is, **Stop**
+  ends it. **Stop** next to Close in an open app does the same.
+- **Would you rather they pause?** Settings → Chat and apps → **Pause it**. A paused app stops
+  where it is (timers, animation and sound) and picks up from there when you open it again.
+- Up to 4 apps stay open at once. Opening a fifth stops the oldest.
+- **The limit:** this only works while Shipmate itself is open. Closing the browser tab or the
+  phone app ends every app, and phones put a tab to sleep soon after you leave it. The app then
+  starts again from what it saved, so ask the agent to "save progress" if a game should survive
+  that. Agents are told to do this by default.
+- The same page has **Open new apps by themselves** (on a computer, a new app opens beside the
+  chat without a tap) and **Chats you share**, every chat that has a read-only link.
+
 ## Give an app its own link
 
 Tap **Share** in an open app and **Make a link**. The app gets its own address on your

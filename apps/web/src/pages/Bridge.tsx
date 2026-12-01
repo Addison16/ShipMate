@@ -36,6 +36,7 @@ import {
 import { NavIcon } from "../components/icons.js";
 import { PeopleDialog } from "../components/PeopleDialog.js";
 import { PetDock } from "../components/Pet.js";
+import { RunningAppsList, useRunningApps } from "../components/RunningApps.js";
 import { ShareDialog } from "../components/ShareDialog.js";
 import { SidePanel } from "../components/SidePanel.js";
 import { SidePanelProvider, useSidePanel } from "../components/SidePanelContext.js";
@@ -240,6 +241,9 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
   }
 
   const canDirect = directCandidates(crewList).length > 0;
+  // An app stops with its chat when the chat is deleted or ended here. (Not being in the chat
+  // list proves nothing: task chats and chats from other places are not in it.)
+  const stopChat = useRunningApps()?.stopChat;
   const crewName = useCrewName();
   const t = useThemeText();
   const captainName = crewName(crewList.find((m) => m.captain)?.name ?? "Captain");
@@ -306,6 +310,12 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
                 onNewBridge={() => void createBridge()}
                 onOpened={opened}
               />
+              <RunningAppsList
+                chatTitle={(id) => {
+                  const c = conversations.data?.find((x) => x.id === id);
+                  return c ? conversationTitle(c, crewList, crewName, t) : null;
+                }}
+              />
               <div className="relative">
                 <label htmlFor="conv-search" className="sr-only">
                   Search conversations
@@ -362,6 +372,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
                         }
                         onPinned={() => void conversations.reload()}
                         onDeleted={() => {
+                          stopChat?.(c.id);
                           conversations.setData(
                             (conversations.data ?? []).filter((x) => x.id !== c.id),
                           );
@@ -420,6 +431,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
                 }
                 onPinned={() => void conversations.reload()}
                 onDeleted={() => {
+                  if (conversationId) stopChat?.(conversationId);
                   conversations.setData(
                     (conversations.data ?? []).filter((x) => x.id !== conversationId),
                   );
@@ -809,6 +821,7 @@ function Thread({
     if (event.type !== "message" || event.conversationId !== conversationId) return;
     if (event.message.author.kind !== "crew" || !openApp) return;
     const fresh = appVersions([{ id: event.message.id, text: event.message.content }]).at(-1);
+    if (!user.preferences.appsOpenThemselves) return;
     if (fresh && window.matchMedia("(min-width: 1024px)").matches) openApp(fresh);
   });
 

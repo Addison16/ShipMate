@@ -1,9 +1,11 @@
 import { type ReactNode, useMemo, useState } from "react";
+import { useUser } from "../auth.js";
 import { type ChatApp, chatApp } from "../lib/chat-apps.js";
 import { highlight, type TokenKind } from "../lib/highlight.js";
 import { type Block, type Inline, parseMarkdown, type TableAlign } from "../lib/markdown.js";
 import { panelItem } from "../lib/side-panel.js";
 import { CopyButton } from "./CopyButton.js";
+import { useRunningApps } from "./RunningApps.js";
 import { useSidePanel } from "./SidePanelContext.js";
 import { cx, focusRing } from "./ui.js";
 
@@ -147,6 +149,14 @@ function AppCard({ app, writing }: { app: ChatApp; writing: boolean }) {
   const versions = panel?.apps.filter((v) => v.key === app.key) ?? [];
   const at = versions.findIndex((v) => v.text === app.text);
   const lines = app.text.split("\n").length;
+  // Going in the background (or paused there) while its panel is closed.
+  const runner = useRunningApps();
+  const user = useUser();
+  const going = runner?.running.some(
+    (r) => r.scope === panel?.scope && r.app.key === app.key && r.app.text === app.text,
+  );
+  const open = panel?.open?.kind === "app" && panel.open.app.key === app.key;
+  const status = !going || open ? "" : user.preferences.appsInBackground ? "running" : "paused";
   return (
     <div className="not-prose overflow-hidden rounded-lg border border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
       <div className="flex items-center gap-3 p-2.5">
@@ -174,7 +184,7 @@ function AppCard({ app, writing }: { app: ChatApp; writing: boolean }) {
           <span className="block text-xs text-slate-500 dark:text-slate-400">
             {writing
               ? `Writing… ${lines} lines`
-              : `App${versions.length > 1 && at !== -1 ? ` · version ${at + 1}` : ""}`}
+              : `App${versions.length > 1 && at !== -1 ? ` · version ${at + 1}` : ""}${status ? ` · ${status}` : ""}`}
           </span>
         </span>
         <button

@@ -1,4 +1,5 @@
 import {
+  type AppearancePreferences,
   type ColorTheme,
   type CustomThemeSpec,
   logoTileSvg,
@@ -6,7 +7,6 @@ import {
   type ThemeMode,
   type ThemePaint,
   themePaint,
-  type UserPreferences,
 } from "@shipmate/core";
 import type { CSSProperties } from "react";
 
@@ -34,7 +34,7 @@ export const THEME_MODES: Array<{ id: ThemeMode; label: string }> = [
   { id: "auto", label: "Auto" },
 ];
 
-export const DEFAULT_APPEARANCE: UserPreferences = {
+export const DEFAULT_APPEARANCE: AppearancePreferences = {
   themeMode: "auto",
   colorTheme: "harbor",
   style: "plain",
@@ -51,10 +51,12 @@ export function isDark(mode: ThemeMode, systemDark: boolean): boolean {
 }
 
 /** Reads the last applied appearance, so sign-in pages match the last signed-in user. */
-export function readCachedAppearance(storage: Pick<Storage, "getItem"> | null): UserPreferences {
+export function readCachedAppearance(
+  storage: Pick<Storage, "getItem"> | null,
+): AppearancePreferences {
   try {
     const raw = storage?.getItem(APPEARANCE_STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Partial<UserPreferences>) : {};
+    const parsed = raw ? (JSON.parse(raw) as Partial<AppearancePreferences>) : {};
     return {
       customTheme: typeof parsed.customTheme === "string" ? parsed.customTheme : null,
       style: parsed.style === "nautical" ? "nautical" : "plain",
@@ -70,7 +72,7 @@ export function readCachedAppearance(storage: Pick<Storage, "getItem"> | null): 
   }
 }
 
-export function barColor(prefs: UserPreferences, systemDark: boolean): string {
+export function barColor(prefs: AppearancePreferences, systemDark: boolean): string {
   if (isDark(prefs.themeMode, systemDark)) return DARK_BAR_COLOR;
   return COLOR_THEMES.find((t) => t.id === prefs.colorTheme)?.barColor ?? "#0f766e";
 }
@@ -106,7 +108,7 @@ export function readCachedTheme(storage: Pick<Storage, "getItem"> | null): Paint
  */
 export function readSavedLook(
   storage: Pick<Storage, "getItem"> | null,
-): { prefs: UserPreferences; painted: PaintedTheme | null } | null {
+): { prefs: AppearancePreferences; painted: PaintedTheme | null } | null {
   if (!storage?.getItem(APPEARANCE_STORAGE_KEY)) return null;
   return { prefs: readCachedAppearance(storage), painted: readCachedTheme(storage) };
 }
@@ -181,7 +183,7 @@ function applyAppIcons(colorTheme: ColorTheme, favicon?: string): void {
  * false). `custom` paints over the color theme when it is the custom theme the preferences pick.
  */
 export function applyAppearance(
-  prefs: UserPreferences,
+  prefs: AppearancePreferences,
   systemDark = systemPrefersDark(),
   custom: PaintedTheme | null = null,
   remember = true,

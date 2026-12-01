@@ -30,8 +30,20 @@ export const UserPreferences = z.object({
   style: z.enum(["plain", "nautical"]).catch("plain"),
   /** A custom theme (see theme.ts) painted over the color theme; null for none. */
   customTheme: z.string().uuid().nullable().catch(null),
+  /**
+   * Apps in chats keep running after their panel closes (the default); false pauses them until
+   * they are opened again.
+   */
+  appsInBackground: z.boolean().catch(true),
+  /** On a wide screen, a new app (or a new version) opens beside the chat by itself. */
+  appsOpenThemselves: z.boolean().catch(true),
 });
 export type UserPreferences = z.infer<typeof UserPreferences>;
+/** The part of the preferences that decides how the app looks. */
+export type AppearancePreferences = Pick<
+  UserPreferences,
+  "themeMode" | "colorTheme" | "style" | "customTheme"
+>;
 
 export function parseUserPreferences(value: unknown): UserPreferences {
   return UserPreferences.parse(value && typeof value === "object" ? value : {});

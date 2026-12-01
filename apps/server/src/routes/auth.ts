@@ -141,6 +141,8 @@ export async function authRoutes(app: FastifyInstance, s: Services) {
         colorTheme: ColorTheme.optional(),
         customTheme: z.string().uuid().nullable().optional(),
         style: z.enum(["plain", "nautical"]).optional(),
+        appsInBackground: z.boolean().optional(),
+        appsOpenThemselves: z.boolean().optional(),
         welcome: z.literal("done").optional(),
       })
       .strict()

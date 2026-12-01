@@ -6,6 +6,18 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Apps in chats keep running.** Until now an app stopped the moment you closed its panel,
+  switched chats or went to another page, and started over next time. Now it keeps going (timers,
+  music, games) while you move around Shipmate. A **Running apps** list above your chats opens
+  one again as it is or stops it, and an open app has **Stop** next to Close. Up to 4 stay open
+  at once. Would you rather they pause? **Settings → Chat and apps → Pause it** holds an app
+  still where it is and carries on from there when you open it again. The limit: closing the
+  browser tab or the phone app (or the phone putting it to sleep) ends them, and an app then
+  starts again from what it saved; agents are now told to save progress as it changes.
+- **Settings → Chat and apps** is new. Besides the choice above it has **Open new apps by
+  themselves** (on a computer) and **Chats you share**: every chat with a read-only link, with
+  Stop sharing, which had no list anywhere before.
+
 - **The sign-in screen matches your theme.** On a phone or home-screen app nobody has signed in
   on yet, the sign-in screen now shows the owner's colors, logo and app name instead of the stock
   teal Shipmate look (light or dark still follows the device). After someone has signed in, it

@@ -1,10 +1,33 @@
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { AppVersion, ChatApp } from "../lib/chat-apps.js";
 import type { PanelItem } from "../lib/side-panel.js";
 
+/** What is open beside the chat: a page, picture, document or code, or one of the chat's apps. */
+export type PanelOpen = { kind: "item"; item: PanelItem } | { kind: "app"; app: ChatApp };
+
 interface PanelControl {
+  /** The chat this panel belongs to (its id); apps keep their data under it. */
+  scope: string;
+  open: PanelOpen | null;
+  /** A page, picture, document or code from a reply. */
   item: PanelItem | null;
-  open: (item: PanelItem) => void;
+  openItem: (item: PanelItem) => void;
+  openApp: (app: ChatApp) => void;
   close: () => void;
+  /** Every app version in the chat, oldest first, as the chat reports them. */
+  apps: AppVersion[];
+  setApps: (apps: AppVersion[]) => void;
+  /** Puts text in the chat's message box for the person to finish and send. */
+  compose: (text: string) => void;
+  setComposer: (fn: ((text: string) => void) | null) => void;
 }
 
 const PanelContext = createContext<PanelControl | null>(null);
@@ -17,17 +40,47 @@ export const useSidePanel = () => useContext(PanelContext);
  * panel, so one chat's page is never left showing next to another.
  */
 export function SidePanelProvider({ scope, children }: { scope: string; children: ReactNode }) {
-  const [state, setState] = useState<{ scope: string; item: PanelItem } | null>(null);
+  const [state, setState] = useState<{ scope: string; open: PanelOpen } | null>(null);
+  const [apps, setAppsState] = useState<{ scope: string; apps: AppVersion[] }>({
+    scope,
+    apps: [],
+  });
+  const composer = useRef<((text: string) => void) | null>(null);
   // Another chat: forget what was open, so coming back does not reopen it.
   if (state && state.scope !== scope) setState(null);
-  const item = state && state.scope === scope ? state.item : null;
+  const open = state && state.scope === scope ? state.open : null;
+  const chatApps = apps.scope === scope ? apps.apps : [];
+  const setApps = useCallback(
+    (next: AppVersion[]) =>
+      setAppsState((was) =>
+        was.scope === scope && sameVersions(was.apps, next) ? was : { scope, apps: next },
+      ),
+    [scope],
+  );
+  const setComposer = useCallback((fn: ((text: string) => void) | null) => {
+    composer.current = fn;
+  }, []);
   const control = useMemo<PanelControl>(
     () => ({
-      item,
-      open: (next) => setState({ scope, item: next }),
+      scope,
+      open,
+      item: open?.kind === "item" ? open.item : null,
+      openItem: (item) => setState({ scope, open: { kind: "item", item } }),
+      openApp: (app) => setState({ scope, open: { kind: "app", app } }),
       close: () => setState(null),
+      apps: chatApps,
+      setApps,
+      compose: (text) => composer.current?.(text),
+      setComposer,
     }),
-    [item, scope],
+    [open, scope, chatApps, setApps, setComposer],
   );
   return <PanelContext.Provider value={control}>{children}</PanelContext.Provider>;
+}
+
+function sameVersions(a: AppVersion[], b: AppVersion[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((v, i) => v.messageId === b[i]?.messageId && v.text === b[i]?.text)
+  );
 }

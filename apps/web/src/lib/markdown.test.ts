@@ -23,7 +23,7 @@ describe("parseMarkdown", () => {
 
   it("treats an unclosed fence (mid-stream) as code to the end", () => {
     expect(parseMarkdown("```\nline 1\nline 2")).toEqual([
-      { t: "code", lang: "", text: "line 1\nline 2" },
+      { t: "code", lang: "", text: "line 1\nline 2", open: true },
     ]);
   });
 

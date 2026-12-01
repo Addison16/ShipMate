@@ -123,6 +123,21 @@ const GROUP_EVENTS = new Set<ServerEvent["type"]>([
 const PRIVATE_CHAT_NOTE =
   "## Private chat\n\nThis is a private chat. It is deleted when it ends, and nothing from it may outlive it: do not save anything said here to memory, lists, notes, documents, skills or files, do not set reminders or routines from it, and do not pass it to other crew members, unless the person asks for exactly that in this chat. You cannot use `remember` or `forget` here.";
 
+/** Where replies are read in the web app, which runs apps written in a reply. */
+const APP_SURFACES = new Set(["web", "task", "watch"]);
+
+/** In the system prompt of chats read in the web app, on every engine. */
+export const APPS_NOTE = [
+  "## Apps in the chat",
+  "",
+  "When someone asks for an app, game, calculator, tracker, quiz, chart or other interactive page, put the whole app in one code block. Shipmate shows it as an app they can open and use beside the chat.",
+  "- Either a complete HTML page in an `html` block, with its CSS and JavaScript inside it and a short `<title>`,",
+  '- or a React component in a `jsx` block: `export default function App()`, importing only from "react", with a first line like `// Title: Habit tracker`.',
+  "- It runs offline in a locked frame: no internet, no fetch, no scripts, fonts or pictures from other sites (draw with SVG, canvas or emoji). Tailwind classes and React are built in. `localStorage` works and is kept on the person's device.",
+  "- To change an app, send the whole new block again with the same title; it becomes the next version. Never send only the changed part.",
+  "- Keep the words around it short; do not repeat the code.",
+].join("\n");
+
 /** Memory tools that write; a private chat does not get them. */
 const MEMORY_WRITES = new Set(["remember", "forget"]);
 const forChat = <T extends { name: string }>(conv: { privateChat: boolean }, tools: T[]): T[] =>
@@ -2033,6 +2048,7 @@ export class Bridge {
                   (r): r is string => r !== null,
                 )
               : []),
+            ...(APP_SURFACES.has(conv.surface) ? [APPS_NOTE] : []),
             ...(conv.privateChat ? [PRIVATE_CHAT_NOTE] : []),
             ...((codex || cursor || gemini) && folder.manifest.mcp.length
               ? [
@@ -2561,6 +2577,7 @@ export class Bridge {
           : []),
         ...(workspace ? [workspace.prompt] : []),
         ...(importRecap ? [importRecap] : []),
+        ...(APP_SURFACES.has(conv.surface) && !helperId ? [APPS_NOTE] : []),
         ...(conv.privateChat ? [PRIVATE_CHAT_NOTE] : []),
       ],
       ...(mode ? { inMemory: true } : {}),

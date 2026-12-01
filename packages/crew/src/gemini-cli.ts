@@ -12,7 +12,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GeminiCliSettings } from "@shipmate/core";
-import { type ClaudeCliEvent, childEnv } from "./claude-cli.js";
+import { type ClaudeCliEvent, childEnv, safeListener } from "./claude-cli.js";
 
 /** Where the CLI keeps its login, chats and settings: its GEMINI_CLI_HOME (the image: /data/gemini). */
 export function geminiHome(env: NodeJS.ProcessEnv = process.env): string {
@@ -326,7 +326,7 @@ export async function runGeminiCli(options: GeminiCliRunOptions): Promise<Gemini
 function runOnce(options: GeminiCliRunOptions): Promise<GeminiCliResult> {
   const bin = options.bin ?? geminiCliBin();
   const home = options.home ?? geminiHome();
-  const emit = options.onEvent ?? (() => {});
+  const emit = safeListener(options.onEvent);
   const timeoutMs = options.timeoutMs ?? GEMINI_TURN_TIMEOUT_MS;
   const result: GeminiCliResult = {
     sessionId: null,

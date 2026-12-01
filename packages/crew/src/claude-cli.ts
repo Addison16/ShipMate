@@ -178,6 +178,22 @@ export function claudeCliBilling(
   return result.apiKeySource && result.apiKeySource !== "none" ? "api" : "subscription";
 }
 
+/**
+ * A listener for a CLI's events that can never throw back into the stream it is called from:
+ * those calls run in a child process's `data` callback, where a throw is an uncaught exception
+ * that stops all of Shipmate. A broken listener loses that one event (and logs it) instead.
+ */
+export function safeListener<E>(listener: ((event: E) => void) | undefined): (event: E) => void {
+  if (!listener) return () => {};
+  return (event) => {
+    try {
+      listener(event);
+    } catch (err) {
+      console.error("shipmate: a CLI event could not be handled", err);
+    }
+  };
+}
+
 /** Run one turn. Resolves with the result; rejects only when the CLI cannot be started at all. */
 export async function runClaudeCli(options: ClaudeCliRunOptions): Promise<ClaudeCliResult> {
   const first = await runOnce(options);
@@ -197,7 +213,7 @@ export async function runClaudeCli(options: ClaudeCliRunOptions): Promise<Claude
 
 function runOnce(options: ClaudeCliRunOptions): Promise<ClaudeCliResult> {
   const bin = options.bin ?? claudeCliBin();
-  const emit = options.onEvent ?? (() => {});
+  const emit = safeListener(options.onEvent);
   const result: ClaudeCliResult = {
     sessionId: null,
     text: "",

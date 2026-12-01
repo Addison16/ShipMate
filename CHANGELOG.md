@@ -6,6 +6,13 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Fixed: Shipmate crashed when a Claude Code agent wrote a file.** The tool summary shown in
+  chat expected every tool's `content` to be a list, but Write (and other tools) send the file's
+  text there, so `summarize` threw inside the CLI's output stream and the whole server stopped,
+  cutting off every reply in progress. Picking the reply back up then crashed it again. Summaries
+  now handle any shape and never throw, and a broken handler for one CLI event (Claude Code,
+  Codex, Cursor or Gemini) now loses that event and logs it instead of stopping Shipmate.
+
 - **Settings > Logs.** The owner can read Shipmate's log in the app: each restart and how
   Shipmate stopped before it (restarted, stopped unexpectedly with the error, or most likely out
   of memory when no error was seen), and the recent log lines, problems only or everything, with

@@ -11,7 +11,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, sep } from "node:path";
 import type { CodexCliSettings } from "@shipmate/core";
-import { type ClaudeCliEvent, childEnv } from "./claude-cli.js";
+import { type ClaudeCliEvent, childEnv, safeListener } from "./claude-cli.js";
 
 /** The binary Shipmate runs: `SHIPMATE_CODEX_BIN` when set (tests, custom installs), else `codex`. */
 export function codexCliBin(env: NodeJS.ProcessEnv = process.env): string {
@@ -197,7 +197,7 @@ export async function runCodexCli(options: CodexCliRunOptions): Promise<CodexCli
 
 function runOnce(options: CodexCliRunOptions): Promise<CodexCliResult> {
   const bin = options.bin ?? codexCliBin();
-  const emit = options.onEvent ?? (() => {});
+  const emit = safeListener(options.onEvent);
   const result: CodexCliResult = {
     sessionId: null,
     text: "",

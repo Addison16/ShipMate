@@ -75,9 +75,12 @@ export function CodeBlock({
   text,
   openable = false,
   writing = false,
+  copyText,
 }: {
   lang: string;
   text: string;
+  /** What Copy takes, when the block shows only part of it. */
+  copyText?: string;
   /** In a chat reply: run an app, or offer to open a page, document or long code beside the chat. */
   openable?: boolean;
   /** The reply is still writing this block. */
@@ -89,10 +92,20 @@ export function CodeBlock({
     [openable, panel, lang, text],
   );
   if (app) return <AppCard app={app} writing={writing} />;
-  return <PlainCode lang={lang} text={text} openable={openable} />;
+  return <PlainCode lang={lang} text={text} openable={openable} copyText={copyText} />;
 }
 
-function PlainCode({ lang, text, openable }: { lang: string; text: string; openable: boolean }) {
+function PlainCode({
+  lang,
+  text,
+  openable,
+  copyText = text,
+}: {
+  lang: string;
+  text: string;
+  openable: boolean;
+  copyText?: string;
+}) {
   const tokens = useMemo(() => highlight(text, lang), [text, lang]);
   const panel = useSidePanel();
   const item = useMemo(
@@ -118,7 +131,7 @@ function PlainCode({ lang, text, openable }: { lang: string; text: string; opena
               {item.kind === "code" ? "Open" : "Open preview"}
             </button>
           )}
-          <CopyButton text={text} label="Copy code" className="text-slate-300 hover:bg-white/10" />
+          <CopyButton text={copyText} label="Copy code" className="text-slate-300 hover:bg-white/10" />
         </span>
       </div>
       <pre className="overflow-x-auto px-3 pb-3 font-mono text-[0.85em] leading-relaxed">

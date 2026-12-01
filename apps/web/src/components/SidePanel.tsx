@@ -341,6 +341,7 @@ function AppView({
             {code.text !== null ? (
               <CodeBlock
                 lang={shown.lang}
+                copyText={code.text}
                 text={
                   // A big app's whole page would freeze the screen; Copy and Save take all of it.
                   code.text.length > CODE_SHOWN

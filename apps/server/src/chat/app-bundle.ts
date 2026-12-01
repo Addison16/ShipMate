@@ -9,8 +9,8 @@ import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type BuildFailure, build, type Plugin } from "esbuild";
 
-/** Largest bundled page, in characters (the hosted link adds React and Tailwind on top). */
-export const MAX_APP_BUNDLE = 2_500_000;
+/** Largest bundled page unless told otherwise, in characters (about bytes). */
+export const DEFAULT_APP_BUNDLE = 50_000_000;
 /** Most files one app may take in. */
 const MAX_FILES = 400;
 /** Files written into the page as code or styles. */
@@ -97,8 +97,17 @@ export interface AppBundle {
  */
 export async function bundleApp(
   path: string,
-  { bases, roots }: { bases: string[]; roots: string[] },
+  {
+    bases,
+    roots,
+    maxChars = DEFAULT_APP_BUNDLE,
+  }: { bases: string[]; roots: string[]; maxChars?: number },
 ): Promise<AppBundle> {
+  const limit = `${Math.round(maxChars / 1_000_000)} MB`;
+  const tooBig = (chars: number) =>
+    new AppBundleError(
+      `The app comes to ${Math.round(chars / 1_000_000)} MB or more, over the ${limit} limit. Make pictures and sounds smaller or fewer (an owner can raise the limit under Settings, Chat and apps).`,
+    );
   if (!path.trim()) throw new AppBundleError("Give the app's folder or .html file as `path`.");
   const realRoots = (await Promise.all(roots.map((r) => realpath(r).catch(() => null)))).filter(
     (r): r is string => r !== null,
@@ -190,25 +199,23 @@ export async function bundleApp(
     return allowed(target);
   };
 
+  /** What the files put in so far come to once written as data addresses. */
+  let embedded = 0;
   const dataUrl = async (file: string) => {
     take(file);
+    // Checked before reading, so one huge video cannot fill the server's memory.
+    embedded += Math.ceil((await stat(file)).size / 3) * 4 + 40;
+    if (embedded > maxChars) throw tooBig(embedded);
     const mime = MIME[extname(file).toLowerCase()] ?? "application/octet-stream";
     return `data:${mime};base64,${(await readFile(file)).toString("base64")}`;
   };
 
   /** url(...) in CSS: files next to it become data addresses. */
-  const cssUrls = async (css: string, from: string) => {
-    const refs = [...css.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi)];
-    let out = css;
-    for (const m of refs) {
+  const cssUrls = (css: string, from: string) =>
+    replaceEach(css, /url\(\s*(["']?)([^"')]+)\1\s*\)/gi, async (m) => {
       const file = await local(m[2] ?? "", from);
-      if (file) {
-        const url = `url("${await dataUrl(file)}")`;
-        out = out.replace(m[0], () => url);
-      }
-    }
-    return out;
-  };
+      return file ? `url("${await dataUrl(file)}")` : m[0];
+    });
 
   const guard: Plugin = {
     name: "shipmate-app",
@@ -384,24 +391,28 @@ export async function bundleApp(
   html = parts.join("");
 
   // Pictures, sounds and videos the page names, and inline style="url(...)".
-  const media = [...html.matchAll(/<(img|audio|video|source|image|input|track)\b[^>]*>/gi)];
-  for (const m of media) {
-    let tag = m[0];
-    for (const name of ["src", "poster", "href", "xlink:href"]) {
-      const value = attrValue(attr(tag, name));
-      if (!value || value.startsWith("data:")) continue;
-      const file = await local(value);
-      if (file) {
-        const url = await dataUrl(file);
-        tag = tag.replace(value, () => url);
+  // One pass each, so a big page is not copied once per picture.
+  html = await replaceEach(
+    html,
+    /<(img|audio|video|source|image|input|track)\b[^>]*>/gi,
+    async (m) => {
+      let tag = m[0];
+      for (const name of ["src", "poster", "href", "xlink:href"]) {
+        const value = attrValue(attr(tag, name));
+        if (!value || value.startsWith("data:")) continue;
+        const file = await local(value);
+        if (file) {
+          const url = await dataUrl(file);
+          tag = tag.replace(value, () => url);
+        }
       }
-    }
-    if (tag !== m[0]) html = html.replace(m[0], () => tag);
-  }
-  for (const m of [...html.matchAll(/\bstyle\s*=\s*"([^"]*url\([^"]*)"/gi)]) {
+      return tag;
+    },
+  );
+  html = await replaceEach(html, /\bstyle\s*=\s*"([^"]*url\([^"]*)"/gi, async (m) => {
     const css = await cssUrls(m[1] ?? "", dir);
-    if (css !== m[1]) html = html.replace(m[0], () => `style="${css.replace(/"/g, "'")}"`);
-  }
+    return css === m[1] ? m[0] : `style="${css.replace(/"/g, "'")}"`;
+  });
 
   // Files the code asks for by name at run time: kept in a table the page looks in first.
   const table: Record<string, string> = {};
@@ -415,7 +426,6 @@ export async function bundleApp(
     if (!html.includes(rel) && !html.includes(basename(file))) continue;
     if (!(await allowed(file))) continue;
     table[rel] = await dataUrl(file);
-    if (html.length + JSON.stringify(table).length > MAX_APP_BUNDLE) break;
   }
   const head = [
     usesReact ? REACT_TAG : "",
@@ -430,15 +440,28 @@ export async function bundleApp(
       html = `${doctype}${head}${html.slice(doctype.length)}`;
     }
   }
-  if (html.length > MAX_APP_BUNDLE) {
-    throw new AppBundleError(
-      `The app comes to ${Math.round(html.length / 1000)} KB, over the ${MAX_APP_BUNDLE / 1_000_000} MB limit. Make pictures and sounds smaller or fewer.`,
-    );
-  }
+  if (html.length > maxChars) throw tooBig(html.length);
   const title =
     /<title[^<>]{0,200}>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.replace(/\s+/g, " ").trim() ||
     basename(dir);
   return { html, title: title.slice(0, 80), files: used.size };
+}
+
+/** `text` with each match of `pattern` (global) replaced by what `fn` gives, in one pass. */
+async function replaceEach(
+  text: string,
+  pattern: RegExp,
+  fn: (m: RegExpExecArray) => Promise<string>,
+): Promise<string> {
+  const out: string[] = [];
+  let last = 0;
+  for (const m of text.matchAll(pattern)) {
+    const at = m.index ?? 0;
+    out.push(text.slice(last, at), await fn(m as RegExpExecArray));
+    last = at + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out.join("");
 }
 
 /** Files under `dir`, a few levels down, leaving out hidden ones and installed packages. */

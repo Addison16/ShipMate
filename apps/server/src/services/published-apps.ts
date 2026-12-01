@@ -4,8 +4,14 @@ import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import { HttpError } from "../auth.js";
 import { chatIdOpenTo } from "../chat-access.js";
+import { SettingsService } from "./settings.js";
 
 type Row = typeof publishedApps.$inferSelect;
+
+/** Largest app by default, and the most an owner may allow, in MB. */
+export const DEFAULT_APP_SIZE_MB = 50;
+export const MAX_APP_SIZE_MB = 200;
+const SIZE_KEY = "appSizeMb";
 
 /** Published apps whose reply was never saved (the turn failed) go after this long. */
 const UNSENT_TTL_MS = 24 * 3600_000;
@@ -15,7 +21,26 @@ const UNSENT_TTL_MS = 24 * 3600_000;
  * Each shows on the reply it came with; people in that chat can load it.
  */
 export class PublishedAppService {
-  constructor(private readonly db: Db) {}
+  readonly #settings: SettingsService;
+
+  constructor(private readonly db: Db) {
+    this.#settings = new SettingsService(db);
+  }
+
+  /** The largest app the owner allows, in MB. */
+  async sizeLimitMb(): Promise<number> {
+    const value = await this.#settings.getJson<unknown>(SIZE_KEY);
+    return typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= 1 &&
+      value <= MAX_APP_SIZE_MB
+      ? value
+      : DEFAULT_APP_SIZE_MB;
+  }
+
+  async setSizeLimitMb(mb: number): Promise<void> {
+    await this.#settings.setJson(SIZE_KEY, mb);
+  }
 
   async add(input: {
     conversationId: string;

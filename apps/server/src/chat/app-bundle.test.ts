@@ -53,4 +53,20 @@ describe("apps written as files", () => {
     expect(html).toContain('<img src="data:image/svg+xml;base64,');
     expect(html).toContain('"fish.svg":"data:image/svg+xml;base64,');
   });
+
+  it("keeps to the size it is given, before reading a file too big for it", async () => {
+    const { root, opts } = folder();
+    mkdirSync(join(root, "app"));
+    writeFileSync(
+      join(root, "app", "index.html"),
+      '<!doctype html><html><head><title>T</title></head><body><audio src="song.mp3"></audio></body></html>',
+    );
+    writeFileSync(join(root, "app", "song.mp3"), Buffer.alloc(3_000_000, 1));
+    // Over the old 2.5 MB cap, well under the default.
+    const { html } = await bundleApp("app", opts);
+    expect(html.length).toBeGreaterThan(4_000_000);
+    await expect(bundleApp("app", { ...opts, maxChars: 1_000_000 })).rejects.toThrow(
+      /over the 1 MB limit.*Settings, Chat and apps/,
+    );
+  });
 });

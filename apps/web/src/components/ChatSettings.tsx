@@ -1,5 +1,5 @@
 import type { ConversationDto } from "@shipmate/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorMessage } from "../api.js";
 import { useUpdateAppearance } from "../appearance.js";
 import { useUser } from "../auth.js";
@@ -7,7 +7,7 @@ import { shareApi } from "../lib/share.js";
 import { useResource } from "../lib/useResource.js";
 import { href } from "../router.js";
 import { useRunningApps } from "./RunningApps.js";
-import { Button, Card, ErrorText, Loading, Muted } from "./ui.js";
+import { Button, Card, ErrorText, Loading, Muted, SelectField } from "./ui.js";
 
 const CHOICES = [
   {
@@ -109,6 +109,65 @@ export function ChatAppSettings() {
           </ul>
         </details>
       </div>
+    </Card>
+  );
+}
+
+/** Sizes an owner can pick for apps agents build from files, in MB. */
+const APP_SIZES = [10, 25, 50, 100, 200];
+
+/** Settings → Chat and apps, for the owner: how big an app an agent may build from files. */
+export function AppSizeSetting() {
+  const user = useUser();
+  const [mb, setMb] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    api.getSettings().then(
+      (s) => setMb(s.appSizeMb),
+      (err) => setError(errorMessage(err)),
+    );
+  }, []);
+  if (user.role !== "owner") return null;
+  async function pick(next: number) {
+    const was = mb;
+    setMb(next);
+    setSaved(false);
+    setError(null);
+    try {
+      setMb((await api.updateSettings({ appSizeMb: next })).appSizeMb);
+      setSaved(true);
+    } catch (err) {
+      setMb(was);
+      setError(errorMessage(err));
+    }
+  }
+  return (
+    <Card>
+      <h2 className="mb-1 font-semibold">Big apps</h2>
+      <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
+        Agents can build big apps and games as files. This is the most one app may weigh, with its
+        pictures and sounds inside. Applies to everyone here.
+      </p>
+      {mb === null && !error ? (
+        <Loading lines={1} />
+      ) : (
+        <SelectField
+          label="Largest app"
+          value={String(mb ?? 50)}
+          onChange={(e) => void pick(Number(e.target.value))}
+          hint={saved ? "Saved." : "Bigger apps take longer to open, most of all on a phone."}
+        >
+          {[...new Set([...APP_SIZES, mb ?? 50])]
+            .sort((a, b) => a - b)
+            .map((n) => (
+              <option key={n} value={n}>
+                {n} MB{n === 50 ? " (default)" : ""}
+              </option>
+            ))}
+        </SelectField>
+      )}
+      <ErrorText>{error}</ErrorText>
     </Card>
   );
 }

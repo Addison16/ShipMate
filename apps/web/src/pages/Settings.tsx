@@ -5,7 +5,7 @@ import { useCrewName, useThemeText, useThemeWords } from "../appearance.js";
 import { useAuth, useUser } from "../auth.js";
 import { AppearanceSettings } from "../components/AppearanceSettings.js";
 import { BackupSettings } from "../components/BackupSettings.js";
-import { ChatAppSettings, SharedChatLinks } from "../components/ChatSettings.js";
+import { AppSizeSetting, ChatAppSettings, SharedChatLinks } from "../components/ChatSettings.js";
 import { DeviceSettings } from "../components/DeviceSettings.js";
 import { NavIcon } from "../components/icons.js";
 import { LogsSettings } from "../components/LogsSettings.js";
@@ -87,6 +87,7 @@ export function SettingsPage({ section }: { section: string }) {
       return (
         <SettingsSectionPage title="Chat and apps">
           <ChatAppSettings />
+          <AppSizeSetting />
           <SharedChatLinks />
         </SettingsSectionPage>
       );

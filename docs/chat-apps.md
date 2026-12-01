@@ -65,8 +65,10 @@ with the same Open, versions, Code and Share.
 - Shipmate puts the files together into one page: scripts and styles are written into it (ES
   modules, JSX and TypeScript are bundled), pictures, sounds and fonts go inside, and files the
   code loads by name (`fetch("levels.json")`, `new Audio("hit.mp3")`) are found too.
-- Up to 2.5 MB once put together. Only files inside the agent's own folder (or its Shipyard
-  project) can go in, never hidden files.
+- Up to 50 MB once put together (pictures and sounds count about a third more inside the app
+  than as files). The owner can pick 10 to 200 MB under **Settings → Chat and apps → Big
+  apps**. Bigger apps take longer to open, most of all on a phone. Only files inside the agent's
+  own folder (or its Shipyard project) can go in, never hidden files.
 - React is built in; other packages must be written into the app's own files.
 - Publishing again with the same title makes the next version.
 - Asked for its own page (for example "so I can add it to my home screen"), the agent publishes

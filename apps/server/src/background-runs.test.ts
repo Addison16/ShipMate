@@ -136,10 +136,17 @@ describe.skipIf(!db)("crew keep working when the page closes", () => {
     expect(messages).toHaveLength(2);
     expect(messages[1]?.content).toMatch(/^Captain stopped before finishing: /);
     expect(messages[1]?.meta).toMatchObject({ turnError: true });
-    const [row] = await t.app.db.execute<{ turn_started_at: Date | null }>(
-      sql`select turn_started_at from conversations where id = ${conv.id}`,
-    );
-    expect(row?.turn_started_at).toBeNull();
+    // The note is saved a moment before the turn is marked over, so wait for that too.
+    let started: Date | null = null;
+    for (let i = 0; i < 200; i++) {
+      const [row] = await t.app.db.execute<{ turn_started_at: Date | null }>(
+        sql`select turn_started_at from conversations where id = ${conv.id}`,
+      );
+      started = row?.turn_started_at ?? null;
+      if (!started) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(started).toBeNull();
   });
 
   it("leaves a note in chats whose reply a restart cut off", async () => {

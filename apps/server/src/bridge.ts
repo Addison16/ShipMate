@@ -10,16 +10,19 @@ import type {
 import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
 import {
   type AttachmentDto,
+  autoApprovesSkills,
   type ChatContextDto,
   type ChatPeopleDto,
   ClaudeCliSettings,
   CODEX_PROVIDER,
   type ConversationDto,
   type ConversationSearchResultDto,
+  CREW_FILES,
   type CrewManifest,
   CURSOR_PROVIDER,
   DEFAULT_MODEL,
   GEMINI_PROVIDER,
+  hasFullAccess,
   type LiveItemDto,
   type LiveToolDto,
   type McpServerDto,
@@ -27,6 +30,7 @@ import {
   type PublishedAppRef,
   SEARCH_MARK,
   type ServerEvent,
+  withFullAccess,
 } from "@shipmate/core";
 import {
   type ActingUser,
@@ -40,6 +44,7 @@ import {
   type CrewSession,
   type CrewSummary,
   captainTools,
+  childEnv,
   createCrewSession,
   crewTools,
   type EquipSpec,
@@ -88,8 +93,14 @@ import { HttpError, type UserRow } from "./auth.js";
 import { AppBundleError, bundleApp } from "./chat/app-bundle.js";
 import { chatTitle } from "./chat/title.js";
 import { chatOpenTo } from "./chat-access.js";
-import { CLI_WORKDIR, ClaudeCliTurns, cliModelFromRef, onCrewDefault } from "./claude-cli-turn.js";
-import { CliToolServer } from "./cli-mcp.js";
+import {
+  CLI_WORKDIR,
+  ClaudeCliTurns,
+  cliModelFromRef,
+  type FullAccessFiles,
+  onCrewDefault,
+} from "./claude-cli-turn.js";
+import { CLI_MCP_SERVER, CliToolServer } from "./cli-mcp.js";
 import { CodexCliTurns, codexModels } from "./codex-cli-turn.js";
 import { CursorCliTurns, type CursorTurnInput, cursorModels } from "./cursor-cli-turn.js";
 import type { EverydayTools } from "./everyday.js";
@@ -97,6 +108,7 @@ import type { AttachmentService } from "./files/service.js";
 import { toDto as toAttachmentDto } from "./files/service.js";
 import { GeminiCliTurns, geminiModels } from "./gemini-cli-turn.js";
 import type { LastStop } from "./lifecycle.js";
+import { limitedShell } from "./limited-shell.js";
 import { contextFullError, ModelError, serviceName, toModelError } from "./model-errors.js";
 import { modelList, modelPrice } from "./model-price.js";
 import { petHost } from "./pets/host.js";
@@ -354,6 +366,8 @@ export class Bridge {
   #crewVersion = 0;
   /** Set while Shipmate stops (see close). */
   #closing = false;
+  /** How the full-access coordinator runs commands on the host (null: as Shipmate, asking). */
+  readonly #limitedShell = limitedShell();
 
   readonly #imports: ChatImportService;
 
@@ -1601,9 +1615,8 @@ export class Bridge {
       run.actingUserId = user.id;
     }
     // On the crew default, it runs where the default does (the Claude subscription included).
-    const folder = onCrewDefault(
-      this.deps.crew.folder(slug),
-      (await this.deps.settings.get()).defaultModel,
+    const folder = await this.#withFullAccess(
+      onCrewDefault(this.deps.crew.folder(slug), (await this.deps.settings.get()).defaultModel),
     );
     const crewRow = await this.deps.crew.row(slug);
     const crew = { slug, name: folder.manifest.name };
@@ -2185,6 +2198,12 @@ export class Bridge {
         conv.projectId && !(codex || cursor || gemini) && !options.consultFor && this.#workspaces
           ? await this.#workspaces.forConversation(conv.projectId, user, folder, conv.id)
           : undefined;
+      // The full-access coordinator on Claude Code: its own shell is off and its commands go
+      // through Shipmate's bash (a limited user), like project work goes through the sandbox.
+      const fullAccess =
+        !workspace && !options.consultFor && !(codex || cursor || gemini)
+          ? await this.#fullAccessFiles(user, folder)
+          : undefined;
       const workspaceTools = workspace
         ? [
             createBashToolDefinition(workspace.dir, {
@@ -2192,7 +2211,17 @@ export class Bridge {
             }) as unknown as ToolDefinition,
             ...workspace.tools,
           ]
-        : [];
+        : fullAccess
+          ? [
+              (this.#limitedShell
+                ? createBashToolDefinition(join(folder.dir, CLI_WORKDIR), {
+                    operations: this.#limitedShell,
+                  })
+                : createBashToolDefinition(join(folder.dir, CLI_WORKDIR), {
+                    spawnHook: (ctx) => ({ ...ctx, env: childEnv(ctx.env) }),
+                  })) as unknown as ToolDefinition,
+            ]
+          : [];
       const grant = options.consultFor
         ? undefined
         : this.cliTools.open(
@@ -2228,6 +2257,7 @@ export class Bridge {
         : [
             ...(await this.#crewContext(user, folder, isCaptain, grant !== undefined)),
             ...(await this.#themeContext(user)),
+            ...(fullAccess && grant ? [this.#fullAccessNote("claude-code")] : []),
             ...(mcp.skipped.length
               ? [`MCP servers not started (missing setup): ${mcp.skipped.join(", ")}.`]
               : []),
@@ -2309,6 +2339,7 @@ export class Bridge {
           ...(grant?.settingsJson ? { settingsJson: grant.settingsJson } : {}),
           ...(grant ? { mcpServers: Object.keys(mcp.servers) } : {}),
           ...(workspace ? { workspace: { dir: workspace.dir, prompt: workspace.prompt } } : {}),
+          ...(fullAccess ? { fullAccess } : {}),
           context,
           oneOff: options.consultFor !== undefined,
         });
@@ -2715,8 +2746,11 @@ export class Bridge {
       conv.projectId && this.#workspaces
         ? await this.#workspaces.forConversation(conv.projectId, user, folder, conv.id)
         : undefined;
+    const files = consultFor ? undefined : await this.#fullAccessFiles(user, folder);
     const created = await createCrewSession({
       crew: folder,
+      ...(files ? { files } : {}),
+      ...(files && this.#limitedShell ? { shell: this.#limitedShell } : {}),
       agentDir: this.deps.agentDir,
       modelRuntime: this.deps.providers.runtime,
       model,
@@ -2736,7 +2770,7 @@ export class Bridge {
                   user.id,
                   scope,
                   content,
-                  this.deps.crew.folder(folder.slug).manifest.autoApproveSkills,
+                  autoApprovesSkills(this.deps.crew.folder(folder.slug).manifest),
                 ),
             }),
             ...(isCaptain ? [...captainTools(proxy, acting), ...themeTools(themeProxy)] : []),
@@ -2779,6 +2813,7 @@ export class Bridge {
             ]
           : []),
         ...(workspace ? [workspace.prompt] : []),
+        ...(files ? [this.#fullAccessNote("pi")] : []),
         ...(importRecap ? [importRecap] : []),
         ...(APP_SURFACES.has(conv.surface) && !helperId ? [APPS_NOTE] : []),
         ...(conv.privateChat ? [PRIVATE_CHAT_NOTE] : []),
@@ -3001,7 +3036,7 @@ export class Bridge {
             user.id,
             scope,
             content,
-            this.deps.crew.folder(folder.slug).manifest.autoApproveSkills,
+            autoApprovesSkills(this.deps.crew.folder(folder.slug).manifest),
           ),
       }),
       ...(isCaptain ? [...captainTools(hosts.captain, acting), ...themeTools(hosts.theme)] : []),
@@ -3096,6 +3131,57 @@ export class Bridge {
         price: modelPrice(ref, available),
       };
     });
+  }
+
+  /**
+   * The full-access coordinator runs with every tool, every available MCP server and no
+   * approval cards (see withFullAccess); its shell asks first only when Shipmate can't run
+   * commands as its limited user. Everyone else runs with their own settings.
+   */
+  async #withFullAccess(folder: CrewFolder): Promise<CrewFolder> {
+    if (!hasFullAccess(folder.manifest)) return folder;
+    const manifest = withFullAccess(folder.manifest, await this.deps.mcp.availableIds(), {
+      askShell: !this.#limitedShell,
+    });
+    return { ...folder, manifest };
+  }
+
+  /**
+   * The files a full-access coordinator's file tools reach beyond its own folder, for `user`:
+   * each crew member they can see (CREW.md, skills, prompts and pet picture to change; crew.yaml
+   * to read, since settings change through edit_crew_member and its approval card), and the
+   * shared and personal skill folders. Never memories or chat sessions, which are per person.
+   */
+  async #fullAccessFiles(user: UserRow, folder: CrewFolder): Promise<FullAccessFiles | undefined> {
+    if (!hasFullAccess(folder.manifest)) return undefined;
+    const readWrite: string[] = [...this.deps.skills.pathsFor(user.id)];
+    const readOnly: string[] = [];
+    for (const c of await this.deps.crew.list(false, user)) {
+      const dir = join(this.deps.crew.registry.root, c.slug);
+      readWrite.push(
+        join(dir, CREW_FILES.persona),
+        join(dir, CREW_FILES.skillsDir),
+        join(dir, CREW_FILES.promptsDir),
+        join(dir, CREW_FILES.petDir),
+      );
+      readOnly.push(join(dir, CREW_FILES.manifest));
+    }
+    return { readWrite, readOnly };
+  }
+
+  /** What a full-access coordinator is told about its access. */
+  #fullAccessNote(engine: "pi" | "claude-code"): string {
+    const root = this.deps.crew.registry.root;
+    const bash = engine === "pi" ? "`bash`" : `\`mcp__${CLI_MCP_SERVER}__bash\``;
+    return [
+      "## Your access",
+      "",
+      "You have full access, so you can set up everyone else: every built-in tool, every MCP server that is set up, helper agents, and your tools run without approval cards. Giving another crew member more access (recruiting, equipping, changing their tools or permissions) still asks the person every time.",
+      `Your file tools can read and change each crew member's CREW.md, skills/, prompts/ and pet/ in ${root}/<slug>/, and the shared skill folders. You can read their crew.yaml; change settings with edit_crew_member, never by writing the file. People's memories and chats are not files you can open.`,
+      this.#limitedShell
+        ? `Shell commands (${bash}) run as a limited user: they can read the crew files but change nothing of Shipmate's, and cannot reach its keys, sign-ins, database, people's files or chats. Change files with your file tools. /tmp is writable.`
+        : `Shell commands (${bash}) run on the Shipmate server, so each one still asks the person first.`,
+    ].join("\n");
   }
 
   /**

@@ -40,6 +40,32 @@ with by default. It:
 
 Its standing orders are its `CREW.md`, which you can read and edit on its page under Agents.
 
+### Full access
+
+The Assistant sets everyone else up, so it starts with **full access** (new installs, and
+existing ones on their first start after updating). That means:
+
+- every built-in tool, every MCP server that is set up, helper agents, and its own skills used
+  right away;
+- no approval cards for its own tools. Giving *another* agent more access (recruit, equip,
+  change tools or permissions) still asks you every time;
+- its file tools can read and change each agent's `CREW.md`, `skills/`, `prompts/` and `pet/`,
+  and the shared skill folders. It can read their `crew.yaml` but changes settings through its
+  edit tool, so those approval cards still show. People's memories and chats are not files it
+  can open;
+- shell commands run as a limited user of their own, which can read agent files but can't
+  change Shipmate's files or reach its keys, sign-ins (Codex's included), database, people's
+  files, memories, chats or project checkouts. Outside the Docker image (no limited user) each command
+  still asks first. In a project, commands run in the project's sandbox as before.
+
+This applies on the Shipmate and Claude Code engines. Codex, Cursor and Gemini CLI keep their own
+"What it may do" setting.
+
+The trade-off: the Assistant acts without asking for anything that only touches its own work
+and the agents' files, so a confused model can rewrite an agent's instructions or skills
+without a card. To choose its access tool by tool again, untick **Full access** on its
+Settings tab.
+
 ## Agents
 
 Every agent is a folder under `/data/crew/<name>` with two files (plus its memory):
@@ -79,6 +105,8 @@ The **Settings** tab on an agent's page is a form for everything in `crew.yaml`.
 switches to the raw YAML; both edit the same draft, and comments are kept.
 
 - **Who can use it**: everyone, or private.
+- **Full access** (the Assistant only): see [Full access](#full-access). While it is on, the
+  tool, server, skill and approval settings below are hidden because they don't apply.
 - **Engine and model**: see [models-and-engines.md](models-and-engines.md). `model: default`
   follows the default model.
 - **Built-in tools**: tick what it may use, or "Allow all built-in tools".

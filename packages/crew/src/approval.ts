@@ -51,6 +51,7 @@ const ACCESS_FIELDS = [
   "autoApproveSkills",
   "cliAllowedTools",
   "cliPermissionMode",
+  "fullAccess",
 ];
 
 /** Whether this call waits for the person every time, whatever the policy and allow list. */

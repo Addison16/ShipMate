@@ -64,6 +64,11 @@ export interface CliTurnInput {
    * with the rest of Shipmate's tools, see the Bridge's #cliTools).
    */
   workspace?: { dir: string; prompt: string };
+  /**
+   * The full-access coordinator outside a project: the other crew files it may reach. Its own
+   * shell is turned off and commands go through Shipmate's `bash` tool (a limited user).
+   */
+  fullAccess?: FullAccessFiles;
   /** A one-off answer (the Captain answering a crew question): no resume, nothing stored. */
   oneOff?: boolean;
   emit: (event: ServerEvent) => void;
@@ -126,29 +131,38 @@ export class ClaudeCliTurns {
       allowedTools: [],
       permissionMode: "dontAsk" as const,
     };
-    const settings = workspace
+    // Full access needs Shipmate's tools: without them there is no shell that isn't root's.
+    const full = !workspace && input.mcpConfig !== undefined ? input.fullAccess : undefined;
+    const settings = full
       ? {
           ...own,
-          // "Allow all tools" would let it change files outside the project; the rules below
-          // already allow everything the project work needs.
+          // Every rule below, and nothing that reaches past them (a hook enforces the same).
           permissionMode: "dontAsk" as const,
-          allowedTools: workspaceCliTools(
-            workspace.dir,
-            own.allowedTools,
-            folder.manifest.helpers,
-            input.mcpServers,
-          ),
+          allowedTools: fullAccessCliTools(cwd, full, input.mcpServers),
         }
-      : {
-          ...own,
-          allowedTools: cliAllowedTools(
-            folder.dir,
-            own.allowedTools,
-            input.mcpConfig !== undefined,
-            folder.manifest.helpers,
-            input.mcpServers,
-          ),
-        };
+      : workspace
+        ? {
+            ...own,
+            // "Allow all tools" would let it change files outside the project; the rules below
+            // already allow everything the project work needs.
+            permissionMode: "dontAsk" as const,
+            allowedTools: workspaceCliTools(
+              workspace.dir,
+              own.allowedTools,
+              folder.manifest.helpers,
+              input.mcpServers,
+            ),
+          }
+        : {
+            ...own,
+            allowedTools: cliAllowedTools(
+              folder.dir,
+              own.allowedTools,
+              input.mcpConfig !== undefined,
+              folder.manifest.helpers,
+              input.mcpServers,
+            ),
+          };
     // crew.yaml `model` wins; cli.model only fills in when it names no Claude model.
     const model = cliModelFromRef(folder.manifest.model) ?? settings.model;
 
@@ -219,10 +233,12 @@ export class ClaudeCliTurns {
         ...(input.mcpConfig ? { mcpConfig: input.mcpConfig } : {}),
         ...(workspace
           ? { settingsJson: withWorkspaceGuard(input.settingsJson, workspace.dir) }
-          : input.settingsJson
-            ? { settingsJson: input.settingsJson }
-            : {}),
-        ...(workspace ? { lockdown: { disallowedTools: CLI_SHELL_TOOLS } } : {}),
+          : full
+            ? { settingsJson: withGuard(input.settingsJson, fullAccessGuard(cwd, full)) }
+            : input.settingsJson
+              ? { settingsJson: input.settingsJson }
+              : {}),
+        ...(workspace || full ? { lockdown: { disallowedTools: CLI_SHELL_TOOLS } } : {}),
         settings: { ...settings, ...(model ? { model } : {}) },
         signal: controller.signal,
         onEvent,
@@ -391,14 +407,19 @@ const WORKSPACE_FILE_TOOLS = [
   "LS",
 ];
 
+/** Claude Code's tools that change files: allowed only on paths a guard root lets it write. */
+const WRITE_FILE_TOOLS = ["Edit", "MultiEdit", "Write", "NotebookEdit"];
+
 /**
- * The hook script workspaceGuard runs before each tool call (`node -e`, the workspace as its
- * argument). Exit 2 blocks the call with its stderr as the reason, whatever any settings allow.
+ * The hook script fileGuard runs before each tool call (`node -e`, its config as JSON in the
+ * first argument). Exit 2 blocks the call with its stderr as the reason, whatever any settings
+ * allow.
  */
 const GUARD_SCRIPT = `
 const fs = require("node:fs"), path = require("node:path");
 const SAFE = new Set(${JSON.stringify(WORKSPACE_SAFE_TOOLS)});
 const FILES = new Set(${JSON.stringify(WORKSPACE_FILE_TOOLS)});
+const WRITES = new Set(${JSON.stringify(WRITE_FILE_TOOLS)});
 const real = (p) => {
   let head = p, rest = [];
   for (;;) {
@@ -409,8 +430,10 @@ const real = (p) => {
     head = up;
   }
 };
-const root = real(path.resolve(process.argv[1]));
-const inside = (p) => { const r = path.relative(root, p); return r === "" || (!r.startsWith("..") && !path.isAbsolute(r)); };
+const config = JSON.parse(process.argv[1]);
+const roots = config.roots.map((r) => ({ path: real(path.resolve(r.path)), write: r.write }));
+const base = roots[0].path;
+const under = (root, p) => { const r = path.relative(root, p); return r === "" || (!r.startsWith("..") && !path.isAbsolute(r)); };
 const deny = (m) => { process.stderr.write(m); process.exit(2); };
 let raw = "";
 process.stdin.on("data", (c) => (raw += c)).on("end", () => {
@@ -418,25 +441,36 @@ process.stdin.on("data", (c) => (raw += c)).on("end", () => {
   try { e = JSON.parse(raw); } catch {}
   const name = String(e.tool_name || ""), input = e.tool_input || {};
   if (name.startsWith("mcp__") || SAFE.has(name)) process.exit(0);
-  if (!FILES.has(name)) deny(name + " is not available in a Shipyard project. Run commands with mcp__shipmate__bash.");
+  if (!FILES.has(name)) deny(name + " " + config.blockedTool);
+  const write = WRITES.has(name);
   const paths = [input.file_path, input.notebook_path, input.path].filter((p) => typeof p === "string" && p);
   if (typeof input.pattern === "string" && name === "Glob" && path.isAbsolute(input.pattern)) {
     paths.push(input.pattern.replace(/[*?[{].*$/s, "") || "/");
   }
   for (const p of paths) {
-    if (!inside(real(path.resolve(root, p)))) deny("Only files inside the project workspace (" + root + ") are available.");
+    const abs = real(path.resolve(base, p));
+    if (!roots.some((r) => (r.write || !write) && under(r.path, abs))) deny(write ? config.noWrite : config.noRead);
   }
   process.exit(0);
 });
 `;
 
+export interface FileGuardConfig {
+  /** Folders (or single files) its file tools may use; the first is where relative paths start. */
+  roots: Array<{ path: string; write: boolean }>;
+  /** Said after a blocked tool's name, e.g. "is not available in a Shipyard project." */
+  blockedTool: string;
+  noRead: string;
+  noWrite: string;
+}
+
 /**
- * A PreToolUse hook (for `--settings`) that keeps a Shipyard run inside its workspace: Claude
- * Code's file tools only on paths inside it (symlinks resolved), Shipmate's MCP tools, the web
- * and helpers; anything else (a shell tool, an unknown tool) is blocked. Allow rules from any
- * settings file cannot widen this: a hook's block wins over them.
+ * A PreToolUse hook (for `--settings`) that keeps Claude Code's file tools to `roots` (symlinks
+ * resolved) and allows Shipmate's MCP tools, the web and helpers; anything else (a shell tool, an
+ * unknown tool) is blocked. Allow rules from any settings file cannot widen this: a hook's block
+ * wins over them.
  */
-export function workspaceGuard(dir: string, node = process.execPath) {
+export function fileGuard(config: FileGuardConfig, node = process.execPath) {
   const code = Buffer.from(GUARD_SCRIPT).toString("base64");
   const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
   return {
@@ -444,23 +478,98 @@ export function workspaceGuard(dir: string, node = process.execPath) {
     hooks: [
       {
         type: "command" as const,
-        command: `${q(node)} -e ${q(`eval(Buffer.from("${code}","base64").toString())`)} ${q(dir)}`,
+        command: `${q(node)} -e ${q(`eval(Buffer.from("${code}","base64").toString())`)} ${q(JSON.stringify(config))}`,
         timeout: 30,
       },
     ],
   };
 }
 
-/** `--settings` JSON with the workspace guard added in front of any existing hooks. */
-export function withWorkspaceGuard(settingsJson: string | undefined, dir: string): string {
+/** The guard that keeps a Shipyard run inside its workspace. */
+export function workspaceGuard(dir: string, node = process.execPath) {
+  const where = `Only files inside the project workspace (${dir}) are available.`;
+  return fileGuard(
+    {
+      roots: [{ path: dir, write: true }],
+      blockedTool: `is not available in a Shipyard project. Run commands with mcp__${CLI_MCP_SERVER}__bash.`,
+      noRead: where,
+      noWrite: where,
+    },
+    node,
+  );
+}
+
+/** `--settings` JSON with a guard hook added in front of any existing hooks. */
+function withGuard(settingsJson: string | undefined, guard: ReturnType<typeof fileGuard>): string {
   const settings = (settingsJson ? JSON.parse(settingsJson) : {}) as {
     hooks?: { PreToolUse?: unknown[] };
   };
   const hooks = settings.hooks ?? {};
   return JSON.stringify({
     ...settings,
-    hooks: { ...hooks, PreToolUse: [workspaceGuard(dir), ...(hooks.PreToolUse ?? [])] },
+    hooks: { ...hooks, PreToolUse: [guard, ...(hooks.PreToolUse ?? [])] },
   });
+}
+
+/** `--settings` JSON with the workspace guard added in front of any existing hooks. */
+export function withWorkspaceGuard(settingsJson: string | undefined, dir: string): string {
+  return withGuard(settingsJson, workspaceGuard(dir));
+}
+
+/**
+ * The full-access coordinator's file reach outside a project: its own working folder, then the
+ * paths the Bridge worked out (see fullAccessFiles). Shell tools stay off; commands go through
+ * Shipmate's `bash` tool, which runs them as a limited user.
+ */
+export function fullAccessGuard(cwd: string, files: FullAccessFiles, node = process.execPath) {
+  return fileGuard(
+    {
+      roots: [
+        { path: cwd, write: true },
+        ...files.readWrite.map((path) => ({ path, write: true })),
+        ...files.readOnly.map((path) => ({ path, write: false })),
+      ],
+      blockedTool: `is turned off. Run commands with mcp__${CLI_MCP_SERVER}__bash.`,
+      noRead: "That file is not one you can reach.",
+      noWrite:
+        "That file cannot be changed here. Change crew settings with mcp__shipmate__edit_crew_member.",
+    },
+    node,
+  );
+}
+
+/** Paths the full-access coordinator's file tools may use besides its own folder. */
+export interface FullAccessFiles {
+  readWrite: string[];
+  readOnly: string[];
+}
+
+/**
+ * The `--allowedTools` for a full-access coordinator: its working folder and `files`, the web,
+ * helpers, Shipmate's tools (including its `bash`) and every MCP server it was given.
+ */
+export function fullAccessCliTools(
+  cwd: string,
+  files: FullAccessFiles,
+  mcpServers: string[] = [],
+): string[] {
+  const abs = (p: string) => p.replace(/\\/g, "/").replace(/^\/*/, "");
+  const rule = (tool: string, p: string) =>
+    // A single file (CREW.md, crew.yaml) or a whole folder.
+    /\.[a-z]+$/i.test(p) ? `${tool}(//${abs(p)})` : `${tool}(//${abs(p)}/**)`;
+  return [
+    ...new Set([
+      rule("Read", cwd),
+      rule("Edit", cwd),
+      ...files.readWrite.flatMap((p) => [rule("Read", p), rule("Edit", p)]),
+      ...files.readOnly.map((p) => rule("Read", p)),
+      "WebSearch",
+      "WebFetch",
+      ...CLI_HELPER_TOOLS,
+      `mcp__${CLI_MCP_SERVER}`,
+      ...mcpServers.map((id) => `mcp__${id}`),
+    ]),
+  ];
 }
 
 /** `mcp__shipmate__delegate` → `delegate`; other tool names unchanged. */

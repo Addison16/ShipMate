@@ -123,6 +123,11 @@ describe.skipIf(!db)("Shipmate phase 2: approvals, skills, watches, MCP, audit",
     );
     expect(denied.statusCode).toBe(403);
 
+    // A Captain with full access uses its skills right away; this one asks like other crew.
+    const captainYaml = (await api("GET", "/api/crew/captain")).json().crew.manifestYaml as string;
+    await api("PUT", "/api/crew/captain", {
+      manifestYaml: captainYaml.replace(/^fullAccess: true$/m, "fullAccess: false"),
+    });
     const conv = (await api("POST", "/api/conversations", {})).json().conversation;
     t.faux.setResponses([
       fauxAssistantMessage([
@@ -153,6 +158,7 @@ describe.skipIf(!db)("Shipmate phase 2: approvals, skills, watches, MCP, audit",
     // The member does not see the owner's personal skill.
     const theirs = (await api("GET", "/api/skills", undefined, memberCookie)).json().skills;
     expect(theirs.map((s: { name: string }) => s.name)).toEqual(["weekly-plan"]);
+    await api("PUT", "/api/crew/captain", { manifestYaml: captainYaml });
   });
 
   it("runs watches now and from a webhook, and lists their runs", async () => {

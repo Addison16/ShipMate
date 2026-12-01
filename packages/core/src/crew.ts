@@ -166,11 +166,68 @@ export const CrewManifest = z.object({
   visibility: z.enum(["shared", "private"]).default("shared"),
   /** Only the coordinator (the Captain by default) has this set. */
   captain: z.boolean().default(false),
+  /**
+   * The coordinator only: every built-in tool, every MCP server that is set up, helpers, its own
+   * skills without review, no approval cards for ordinary tools, and file access to the other
+   * crew members' files (see withFullAccess). On by default for the Captain; the owner can turn
+   * it off and choose access field by field again.
+   */
+  fullAccess: z.boolean().default(false),
   avatar: z.string().optional(),
   pet: CrewPet.optional(),
 });
 export type CrewManifest = z.infer<typeof CrewManifest>;
 export type CrewManifestInput = z.input<typeof CrewManifest>;
+
+/** Whether this crew member has full access (only the coordinator can). */
+export function hasFullAccess(m: Pick<CrewManifest, "captain" | "fullAccess">): boolean {
+  return m.captain && m.fullAccess;
+}
+
+/** Whether skills this crew member writes load without a person's review. */
+export function autoApprovesSkills(
+  m: Pick<CrewManifest, "captain" | "fullAccess" | "autoApproveSkills">,
+): boolean {
+  return hasFullAccess(m) || m.autoApproveSkills;
+}
+
+/**
+ * Tools a full-access coordinator runs without asking when its shell still has to ask (when
+ * Shipmate cannot run commands as its limited user): everything the `ask` policy would stop
+ * except shell commands.
+ */
+export const FULL_ACCESS_ALLOW = [
+  "mcp__*",
+  "create_watch",
+  "install_mcp_server",
+  "git_push",
+  "open_pull_request",
+  "comment_on_github",
+  "submit_pull_request_review",
+];
+
+/**
+ * The manifest a full-access coordinator runs with: all built-in tools, `mcp` = every server that
+ * is set up, helpers on, its skills used without review, and no approval cards, except for shell
+ * commands when `askShell` (they would run as Shipmate itself). Changing another crew member's
+ * access still asks every time (see asksEveryTime in @shipmate/crew). Other crew are unchanged.
+ */
+export function withFullAccess(
+  m: CrewManifest,
+  mcp: readonly string[],
+  options: { askShell: boolean },
+): CrewManifest {
+  if (!hasFullAccess(m)) return m;
+  return {
+    ...m,
+    tools: [],
+    mcp: [...mcp],
+    helpers: true,
+    autoApproveSkills: true,
+    approval: options.askShell ? "ask" : "auto",
+    allow: options.askShell ? [...new Set([...m.allow, ...FULL_ACCESS_ALLOW])] : m.allow,
+  };
+}
 
 /** Files every crew folder contains. */
 export const CREW_FILES = {

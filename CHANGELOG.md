@@ -6,6 +6,17 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **The Assistant has full access by default.** It sets everyone else up, so it now gets every
+  tool, every MCP server that is set up, helper agents and its own skills, runs its tools
+  without approval cards, and can read and change the other agents' instructions, skills,
+  prompts and pets. Existing installs switch it on once at the next start. Giving another agent
+  more access still asks you, its settings changes still go through those cards, and people's
+  memories and chats stay out of reach. Its shell commands run as a limited user that can't
+  reach Shipmate's keys, sign-ins or database (outside the Docker image they still ask first).
+  Untick **Full access** on its Settings tab to pick its tools one by one again. Works on the
+  Shipmate and Claude Code engines.
+- The limited user Codex runs as can no longer read agents' memories and chat sessions, the
+  document library, project checkouts or the logs.
 - **Big apps and games no longer have to fit in one reply.** An agent can now build an app as
   files (a page with its scripts, styles, pictures and sounds) and put it on its reply with the
   new `publish_app` tool, on every engine. Shipmate packs the files into one app that opens like

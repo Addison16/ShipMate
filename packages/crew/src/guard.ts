@@ -9,6 +9,8 @@ export interface GuardOptions {
   root: string;
   /** Extra folders the file tools may read but not change (instance and user skills). */
   readable?: string[];
+  /** Extra folders (or single files) the file tools may read and change (full access). */
+  writable?: string[];
 }
 
 /** True when `target` (absolute or relative to root) stays inside `root`. */
@@ -24,20 +26,25 @@ export function isInside(root: string, target: string, base = root): boolean {
  * the approval gate asks a person before they run.
  */
 export function guardExtension(options: GuardOptions): ExtensionFactory {
-  const readable = [options.root, ...(options.readable ?? [])];
+  const writable = [options.root, ...(options.writable ?? [])];
+  const readable = [...writable, ...(options.readable ?? [])];
   return (pi) => {
     pi.on("tool_call", (event) => {
       const isRead = READ_TOOLS.has(event.toolName);
       if (!isRead && !WRITE_TOOLS.has(event.toolName)) return undefined;
       const path = (event.input as { path?: unknown }).path;
       if (typeof path !== "string" || !path) return undefined;
-      const roots = isRead ? readable : [options.root];
+      const roots = isRead ? readable : writable;
       if (roots.some((r) => isInside(r, path, options.root))) return undefined;
       return {
         block: true,
         reason: isRead
-          ? `Only files inside ${options.root} (and shared skills) are available.`
-          : `Only files inside ${options.root} can be changed.`,
+          ? options.writable?.length
+            ? `${path} is not one of the files you can reach.`
+            : `Only files inside ${options.root} (and shared skills) are available.`
+          : options.writable?.length
+            ? `${path} cannot be changed here. Change crew settings with edit_crew_member.`
+            : `Only files inside ${options.root} can be changed.`,
       };
     });
   };

@@ -47,6 +47,11 @@ RUN npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
 RUN groupadd --gid 1500 shipmate-cli \
     && useradd --uid 1500 --gid 1500 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin shipmate-cli
 ENV SHIPMATE_CLI_UID=1500 SHIPMATE_CLI_GID=1500
+# The Assistant's shell commands (full access) run as a second unprivileged user, so they can't
+# read Codex's sign-in, which belongs to the user above (apps/server/src/limited-shell.ts).
+RUN groupadd --gid 1501 shipmate-shell \
+    && useradd --uid 1501 --gid 1501 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin shipmate-shell
+ENV SHIPMATE_SHELL_UID=1501 SHIPMATE_SHELL_GID=1501
 # The official Cursor CLI is ~560 MB, so it is not baked in: `install-cursor` downloads it into
 # /data/cursor/cli on demand (docker/install-cursor.sh).
 COPY --chmod=0755 docker/install-cursor.sh /usr/local/bin/install-cursor

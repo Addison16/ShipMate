@@ -26,6 +26,7 @@
     "croner": "^10.0.1",
     "discord.js": "^14.27.0",
     "drizzle-orm": "^0.45.4",
+    "esbuild": "^0.28.2",
     "fastify": "^5.12.5",
     "openid-client": "^6.8.8",
     "postgres": "^3.4.9",

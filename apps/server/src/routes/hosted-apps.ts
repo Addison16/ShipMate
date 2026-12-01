@@ -104,6 +104,12 @@ export async function hostedAppRoutes(app: FastifyInstance, s: Services) {
     return { app: await s.hostedApps.host(req.user, body) };
   });
 
+  // An app an agent published as files: JSON, so the page never opens on this site by itself.
+  app.get<{ Params: { id: string } }>("/api/chat-apps/:id", async (req, reply) => {
+    reply.header("cache-control", "private, max-age=31536000, immutable");
+    return s.bridge.publishedApps.read(req.user.id, req.params.id);
+  });
+
   app.patch<{ Params: { id: string } }>("/api/apps/:id", async (req) => {
     const body = z.object({ access: Access.optional() }).parse(req.body);
     return { app: await s.hostedApps.update(req.user, req.params.id, body) };

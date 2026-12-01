@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { Api, AssistantMessage, ImageContent, Model } from "@earendil-works/pi-ai";
 import type {
   AgentSessionEvent,
@@ -24,12 +24,15 @@ import {
   type LiveToolDto,
   type McpServerDto,
   type MessageDto,
+  type PublishedAppRef,
   SEARCH_MARK,
   type ServerEvent,
 } from "@shipmate/core";
 import {
   type ActingUser,
+  type AppHost,
   type ApprovalHost,
+  appTools,
   CAPTAIN_SLUG,
   type CaptainHost,
   type CrewFolder,
@@ -82,9 +85,10 @@ import {
 } from "drizzle-orm";
 import { accessSummary } from "./access-summary.js";
 import { HttpError, type UserRow } from "./auth.js";
+import { AppBundleError, bundleApp } from "./chat/app-bundle.js";
 import { chatTitle } from "./chat/title.js";
 import { chatOpenTo } from "./chat-access.js";
-import { ClaudeCliTurns, cliModelFromRef, onCrewDefault } from "./claude-cli-turn.js";
+import { CLI_WORKDIR, ClaudeCliTurns, cliModelFromRef, onCrewDefault } from "./claude-cli-turn.js";
 import { CliToolServer } from "./cli-mcp.js";
 import { CodexCliTurns, codexModels } from "./codex-cli-turn.js";
 import { CursorCliTurns, type CursorTurnInput, cursorModels } from "./cursor-cli-turn.js";
@@ -105,12 +109,14 @@ import type { McpService } from "./services/mcp.js";
 import type { MeterService } from "./services/meters.js";
 import type { OpenRouterService } from "./services/openrouter.js";
 import type { ProviderService } from "./services/providers.js";
+import { PublishedAppService } from "./services/published-apps.js";
 import type { SettingsService } from "./services/settings.js";
 import type { SkillService } from "./services/skills.js";
 import type { TaskService } from "./services/tasks.js";
 import { ThemeProblems, type ThemeService } from "./services/themes.js";
 import type { UsageService } from "./services/usage.js";
 import type { WatchService } from "./services/watches.js";
+import { SANDBOX_WORKDIR } from "./shipyard/docker.js";
 import { summarize } from "./summarize.js";
 
 type ConversationRow = typeof conversations.$inferSelect;
@@ -139,6 +145,9 @@ const GROUP_EVENTS = new Set<ServerEvent["type"]>([
 const PRIVATE_CHAT_NOTE =
   "## Private chat\n\nThis is a private chat. It is deleted when it ends, and nothing from it may outlive it: do not save anything said here to memory, lists, notes, documents, skills or files, do not set reminders or routines from it, and do not pass it to other crew members, unless the person asks for exactly that in this chat. You cannot use `remember` or `forget` here.";
 
+/** Apps `publish_app` may put on one reply. */
+const MAX_APPS_PER_REPLY = 4;
+
 /** Where replies are read in the web app, which runs apps written in a reply. */
 const APP_SURFACES = new Set(["web", "task", "watch"]);
 
@@ -153,6 +162,8 @@ export const APPS_NOTE = [
   "- Save progress to `localStorage` as it changes (scores, the state of a game, what was typed), and load it on start, so the app picks up where it left off after the page is closed.",
   "- To change an app, send the whole new block again with the same title; it becomes the next version. Never send only the changed part.",
   "- Keep the words around it short; do not repeat the code.",
+  "- A bigger app (a game, many screens, pictures or sounds, over about 400 lines): do not squeeze it into a reply and never say it is too big. Write it as files in your working folder (index.html with its .js, .css, pictures and sounds next to it; ES modules and JSX are fine), then call `publish_app` with that folder. It shows on your reply like any app. After a change, publish again with the same title.",
+  '- When they want the app on its own page, to share it or add it to their phone\'s Home Screen, give `publish_app` `link: "members"` (only people signed in here) or `link: "anyone"`.',
 ].join("\n");
 
 /** Memory tools that write; a private chat does not get them. */
@@ -235,6 +246,8 @@ interface TurnContext {
   pet?: PetHost | undefined;
   /** make_picture; absent when pictures are not wired up (some tests). */
   picture?: PictureHost | undefined;
+  /** publish_app; only where replies are read in the web app. */
+  app?: AppHost | undefined;
   theme: ThemeHost;
 }
 
@@ -335,6 +348,8 @@ export class Bridge {
   #gemini: GeminiCliTurns;
   /** Shipmate's tools for those turns, served over loopback MCP. */
   readonly cliTools = new CliToolServer();
+  /** Apps the crew published to chats as files (publish_app). */
+  readonly publishedApps: PublishedAppService;
   /** Bumped on every crew change, so idle sessions pick up the new crew list (see send). */
   #crewVersion = 0;
   /** Set while Shipmate stops (see close). */
@@ -343,6 +358,7 @@ export class Bridge {
   readonly #imports: ChatImportService;
 
   constructor(private readonly deps: BridgeDeps) {
+    this.publishedApps = new PublishedAppService(deps.db);
     this.#imports = new ChatImportService(deps.db);
     this.#cli = new ClaudeCliTurns(deps.db);
     this.#codex = new CodexCliTurns(deps.db);
@@ -2054,6 +2070,65 @@ export class Bridge {
           },
         }
       : undefined;
+    const app: AppHost | undefined = APP_SURFACES.has(conv.surface)
+      ? {
+          publish: async ({ path, title, link }) => {
+            // Where the crew member's files are: the Shipyard project, its CLI folder, its own.
+            const workspace =
+              conv.projectId && this.#workspaces
+                ? (await this.#workspaces.forConversation(conv.projectId, user, folder, conv.id))
+                    .dir
+                : undefined;
+            const local =
+              workspace && (path === SANDBOX_WORKDIR || path.startsWith(`${SANDBOX_WORKDIR}/`))
+                ? join(workspace, path.slice(SANDBOX_WORKDIR.length))
+                : path;
+            const roots = [workspace, folder.dir].filter((d): d is string => !!d);
+            let made: Awaited<ReturnType<typeof bundleApp>>;
+            try {
+              made = await bundleApp(local, {
+                bases: [workspace, join(folder.dir, CLI_WORKDIR), folder.dir].filter(
+                  (d): d is string => !!d,
+                ),
+                roots,
+              });
+            } catch (err) {
+              if (err instanceof AppBundleError) return `The app was not published: ${err.message}`;
+              throw err;
+            }
+            if (stream.apps.length >= MAX_APPS_PER_REPLY) {
+              return `Only ${MAX_APPS_PER_REPLY} apps fit on one reply. Publish the rest in your next reply.`;
+            }
+            const ref = await this.publishedApps.add({
+              conversationId: conv.id,
+              userId: user.id,
+              crewSlug: folder.slug,
+              title: title || made.title,
+              html: made.html,
+              files: made.files,
+            });
+            const shared =
+              link === "none" || conv.privateChat
+                ? undefined
+                : link === "anyone"
+                  ? "link"
+                  : "members";
+            stream.apps.push({ ...ref, ...(shared ? { link: shared, linkFor: user.id } : {}) });
+            const kb = Math.max(1, Math.round(made.html.length / 1000));
+            return [
+              `"${ref.title}" (${made.files} file${made.files === 1 ? "" : "s"}, ${kb} KB) is on your reply as an app ${user.displayName} can open. Same title next time = next version.`,
+              shared
+                ? `Its own address is made as soon as ${user.displayName} sees the reply, and shows on the app (Share there too). Say they can open it full screen and add it to their Home Screen.`
+                : link !== "none" && conv.privateChat
+                  ? "Apps from a private chat get no address of their own."
+                  : "",
+              "Keep the words around it short; do not paste the code.",
+            ]
+              .filter(Boolean)
+              .join(" ");
+          },
+        }
+      : undefined;
     const context: TurnContext = {
       captain: host,
       crew: crewHost,
@@ -2062,6 +2137,7 @@ export class Bridge {
       helper,
       pet,
       picture,
+      app,
       theme,
     };
 
@@ -2133,6 +2209,7 @@ export class Bridge {
                     theme,
                     pet,
                     picture: codex ? undefined : picture,
+                    app,
                   },
                   isCaptain,
                   conv.privateChat,
@@ -2504,6 +2581,7 @@ export class Bridge {
       text: "",
       tools: [],
       files: [],
+      apps: [],
       closed: false,
     };
     this.emit(userId, { type: "stream_start", conversationId, streamId: stream.id, crew });
@@ -2515,10 +2593,11 @@ export class Bridge {
     stream.closed = true;
     this.emit(stream.userId, { type: "stream_end", conversationId: conv.id, streamId: stream.id });
     const content = stream.text.trim();
-    if (!content && !stream.files.length) return;
+    if (!content && !stream.files.length && !stream.apps.length) return;
     const meta = {
       ...(stream.tools.length ? { tools: stream.tools } : {}),
       ...(stream.files.length ? { attachments: stream.files } : {}),
+      ...(stream.apps.length ? { apps: stream.apps } : {}),
     };
     const message = await this.#store(conv, {
       role: "assistant",
@@ -2530,6 +2609,10 @@ export class Bridge {
     });
     await this.deps.files.attach(
       stream.files.map((f) => f.id),
+      message.id,
+    );
+    await this.publishedApps.attach(
+      stream.apps.map((a) => a.id),
       message.id,
     );
     this.emit(stream.userId, { type: "message", conversationId: conv.id, message });
@@ -2602,6 +2685,13 @@ export class Bridge {
         return p.make(description, signal);
       },
     };
+    const appProxy: AppHost = {
+      publish: (input) => {
+        const a = current().app;
+        if (!a) return Promise.resolve("Apps cannot be published in this chat.");
+        return a.publish(input);
+      },
+    };
     const themeProxy: ThemeHost = {
       list: () => current().theme.list(),
       save: (t, id) => current().theme.save(t, id),
@@ -2651,6 +2741,7 @@ export class Bridge {
             ...(isCaptain ? [...captainTools(proxy, acting), ...themeTools(themeProxy)] : []),
             ...(isCaptain && this.#pets ? petTools(petProxy, acting) : []),
             ...(this.#pets && !consultFor ? pictureTools(pictureProxy) : []),
+            ...(!consultFor && APP_SURFACES.has(conv.surface) ? appTools(appProxy) : []),
             ...(folder.manifest.captain
               ? []
               : crewTools(
@@ -2893,6 +2984,7 @@ export class Bridge {
       theme: ThemeHost;
       pet?: PetHost | undefined;
       picture?: PictureHost | undefined;
+      app?: AppHost | undefined;
     },
     isCaptain: boolean,
     privateChat = false,
@@ -2914,6 +3006,7 @@ export class Bridge {
       ...(isCaptain ? [...captainTools(hosts.captain, acting), ...themeTools(hosts.theme)] : []),
       ...(isCaptain && hosts.pet ? petTools(hosts.pet, acting) : []),
       ...(hosts.picture ? pictureTools(hosts.picture) : []),
+      ...(hosts.app ? appTools(hosts.app) : []),
       ...(folder.manifest.captain
         ? []
         : crewTools(hosts.crew, this.deps.crew.captain().manifest.name)),
@@ -3273,6 +3366,8 @@ interface Stream {
   tools: string[];
   /** Pictures shown on the reply (Codex's or Cursor's image tool). */
   files: AttachmentDto[];
+  /** Apps published to the reply with `publish_app`. */
+  apps: PublishedAppRef[];
   closed: boolean;
 }
 

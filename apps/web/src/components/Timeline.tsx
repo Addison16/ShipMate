@@ -1,6 +1,7 @@
 import type { AttachmentDto, MessageDto } from "@shipmate/core";
 import { type ReactNode, useState } from "react";
 import { useCrewName, useThemeText } from "../appearance.js";
+import { publishedApp, publishedApps } from "../lib/chat-apps.js";
 import { messageAttachments } from "../lib/files.js";
 import { formatTime } from "../lib/format.js";
 import { petPreview } from "../lib/pets.js";
@@ -11,7 +12,7 @@ import { MessageFiles } from "./Attachments.js";
 import { Avatar } from "./Avatar.js";
 import { ChatError } from "./ChatError.js";
 import { CopyButton } from "./CopyButton.js";
-import { Markdown } from "./Markdown.js";
+import { AppCard, Markdown } from "./Markdown.js";
 import { PetPreviewCard } from "./Pet.js";
 import { TaskBrief, TaskCard, TaskEnded, TaskResult, TaskSentBack } from "./Tasks.js";
 import { ThemeChatCard } from "./ThemeCard.js";
@@ -284,6 +285,7 @@ function MessageView({
   const handoff = messageHandoff(message);
   const mine = a.kind === "user" && a.id === selfId;
   const files = messageAttachments(message);
+  const apps = a.kind === "crew" ? publishedApps(message.meta).map(publishedApp) : [];
   return (
     <>
       {handoff && <HandoffLine handoff={handoff} />}
@@ -307,9 +309,16 @@ function MessageView({
       >
         {about?.kind === "result" ? (
           <TaskResult task={about.task} text={message.content} />
-        ) : message.content || !files.length ? (
+        ) : message.content || (!files.length && !apps.length) ? (
           <Markdown text={message.content} />
         ) : null}
+        {apps.length > 0 && (
+          <div className="mt-2 space-y-2">
+            {apps.map((app) => (
+              <AppCard key={app.source?.id} app={app} messageId={message.id} />
+            ))}
+          </div>
+        )}
       </Bubble>
     </>
   );

@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-01
+
 - **Apps get their own link.** In an open app, Share gives it its own address on your Shipmate
   (`/apps/<name>-<random>`), full screen with no chat around it, so people can use an app as
   soon as an agent builds it. Pick who can open it: anyone with the link, or only people signed

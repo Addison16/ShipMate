@@ -13,6 +13,8 @@ import { type BuildFailure, build, type Plugin } from "esbuild";
 export const MAX_APP_BUNDLE = 2_500_000;
 /** Most files one app may take in. */
 const MAX_FILES = 400;
+/** Files written into the page as code or styles. */
+const INLINED = /\.(m?js|jsx|tsx?|mts|css)$/i;
 /** Folders an app's files are never taken from. */
 const SKIP_DIRS = new Set(["node_modules", "dist-ssr", "__pycache__"]);
 
@@ -156,6 +158,14 @@ export async function bundleApp(
   } else if (!/\.html?$/i.test(real)) {
     throw new AppBundleError("`path` must be the app's folder or its .html file.");
   }
+  // The page itself may be a link too: it must stay inside, like every file it uses.
+  const checked = await allowed(page);
+  if (!checked || !(await stat(checked)).isFile() || !/\.html?$/i.test(checked)) {
+    throw new AppBundleError(
+      `${path}'s page is outside your working folder, or hidden. Put the app in your working folder.`,
+    );
+  }
+  page = checked;
   const dir = dirname(page);
   const used = new Set<string>([page]);
   const take = (p: string) => {
@@ -294,6 +304,8 @@ export async function bundleApp(
 
   let html = (await readFile(page, "utf8")).replace(/^﻿/, "");
   const parts: string[] = [];
+  /** Deferred classic scripts, run in order once the page is read. */
+  const deferred: string[] = [];
   let last = 0;
   // Scripts, style sheets and <style> blocks, in order.
   const tags =
@@ -317,10 +329,15 @@ export async function bundleApp(
         if (module || /^\.(jsx|tsx|ts|mts)$/.test(ext)) {
           const out = await bundle({ file }, module ? "esm" : "iife");
           if (out.css) parts.push(`<style>${inlineStyle(out.css)}</style>`);
-          parts.push(`<script${module ? ' type="module"' : ""}>${inlineScript(out.js)}</script>`);
+          const tag = `<script${module ? ' type="module"' : ""}>${inlineScript(out.js)}</script>`;
+          if (!module && /\bdefer\b/i.test(attrs)) deferred.push(tag);
+          else parts.push(tag);
         } else {
           take(file);
-          parts.push(`<script>${inlineScript(await readFile(file, "utf8"))}</script>`);
+          const tag = `<script>${inlineScript(await readFile(file, "utf8"))}</script>`;
+          // A deferred script runs once the page is read: written in, it goes at the end.
+          if (/\bdefer\b/i.test(attrs)) deferred.push(tag);
+          else parts.push(tag);
         }
         continue;
       }
@@ -355,6 +372,15 @@ export async function bundleApp(
     parts.push(`<style${m[4] ?? ""}>${inlineStyle(await cssUrls(m[5] ?? "", dir))}</style>`);
   }
   parts.push(html.slice(last));
+  if (deferred.length) {
+    const rest = parts.pop() ?? "";
+    const end = rest.search(/<\/body\s*>/i);
+    parts.push(
+      end === -1
+        ? rest + deferred.join("")
+        : rest.slice(0, end) + deferred.join("") + rest.slice(end),
+    );
+  }
   html = parts.join("");
 
   // Pictures, sounds and videos the page names, and inline style="url(...)".
@@ -380,7 +406,9 @@ export async function bundleApp(
   // Files the code asks for by name at run time: kept in a table the page looks in first.
   const table: Record<string, string> = {};
   for (const file of await listFiles(dir)) {
-    if (used.has(file)) continue;
+    // Code and styles written into the page need no entry; pictures and sounds may be named
+    // again by the code (`img.src = "fish.png"`), so they get one even when shown on the page.
+    if (file === page || (used.has(file) && INLINED.test(file))) continue;
     const ext = extname(file).toLowerCase();
     if (!MIME[ext] || ext === ".html" || ext === ".htm") continue;
     const rel = posix(relative(dir, file));

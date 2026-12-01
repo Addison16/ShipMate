@@ -85,7 +85,11 @@ describe.skipIf(!db)("Private chats", () => {
       },
       fauxAssistantMessage("I could not save that."),
     ]);
-    expect(await turn(chat.id, "remember that Sam likes zeppelins")).toHaveLength(0);
+    // The call fails: there is no remember tool here.
+    const ended = await turn(chat.id, "remember that Sam likes zeppelins");
+    expect(ended.map((e) => (e.type === "tool" ? [e.toolName, e.isError] : null))).toEqual([
+      ["remember", true],
+    ]);
     expect(prompt).toContain("## Private chat");
     // It can still read what it knows, but has nothing to write with.
     expect(prompt).toContain('"name":"recall"');

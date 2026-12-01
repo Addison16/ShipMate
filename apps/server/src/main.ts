@@ -1,10 +1,14 @@
+import { SHIPMATE_VERSION } from "@shipmate/core";
 import { runMigrations } from "@shipmate/db";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { describe, isConnectionError, recordCrash, startRun, stopRun } from "./lifecycle.js";
+import { ServerLog } from "./server-log.js";
 
 const config = loadConfig();
 const dataDir = config.dirs.root;
+// Kept in the data folder too, so Settings > Logs still has it after a crash.
+const serverLog = new ServerLog(dataDir);
 
 // One bad promise or a socket that closed mid-write must not stop every chat in progress.
 // A promise nobody waited for is logged and left; a thrown error from a connection that went
@@ -13,7 +17,10 @@ const dataDir = config.dirs.root;
 let app: Awaited<ReturnType<typeof buildApp>> | undefined;
 const log = (level: "error" | "fatal", msg: string, err: unknown) => {
   if (app) app.log[level]({ err }, msg);
-  else console.error(`${msg}: ${describe(err)}`);
+  else {
+    console.error(`${msg}: ${describe(err)}`);
+    serverLog.appendText(level, `${msg}: ${describe(err)}`);
+  }
 };
 process.on("unhandledRejection", (err) => {
   log("error", "unhandled promise rejection (Shipmate keeps running)", err);
@@ -30,7 +37,12 @@ process.on("uncaughtException", (err) => {
 
 await runMigrations(config.DATABASE_URL);
 const lastStop = startRun(dataDir);
-app = await buildApp(config, { lastStop });
+serverLog.recordStart({
+  kind: lastStop.kind,
+  version: SHIPMATE_VERSION,
+  ...(lastStop.detail ? { detail: lastStop.detail } : {}),
+});
+app = await buildApp(config, { lastStop, serverLog });
 if (lastStop.kind === "unexpected") {
   app.log.warn(
     { detail: lastStop.detail },

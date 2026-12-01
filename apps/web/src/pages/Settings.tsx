@@ -7,6 +7,7 @@ import { AppearanceSettings } from "../components/AppearanceSettings.js";
 import { BackupSettings } from "../components/BackupSettings.js";
 import { DeviceSettings } from "../components/DeviceSettings.js";
 import { NavIcon } from "../components/icons.js";
+import { LogsSettings } from "../components/LogsSettings.js";
 import { ModelSelect } from "../components/ModelSelect.js";
 import { OidcSettings } from "../components/OidcSettings.js";
 import { PetSettings } from "../components/PetSettings.js";
@@ -113,6 +114,12 @@ export function SettingsPage({ section }: { section: string }) {
       return (
         <SettingsSectionPage title="Backups" ownerOnly>
           <BackupSettings />
+        </SettingsSectionPage>
+      );
+    case "logs":
+      return (
+        <SettingsSectionPage title="Logs" ownerOnly>
+          <LogsSettings />
         </SettingsSectionPage>
       );
     case "terminal":

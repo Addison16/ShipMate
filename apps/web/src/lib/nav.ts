@@ -364,6 +364,16 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ["shell", "console", "command", "docker exec", "bash", "ssh", "login"],
   },
   {
+    id: "logs",
+    path: "/settings/logs",
+    group: "This Shipmate",
+    label: "Logs",
+    hint: "Restarts, errors and the server log",
+    icon: "terminal",
+    access: "owner",
+    keywords: ["log", "logs", "crash", "restart", "error", "debug", "docker logs", "problem"],
+  },
+  {
     id: "audit",
     path: "/audit",
     group: "This Shipmate",

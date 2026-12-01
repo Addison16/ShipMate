@@ -6,6 +6,12 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Settings > Logs.** The owner can read Shipmate's log in the app: each restart and how
+  Shipmate stopped before it (restarted, stopped unexpectedly with the error, or most likely out
+  of memory when no error was seen), and the recent log lines, problems only or everything, with
+  Copy and Download all. Keys, tokens and passwords are hidden, so it is safe to paste. The log
+  is kept in `/data/logs` (two files of up to 2 MB), so it survives a crash or an update.
+
 - **A reply cut off by a restart picks itself back up.** When Shipmate stops in the middle of a
   reply (an update, a restart, or a crash), the agent now carries on by itself once Shipmate is
   back, instead of leaving "that reply was lost". It is told what happened and to check what is

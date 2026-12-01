@@ -1367,6 +1367,31 @@ export interface UpdatePlanDto {
   commands: string[];
 }
 
+/** One line of Shipmate's own log (Settings > Logs), keys and passwords hidden. */
+export interface LogLineDto {
+  time: string | null;
+  level: "trace" | "debug" | "info" | "warn" | "error" | "fatal";
+  message: string;
+  /** The error's stack and any other fields of the line. */
+  detail?: string;
+}
+
+/** One start of Shipmate, and how the run before it ended. */
+export interface RestartDto {
+  at: string;
+  /** clean: stopped or updated; unexpected: crashed or ran out of memory; restored: a backup. */
+  kind: "clean" | "unexpected" | "unknown" | "restored";
+  /** The error that stopped it, when Shipmate saw it. */
+  detail?: string;
+  /** The Shipmate version that started. */
+  version?: string;
+}
+
+export interface LogsDto {
+  lines: LogLineDto[];
+  restarts: RestartDto[];
+}
+
 export interface HealthDto {
   version: string;
   release: ReleaseCheckDto;

@@ -6,6 +6,12 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Settings > Logs.** The owner can read Shipmate's log in the app: each restart and how
+  Shipmate stopped before it (restarted, stopped unexpectedly with the error, or most likely out
+  of memory when no error was seen), and the recent log lines, problems only or everything, with
+  Copy and Download all. Keys, tokens and passwords are hidden, so it is safe to paste. The log
+  is kept in `/data/logs` (two files of up to 2 MB), so it survives a crash or an update.
+
 - **The LICENSE file is PolyForm Noncommercial 1.0.0 again.** Since October 12 it had held the
   GPL v2 text by mistake, while the README, NOTICE and image labels said PolyForm Noncommercial.
   It now has the official PolyForm Noncommercial 1.0.0 terms, and every package and the Docker

@@ -31,6 +31,7 @@ import { hostedAppRoutes } from "./routes/hosted-apps.js";
 import { limitRoutes } from "./routes/limits.js";
 import { listRoutes } from "./routes/lists.js";
 import { localAiRoutes } from "./routes/local-ai.js";
+import { logRoutes } from "./routes/logs.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { oidcRoutes } from "./routes/oidc.js";
 import { onboardingRoutes } from "./routes/onboarding.js";
@@ -52,6 +53,7 @@ import { userRoutes } from "./routes/users.js";
 import { voiceRoutes } from "./routes/voice.js";
 import { watchRoutes } from "./routes/watches.js";
 import { webRoutes } from "./routes/web.js";
+import { ServerLog } from "./server-log.js";
 import { GOOGLE_CALLBACK_PATH } from "./services/google-oauth.js";
 import { createServices } from "./services.js";
 
@@ -124,6 +126,11 @@ export async function buildApp(
     petFetch?: import("./pets/service.js").PetFetch;
     /** What "restart Shipmate" does after a restore (tests). */
     restart?: () => void;
+    /**
+     * Shipmate's own log file (Settings > Logs). When given, the server's log lines are written
+     * to it as well as to the output; without it the page reads whatever the data folder holds.
+     */
+    serverLog?: import("./server-log.js").ServerLog;
     /** How the last run ended (see lifecycle.ts); main.ts reads it at start. */
     lastStop?: import("./lifecycle.js").LastStop;
   } = {},
@@ -132,7 +139,10 @@ export async function buildApp(
     logger:
       options.logger === false
         ? false
-        : { level: options.logger === "error" ? "error" : (process.env.LOG_LEVEL ?? "info") },
+        : {
+            level: options.logger === "error" ? "error" : (process.env.LOG_LEVEL ?? "info"),
+            ...(options.serverLog ? { stream: options.serverLog.stream } : {}),
+          },
     // Behind a reverse proxy: the browser's address and https come from X-Forwarded-*.
     trustProxy: config.trustProxy,
   });
@@ -277,6 +287,7 @@ export async function buildApp(
   await healthRoutes(app, services);
   await oidcRoutes(app, services);
   await themeRoutes(app, services);
+  await logRoutes(app, options.serverLog ?? new ServerLog(config.dirs.root));
 
   // The Bridge's live channel: streams crew replies and takes messages from the person.
   app.get("/api/ws", { websocket: true }, (socket, req) => {

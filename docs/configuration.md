@@ -125,6 +125,7 @@ Shipmate needs one writable folder, `/data`. Map it to a host folder you back up
 | Path in the container | What is there |
 |---|---|
 | `/data/.secret` | The generated encryption key (when `SHIPMATE_SECRET` is not set). Keep a copy somewhere safe. |
+| `/data/logs/` | Shipmate's own log (`shipmate.log`, plus `shipmate.1.log` when it passes 2 MB) and `restarts.jsonl`, each start and how the one before ended. Keys and passwords are hidden. Read it in Settings > Logs. `/data/.running` and `/data/.last-crash` tell a crash from a clean stop. |
 | `/data/crew/` | One folder per crew member: `crew.yaml`, `CREW.md` and its memory. Editable on disk. |
 | `/data/skills/` | Skills made by you or the crew. |
 | `/data/workspaces/` | Shipyard project checkouts, bind-mounted into sandbox containers. Can grow large. |

@@ -1,20 +1,58 @@
-# Shipmate docs
+# Shipmate user guide
 
-- [BUILD_PLAN.md](BUILD_PLAN.md): architecture, decisions and phases.
-- [background-tasks.md](background-tasks.md): how the main agent hands jobs over, keeps
+Everything Shipmate can do, by topic. New here? Start with the [README](../README.md) to install
+it, then read **Using Shipmate** top to bottom.
+
+The app's words depend on your style. The plain style (the default) says Assistant, Agents,
+Chat, Routines and Projects; the ship style says Captain, Crew, Bridge, Watches and Shipyard.
+These docs use the plain words.
+
+## Using Shipmate
+
+- [chat.md](chat.md): everything you can do in a chat: files, voice, private and group chats,
+  share links, saved prompts, importing from ChatGPT and Claude.
+- [agents.md](agents.md): the Assistant and the agents it hands work to: starter agents,
+  settings, memory, tools, MCP servers, skills, questions and approvals, helper agents.
+- [background-tasks.md](background-tasks.md): how the Assistant hands jobs over, keeps
   chatting, and reports back.
+- [chat-apps.md](chat-apps.md): apps, games and trackers that run in a chat, and giving them
+  their own link.
+- [routines-and-lists.md](routines-and-lists.md): routines, reminders, the daily briefing,
+  lists and household profiles.
+- [documents-and-web-search.md](documents-and-web-search.md): the document library and
+  built-in web search.
+- [phone.md](phone.md): installing the app, push notifications, approvals from the phone,
+  photos and voice.
+- [discord-telegram-slack.md](discord-telegram-slack.md): talk to your agents from Discord,
+  Telegram and Slack.
+- [custom-themes.md](custom-themes.md): build your own look, words and agent voice with your AI.
+- [pets.md](pets.md): optional little creatures for your agents.
+- [shipyard.md](shipyard.md): Projects (the Shipyard): issue-to-PR jobs, the reviewer, GitHub
+  webhooks and sandboxes.
+- [other-apps.md](other-apps.md): keys so Siri Shortcuts, Home Assistant or a script can
+  message an agent.
+
+## AI and cost
+
+- [models-and-engines.md](models-and-engines.md): API keys, local models, ChatGPT, Claude,
+  Cursor and Gemini plans, the five engines, OpenRouter, context size and pictures.
+- [local-models.md](local-models.md): run models on your own hardware with the bundled Ollama.
+- [usage-and-costs.md](usage-and-costs.md): usage limits, costs and spending caps.
+- [google-workspace.md](google-workspace.md): connect Gmail, Calendar and Drive.
+
+## Running it
+
 - [configuration.md](configuration.md): every environment variable, and what lives in `/data`.
-- [custom-themes.md](custom-themes.md): build your own look, words and crew voice with your AI
 - [reverse-proxy.md](reverse-proxy.md): Nginx Proxy Manager, SWAG, Traefik, Caddy, nginx and
   Cloudflare Tunnel in front of Shipmate.
-- [shipyard.md](shipyard.md): the Shipyard: issue-to-PR jobs, the Bosun reviewer, GitHub
-  webhooks, and sandboxes (Docker, rootless Podman, a remote host).
+- [accounts-and-security.md](accounts-and-security.md): people and roles, sign-in codes,
+  single sign-on, backups and restore, the web terminal.
 - [health-and-updates.md](health-and-updates.md): the Health page, release checks and
   one-click updates.
-- [local-models.md](local-models.md): run models on your own hardware with the bundled Ollama.
-- [phone.md](phone.md): push notifications, approvals from the phone, photos and voice.
-- [other-apps.md](other-apps.md): keys so Siri Shortcuts, Home Assistant or a script can message
-  an agent.
+- [Unraid install guide](../deploy/unraid/README.md) and
+  [TrueNAS SCALE guide](../deploy/truenas/README.md).
 
-More pages land with each phase: deployment, crew authoring, skills, Watches, the Shipyard,
-providers, and the Discord bridge.
+## For developers
+
+- [BUILD_PLAN.md](BUILD_PLAN.md): architecture, decisions and the original build phases.
+- [CHANGELOG.md](../CHANGELOG.md): what changed in each release.

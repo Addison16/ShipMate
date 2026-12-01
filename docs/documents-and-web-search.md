@@ -1,0 +1,40 @@
+# Documents and web search
+
+Two ways agents look things up: in papers you give them, and on the web. Both work for every
+agent on every engine, with nothing extra to install.
+
+## Documents
+
+**Settings → Documents** is a library for manuals, policies, letters and notes (PDFs and text
+files). Add them once and any agent can look things up in them when you ask, for example
+"what does the dishwasher manual say about error E24?".
+
+- Agents get three tools: `search_documents`, `read_document` and `list_documents`. They are
+  told to say which document an answer came from.
+- Tick **Only for me** to keep a document private. Otherwise everyone in the household's agents
+  can use it.
+- The page has a search box that runs the same search the agents use, so you can check what
+  they will find.
+- Search matches words (Postgres full-text search), so it needs no extra AI model. Use the
+  words that appear in the document.
+- Scanned PDFs that are only pictures of pages have no text and are refused. Run them through
+  OCR first.
+- Two documents can't share a name: a second `manual.pdf` becomes `manual (2).pdf`.
+
+## Web search
+
+Every agent has `search_web` and `read_web_page`. Choose the search under
+**Settings → General → Web search** (owners and admins), where there is also a **Test** button:
+
+- **DuckDuckGo** (the default): needs no setup. DuckDuckGo has no official service for apps, so
+  Shipmate reads its results page, and it can be limited for a while if you search a lot.
+- **My own SearXNG**: steadier. Paste your SearXNG address; it has to allow the `json` format
+  (add `json` under `search: formats:` in SearXNG's `settings.yml`; see
+  [SearXNG's search settings](https://docs.searxng.org/admin/settings/settings_search.html)).
+- **Off**.
+
+`read_web_page` reads a public page as text, and can be turned off on the same page. It only
+goes to the public web: addresses on your home network are refused, also after a redirect, and
+the page is loaded only from the address that was checked.
+
+The MCP catalog also has search servers (SearXNG, Brave) if you prefer those.

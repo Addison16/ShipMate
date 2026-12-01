@@ -40,6 +40,11 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
   model. Models OpenRouter added after this version show "Needs an update". There is also an
   "Add your OpenRouter key" box when none is saved, and links from the Providers and Usage pages.
 
+- **A full user guide.** The README now gives the whole picture in plain words, and docs/ has
+  new pages for chatting, agents and the Assistant, models and the five engines (with
+  OpenRouter), routines and lists, documents and web search, Discord, Telegram and Slack,
+  usage and caps, and people, sign-in and backups. docs/README.md lists them all.
+
 ## 0.4.0 — 2026-11-22
 
 - **Group chats.** In a chat's menu, Add people ticks who else in the household joins it. They

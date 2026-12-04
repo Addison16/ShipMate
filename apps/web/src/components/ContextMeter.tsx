@@ -45,6 +45,8 @@ export function useChatContext(conversationId: string): {
   const estimate = useRef(new SpeedEstimate());
   const shownAt = useRef(0);
   const exactThisStream = useRef(false);
+  // Codex sends each message whole when it is done, so its text says nothing about speed.
+  const wholeMessages = useRef(false);
   useEffect(() => {
     let live = true;
     setContext(null);
@@ -55,6 +57,7 @@ export function useChatContext(conversationId: string): {
       .then((r) => {
         if (!live) return;
         setContext(r.context);
+        wholeMessages.current = r.context?.engine === "codex";
         const s = r.context?.speed;
         if (s)
           setSpeed((was) => ({
@@ -71,6 +74,7 @@ export function useChatContext(conversationId: string): {
     if (!("conversationId" in ev) || ev.conversationId !== conversationId) return;
     if (ev.type === "context") {
       setContext(ev.context);
+      wholeMessages.current = ev.context.engine === "codex";
       const s = ev.context.speed;
       if (s) {
         exactThisStream.current = true;
@@ -80,6 +84,7 @@ export function useChatContext(conversationId: string): {
       estimate.current = new SpeedEstimate();
       exactThisStream.current = false;
     } else if (ev.type === "delta") {
+      if (wholeMessages.current) return;
       const now = performance.now();
       estimate.current.add(ev.text, now);
       // A few updates a second is plenty to read.

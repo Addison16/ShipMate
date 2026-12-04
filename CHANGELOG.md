@@ -16,7 +16,11 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
   ChatGPT or Cursor plan counts at its API-price estimate (the "Saved" figure under Cost and
   usage). Turn it off to cap only real API spend. Plan models without an API price, like
   Cursor's own and local models, count as $0.
-
+- **Reply speed in the chat header.** Beside the context ring, a small "tok/s" shows how fast
+  the reply is being written while it streams, then the last reply's speed. On the Shipmate
+  engine (pi) the final number is counted from the model's own token figures, with waiting for
+  the first word and tool time left out. Claude Code, Cursor and Gemini CLI get a guess from the
+  text, marked with "~"; Codex sends whole blocks, so it shows no speed. Tap it for details.
 - **Long replies from local models no longer stop at 8,192 tokens.** Shipmate gave models on
   your own server (Ollama, LM Studio, llama.cpp, vLLM) at most 8K tokens per reply, and a
   thinking model's thinking counts toward that, so long answers were cut off partway. They now

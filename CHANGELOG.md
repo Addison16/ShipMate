@@ -11,7 +11,12 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
   engine (pi) the final number is counted from the model's own token figures, with waiting for
   the first word and tool time left out. Claude Code, Cursor and Gemini CLI get a guess from the
   text, marked with "~"; Codex sends whole blocks, so it shows no speed. Tap it for details.
-
+- **Long replies from local models no longer stop at 8,192 tokens.** Shipmate gave models on
+  your own server (Ollama, LM Studio, llama.cpp, vLLM) at most 8K tokens per reply, and a
+  thinking model's thinking counts toward that, so long answers were cut off partway. They now
+  get a quarter of the context, up to 32K, and you can set **Longest reply** on the provider
+  card. A reply that still hits its limit gets a note with a **Continue** button. Cloud models
+  already used each model's own limit and are unchanged.
 - **The Assistant has full access by default.** It sets everyone else up, so it now gets every
   tool, every MCP server that is set up, helper agents and its own skills, runs its tools
   without approval cards, and can read and change the other agents' instructions, skills,

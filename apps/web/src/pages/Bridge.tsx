@@ -1353,6 +1353,7 @@ function Thread({
             items={state.items}
             selfId={user.id}
             onRetry={canResend ? (again) => send(undefined, again) : undefined}
+            onContinue={canResend ? () => send(undefined, "Continue") : undefined}
             onEdit={
               canResend
                 ? (old) => {

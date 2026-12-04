@@ -109,7 +109,13 @@ import { toDto as toAttachmentDto } from "./files/service.js";
 import { GeminiCliTurns, geminiModels } from "./gemini-cli-turn.js";
 import type { LastStop } from "./lifecycle.js";
 import { limitedShell } from "./limited-shell.js";
-import { contextFullError, ModelError, serviceName, toModelError } from "./model-errors.js";
+import {
+  contextFullError,
+  cutOffNote,
+  ModelError,
+  serviceName,
+  toModelError,
+} from "./model-errors.js";
 import { modelList, modelPrice } from "./model-price.js";
 import { petHost } from "./pets/host.js";
 import type { PetService } from "./pets/service.js";
@@ -2435,10 +2441,12 @@ export class Bridge {
         if (t) final = t;
       }
     });
+    let cut: { content: string; detail: string } | undefined;
     try {
       await session.prompt(prompt, images);
       const full = contextFull(session);
       if (full && !run.aborted) throw full;
+      cut = run.aborted || options.consultFor ? undefined : this.#cutOff(session);
       const failure = lastError(session);
       if (failure && !run.aborted) {
         // pi has already retried temporary failures (see MODEL_RETRY in @shipmate/crew).
@@ -2483,7 +2491,18 @@ export class Bridge {
         if (!saved.length && conv.surface !== "watch") await removeSessionRecords([file]);
       }
     }
+    // Below the reply, so the chat reads in order; Continue on it asks for the rest.
+    if (cut) await this.#note(conv, cut.content, { cutOff: true, detail: cut.detail });
     return final;
+  }
+
+  /** The note for a reply that stopped at its length limit (see cutOffNote), if it did. */
+  #cutOff(session: CrewSession): { content: string; detail: string } | undefined {
+    const last = [...session.session.messages].reverse().find((m) => m.role === "assistant");
+    if (last?.role !== "assistant") return undefined;
+    const model = session.session.model ?? session.model;
+    const selfHosted = this.deps.providers.isSelfHosted(model.provider);
+    return cutOffNote(last, model, selfHosted);
   }
 
   /**
@@ -2913,8 +2932,13 @@ export class Bridge {
   }
 
   /** A line in the conversation from Shipmate itself (shown small and centered). */
-  async #note(conv: ConversationRow, content: string) {
-    const message = await this.#store(conv, { role: "system", content, authorName: "Shipmate" });
+  async #note(conv: ConversationRow, content: string, meta?: Record<string, unknown>) {
+    const message = await this.#store(conv, {
+      role: "system",
+      content,
+      authorName: "Shipmate",
+      ...(meta ? { meta } : {}),
+    });
     this.emit(conv.userId, { type: "message", conversationId: conv.id, message });
   }
 

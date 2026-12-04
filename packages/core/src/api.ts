@@ -218,6 +218,10 @@ export interface ProviderDto {
   modelContexts: Record<string, number>;
   /** Context size (tokens) used when neither the owner nor the server gives one. */
   defaultContextWindow: number;
+  /** Self-hosted kinds: longest reply (tokens, thinking included) the owner set; null = Shipmate's. */
+  maxOutput: number | null;
+  /** Self-hosted kinds: longest reply per model id as Shipmate asks for it. */
+  modelMaxOutputs: Record<string, number>;
   createdAt: string;
 }
 
@@ -243,6 +247,8 @@ export interface UpdateProviderRequest {
   models?: string[];
   /** Tokens; null goes back to the size the server reports. */
   contextWindow?: number | null;
+  /** Longest reply in tokens; null goes back to Shipmate's choice. */
+  maxOutput?: number | null;
 }
 /** DELETE /api/providers/:id (owner) → { ok: true } */
 /**

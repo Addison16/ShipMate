@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   contextFullError,
+  cutOffNote,
   friendlyModelError,
   ModelError,
   serviceName,
@@ -107,5 +108,32 @@ describe("contextFullError", () => {
     expect(
       contextFullError(reply({ stopReason: "error", errorMessage: "fetch failed" }), strata),
     ).toBeUndefined();
+  });
+});
+
+describe("cutOffNote", () => {
+  const strata = { name: "Strata", provider: "local", maxTokens: 8192 };
+  const reply = (stopReason: "length" | "stop", output: number) =>
+    ({
+      role: "assistant",
+      content: [{ type: "text", text: "Part one" }],
+      stopReason,
+      usage: { input: 2000, output, cacheRead: 0, cacheWrite: 0 },
+    }) as never;
+
+  it("says a reply stopped at its length limit, and how to raise it on your own server", () => {
+    const note = cutOffNote(reply("length", 8192), strata, true);
+    expect(note?.content).toBe("This reply hit its length limit and stopped early.");
+    expect(note?.detail).toMatch(/Strata stopped after 8,192 tokens/);
+    expect(note?.detail).toMatch(/Longest reply/);
+  });
+
+  it("does not point cloud models at a setting they don't have", () => {
+    const note = cutOffNote(reply("length", 128000), { ...strata, name: "Claude" }, false);
+    expect(note?.detail).not.toMatch(/Providers page/);
+  });
+
+  it("stays quiet when the reply finished", () => {
+    expect(cutOffNote(reply("stop", 8192), strata, true)).toBeUndefined();
   });
 });

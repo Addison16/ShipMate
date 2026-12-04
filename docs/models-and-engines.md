@@ -137,6 +137,20 @@ Long chats are summarised before they overflow. A small ring in the chat header 
 the chat is (Shipmate's engine and Claude Code only); tap it for the numbers and a
 **Start fresh** link.
 
+## How long a reply can be
+
+Every model also has a longest reply (its output limit). A thinking model's thinking counts
+toward it, so a long answer with a lot of thinking can run out of room partway.
+
+- Cloud models on Shipmate's engine use the limit from pi's model list (for example 128K for
+  Claude Fable 5).
+- Local servers don't say what theirs is, so Shipmate allows a quarter of the context, up to
+  32K ([Qwen's thinking-model cards](https://huggingface.co/Qwen/Qwen3-30B-A3B-Thinking-2507) give
+  32,768 output tokens for most tasks). Set
+  **Longest reply** on the provider card to change it. It can never be more than the context.
+- When a reply stops at the limit, the chat says so with a **Continue** button that asks for
+  the rest.
+
 ## Pictures
 
 Agents and pets can make pictures. Choose where pictures come from under

@@ -368,9 +368,7 @@ function ProviderCard({
             <ContextSize
               provider={provider}
               busy={busy !== null}
-              onSave={(contextWindow) =>
-                void run("context", () => api.updateProvider(provider.id, { contextWindow }))
-              }
+              onSave={(patch) => void run("context", () => api.updateProvider(provider.id, patch))}
             />
           )}
         </div>
@@ -387,7 +385,12 @@ function tokenSize(n: number): string {
   return n >= 1024 ? `${Math.round(n / 1024)}K` : String(n);
 }
 
-/** How much chat each model on a self-hosted server holds, and the owner's override. */
+/** A whole number of tokens typed in, or null when blank. */
+function typedTokens(text: string): number | null {
+  return text.trim() ? Number(text.trim()) : null;
+}
+
+/** How much chat each model on a self-hosted server holds, its longest reply, and the overrides. */
 function ContextSize({
   provider,
   busy,
@@ -395,19 +398,22 @@ function ContextSize({
 }: {
   provider: ProviderDto;
   busy: boolean;
-  onSave: (contextWindow: number | null) => void;
+  onSave: (patch: { contextWindow: number | null; maxOutput: number | null }) => void;
 }) {
   const [text, setText] = useState(provider.contextWindow ? String(provider.contextWindow) : "");
-  const value = text.trim() ? Number(text.trim()) : null;
+  const [replyText, setReplyText] = useState(provider.maxOutput ? String(provider.maxOutput) : "");
+  const value = typedTokens(text);
+  const reply = typedTokens(replyText);
   const valid = value === null || (Number.isInteger(value) && value >= 1024);
-  const dirty = value !== provider.contextWindow;
+  const replyValid = reply === null || (Number.isInteger(reply) && reply >= 256);
+  const dirty = value !== provider.contextWindow || reply !== provider.maxOutput;
   return (
     <div className="pt-2">
       <form
         className="space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid && dirty) onSave(value);
+          if (valid && replyValid && dirty) onSave({ contextWindow: value, maxOutput: reply });
         }}
       >
         <TextField
@@ -419,11 +425,21 @@ function ContextSize({
           value={text}
           onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, ""))}
         />
-        <Button type="submit" size="sm" disabled={busy || !valid || !dirty}>
-          Save size
+        {!valid && <ErrorText>Use a whole number of at least 1024.</ErrorText>}
+        <TextField
+          className="max-w-xs"
+          label="Longest reply (tokens)"
+          hint="Thinking counts too. Raise it if replies stop partway."
+          inputMode="numeric"
+          placeholder="Up to 32K"
+          value={replyText}
+          onChange={(e) => setReplyText(e.target.value.replace(/[^0-9]/g, ""))}
+        />
+        {!replyValid && <ErrorText>Use a whole number of at least 256.</ErrorText>}
+        <Button type="submit" size="sm" disabled={busy || !valid || !replyValid || !dirty}>
+          Save sizes
         </Button>
       </form>
-      {!valid && <ErrorText>Use a whole number of at least 1024.</ErrorText>}
       {provider.models.length > 0 && (
         <details className="mt-1">
           <summary
@@ -444,9 +460,11 @@ function ContextSize({
                   : reported
                     ? "from the server"
                     : "the server didn't say, so Shipmate plays safe";
+                const longest = provider.modelMaxOutputs?.[m];
                 return (
                   <li key={m} className="break-words">
                     <span className="font-mono text-xs">{m}</span>: {tokenSize(size)} ({source})
+                    {longest ? `, replies up to ${tokenSize(longest)}` : ""}
                   </li>
                 );
               })}
@@ -454,6 +472,10 @@ function ContextSize({
             <p>
               Long chats are summarised to fit. Too high and the server may drop the start of the
               chat; too low and long chats end early.
+            </p>
+            <p>
+              Servers don't say how long a reply may be, so Shipmate allows a quarter of the
+              context, up to 32K. A reply can never be longer than the context.
             </p>
           </div>
         </details>

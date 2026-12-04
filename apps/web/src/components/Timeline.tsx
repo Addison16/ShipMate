@@ -211,6 +211,7 @@ function MessageView({
   selfId,
   extra,
   onRetry,
+  onContinue,
 }: {
   message: MessageDto;
   selfId: string;
@@ -218,6 +219,8 @@ function MessageView({
   extra?: ReactNode;
   /** Set on a "stopped before finishing" note that can be tried again. */
   onRetry?: (() => void) | undefined;
+  /** Set on the newest "hit its length limit" note: asks for the rest of the reply. */
+  onContinue?: (() => void) | undefined;
 }) {
   const crewName = useCrewName();
   const t = useThemeText();
@@ -257,6 +260,25 @@ function MessageView({
         {onRetry && (
           <div className="mt-1 flex justify-end">
             <ActionButton onClick={onRetry}>Try again</ActionButton>
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (message.meta?.cutOff === true) {
+    // The reply above stopped at the most the model may write at once, not because it was done.
+    const detail = message.meta.detail;
+    return (
+      <div className="mx-auto w-full max-w-[85%]">
+        <ChatError
+          tone="note"
+          plain
+          message={t(message.content)}
+          detail={typeof detail === "string" ? detail : null}
+        />
+        {onContinue && (
+          <div className="mt-1 flex justify-end">
+            <ActionButton onClick={onContinue}>Continue</ActionButton>
           </div>
         )}
       </div>
@@ -388,9 +410,12 @@ export function TimelineView({
   selfId,
   onRetry,
   onEdit,
+  onContinue,
 }: {
   items: TimelineItem[];
   selfId: string;
+  /** Ask for the rest of a reply that hit its length limit. Left out while a reply is being written. */
+  onContinue?: (() => void) | undefined;
   /** Send your last message again. Left out while a reply is being written. */
   onRetry?: ((text: string) => void) | undefined;
   /** Put your last message back in the message box to change it. */
@@ -436,6 +461,7 @@ export function TimelineView({
                 )
               }
               onRetry={failed ? retry : undefined}
+              onContinue={it === last ? onContinue : undefined}
             />
           );
         }

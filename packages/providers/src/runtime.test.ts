@@ -48,11 +48,32 @@ describe("ProviderBinder", () => {
     };
     await binder.sync([local]);
     expect(rt.getModel("local", "strata")?.contextWindow).toBe(524288);
-    expect(rt.getModel("local", "strata")?.maxTokens).toBe(8192);
+    // A long reply with thinking needs room: a quarter of the context, up to 32K.
+    expect(rt.getModel("local", "strata")?.maxTokens).toBe(32768);
     expect(rt.getModel("local", "small")?.contextWindow).toBe(32768);
+    expect(rt.getModel("local", "small")?.maxTokens).toBe(8192);
     await binder.sync([{ ...local, contextWindow: 8192 }]);
     expect(rt.getModel("local", "strata")?.contextWindow).toBe(8192);
     expect(rt.getModel("local", "strata")?.maxTokens).toBe(2048);
+  });
+
+  it("uses the owner's longest reply, but never more than the context", async () => {
+    const rt = await runtime();
+    const binder = new ProviderBinder(rt);
+    const local = {
+      id: "1",
+      kind: "openai-compatible",
+      label: "Local",
+      baseUrl: "http://lm:1234/v1",
+      apiKey: null,
+      models: ["strata", "small"],
+      enabled: true,
+      modelContexts: { strata: 524288 },
+      maxOutput: 65536,
+    };
+    await binder.sync([local]);
+    expect(rt.getModel("local", "strata")?.maxTokens).toBe(65536);
+    expect(rt.getModel("local", "small")?.maxTokens).toBe(32768);
   });
 
   it("sets runtime keys for API-key kinds", async () => {

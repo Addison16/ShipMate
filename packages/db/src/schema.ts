@@ -169,6 +169,8 @@ export const providers = pgTable("providers", {
   contextWindow: integer("context_window"),
   /** Self-hosted kinds: context size per model id, as the server last reported it. */
   modelContexts: jsonb("model_contexts").$type<Record<string, number>>().notNull().default({}),
+  /** Self-hosted kinds: longest reply (tokens, thinking included) the owner set; null = Shipmate's. */
+  maxOutput: integer("max_output"),
   enabled: boolean("enabled").notNull().default(true),
   createdAt: createdAt(),
 });

@@ -161,7 +161,7 @@ export class MeterService {
    * provider's spend is only this person's, as on the Usage page.
    */
   async limits(
-    me: { id: string; monthlyCapCents: number | null },
+    me: { id: string; monthlyCapCents: number | null; capCountsPlans?: boolean },
     everyone = false,
   ): Promise<LimitsResponse> {
     const now = this.#now();
@@ -184,7 +184,12 @@ export class MeterService {
         )
         .groupBy(sql`split_part(${usageEvents.model}, '/', 1)`, usageEvents.billing),
       this.deps.db
-        .select({ cost: sql<string>`coalesce(sum(${usageEvents.costMicroUsd}), 0)` })
+        .select({
+          // The same sum the cap check uses: plan use counts when the owner ticked it.
+          cost: me.capCountsPlans
+            ? sql<string>`coalesce(sum(${usageEvents.costMicroUsd} + ${usageEvents.apiEquivalentMicroUsd}), 0)`
+            : sql<string>`coalesce(sum(${usageEvents.costMicroUsd}), 0)`,
+        })
         .from(usageEvents)
         .where(
           and(

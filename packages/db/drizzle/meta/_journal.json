@@ -204,6 +204,13 @@
       "when": 1796393210609,
       "tag": "0028_provider_max_output",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796402698390,
+      "tag": "0029_member_limits",
+      "breakpoints": true
     }
   ]
 }

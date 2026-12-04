@@ -30,6 +30,10 @@ export const users = pgTable("users", {
   role: userRole("role").notNull().default("member"),
   /** Monthly cost cap in USD cents; null = no cap. */
   monthlyCapCents: integer("monthly_cap_cents"),
+  /** The cap also counts subscription use at its API-price estimate, not only real spend. */
+  capCountsPlans: boolean("cap_counts_plans").notNull().default(true),
+  /** Members only: crew slugs this person may use besides the Captain; null = every shared one. */
+  allowedCrew: jsonb("allowed_crew").$type<string[]>(),
   /** Linked Discord account (phase 3). */
   discordUserId: text("discord_user_id").unique(),
   /** Linked Telegram account (phase 5). */

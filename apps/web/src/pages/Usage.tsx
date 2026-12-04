@@ -471,8 +471,9 @@ export function UsagePage() {
               </summary>
               <p className="mt-1">
                 Calls through the Claude Code CLI or a ChatGPT plan are covered by that
-                subscription, so they don't count towards caps either. "Saved by subscriptions"
-                estimates what they would have cost on an API key.
+                subscription, so they are not spend. Caps still count them at API prices while
+                "Count plan use" is on for that person (Users page, on by default). "Saved by
+                subscriptions" estimates what they would have cost on an API key.
               </p>
             </details>
           )}
@@ -514,7 +515,7 @@ export function UsagePage() {
                     <td className={name}>{u.displayName}</td>
                     <TotalsCells t={u} subs={subs} />
                     <CapCells
-                      spent={u.costMicroUsd}
+                      spent={u.costMicroUsd + (u.capCountsPlans ? u.apiEquivalentMicroUsd : 0)}
                       capMicro={centsToMicro(u.capCents)}
                       capLabel={formatCents(u.capCents)}
                     />

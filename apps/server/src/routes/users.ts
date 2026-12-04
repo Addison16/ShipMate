@@ -47,6 +47,9 @@ export async function userRoutes(app: FastifyInstance, s: Services) {
         displayName: z.string().trim().min(1).max(80).optional(),
         role: UserRole.optional(),
         monthlyCapCents: z.number().int().min(0).nullable().optional(),
+        capCountsPlans: z.boolean().optional(),
+        /** Members only: crew slugs they may use besides the Captain; null = all shared crew. */
+        allowedCrew: z.array(z.string().min(1).max(80)).max(200).nullable().optional(),
         password: z.string().min(8).max(200).optional(),
         /** Only `false`: the owner turns sign-in codes off for someone who lost their phone. */
         twoStep: z.literal(false).optional(),
@@ -56,7 +59,12 @@ export async function userRoutes(app: FastifyInstance, s: Services) {
     const [target] = await s.db.select().from(users).where(eq(users.id, req.params.id));
     if (!target) throw new HttpError(404, "user not found");
     if (!self) requireRole(req.user, "owner");
-    if (body.role !== undefined || body.monthlyCapCents !== undefined) {
+    if (
+      body.role !== undefined ||
+      body.monthlyCapCents !== undefined ||
+      body.capCountsPlans !== undefined ||
+      body.allowedCrew !== undefined
+    ) {
       requireRole(req.user, "owner");
       if (body.role === "owner" && target.role !== "owner") {
         throw new HttpError(400, "there is only one owner");
@@ -82,6 +90,10 @@ export async function userRoutes(app: FastifyInstance, s: Services) {
     if (body.displayName !== undefined) values.displayName = body.displayName;
     if (body.role !== undefined) values.role = body.role;
     if (body.monthlyCapCents !== undefined) values.monthlyCapCents = body.monthlyCapCents;
+    if (body.capCountsPlans !== undefined) values.capCountsPlans = body.capCountsPlans;
+    if (body.allowedCrew !== undefined) {
+      values.allowedCrew = body.allowedCrew === null ? null : [...new Set(body.allowedCrew)];
+    }
     if (body.password !== undefined) values.passwordHash = await hashPassword(body.password);
     const [user] = Object.keys(values).length
       ? await s.db.update(users).set(values).where(eq(users.id, target.id)).returning()

@@ -6,11 +6,14 @@ export function ChatError({
   message,
   detail,
   tone = "error",
+  plain = false,
 }: {
   message: string;
   detail: string | null;
   /** "note": something went wrong but is being taken care of (a reply picked back up). */
   tone?: "error" | "note";
+  /** The detail is Shipmate's own words, not a provider's raw text, so it reads as prose. */
+  plain?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
@@ -31,7 +34,12 @@ export function ChatError({
           >
             {open ? "Hide details" : "More details"}
           </button>
-          {open && (
+          {open && plain && (
+            <p id={detailId} className="mt-1 px-1 text-xs text-slate-600 dark:text-slate-300">
+              {detail}
+            </p>
+          )}
+          {open && !plain && (
             <pre
               id={detailId}
               className="mt-1 max-h-48 overflow-auto rounded border border-slate-200 bg-slate-50 p-2 font-mono text-xs break-all whitespace-pre-wrap text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"

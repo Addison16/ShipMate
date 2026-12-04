@@ -5,6 +5,8 @@ import { type Db, providers, secrets } from "@shipmate/db";
 import {
   DEFAULT_LOCAL_CONTEXT,
   defaultBaseUrl,
+  localContextWindow,
+  localMaxTokens,
   PROVIDER_KINDS,
   ProviderBinder,
   type ProviderRecord,
@@ -28,6 +30,7 @@ const secretRef = (providerId: string) => `provider:${providerId}`;
  */
 export class ProviderService {
   readonly #binder: ProviderBinder;
+  #selfHosted = new Set<string>();
   #configured = new Set<string>();
   /** OpenRouter models the owner picked to show in model pickers; empty shows them all. */
   #openrouterPicks = new Set<string>();
@@ -109,6 +112,7 @@ export class ProviderService {
       enabled?: boolean | undefined;
       models?: string[] | undefined;
       contextWindow?: number | null | undefined;
+      maxOutput?: number | null | undefined;
     },
   ): Promise<ProviderDto> {
     const row = await this.#row(id);
@@ -121,6 +125,9 @@ export class ProviderService {
     if (patch.models !== undefined) values.models = cleanModels(patch.models);
     if (patch.contextWindow !== undefined && SELF_HOSTED_KINDS.includes(row.kind)) {
       values.contextWindow = patch.contextWindow;
+    }
+    if (patch.maxOutput !== undefined && SELF_HOSTED_KINDS.includes(row.kind)) {
+      values.maxOutput = patch.maxOutput;
     }
     if (Object.keys(values).length) {
       await this.db.update(providers).set(values).where(eq(providers.id, id));
@@ -211,6 +218,7 @@ export class ProviderService {
         enabled: r.enabled,
         contextWindow: r.contextWindow,
         modelContexts: r.modelContexts,
+        maxOutput: r.maxOutput,
       });
     }
     return records;
@@ -228,6 +236,17 @@ export class ProviderService {
         .map((r) => piProviderId(r))
         .filter((id): id is string => Boolean(id)),
     ]);
+    this.#selfHosted = new Set(
+      records
+        .filter((r) => SELF_HOSTED_KINDS.includes(r.kind))
+        .map((r) => piProviderId(r))
+        .filter((id): id is string => Boolean(id)),
+    );
+  }
+
+  /** Whether a pi provider id is one of the owner's own servers (Ollama, OpenAI-compatible). */
+  isSelfHosted(provider: string): boolean {
+    return this.#selfHosted.has(provider);
   }
 
   /** The OpenRouter models to offer (OpenRouter page); an empty list offers all of them. */
@@ -313,6 +332,10 @@ function toDto(r: ProviderRow): ProviderDto {
     contextWindow: r.contextWindow,
     modelContexts: r.modelContexts,
     defaultContextWindow: DEFAULT_LOCAL_CONTEXT,
+    maxOutput: r.maxOutput,
+    modelMaxOutputs: Object.fromEntries(
+      r.models.map((m) => [m, localMaxTokens(localContextWindow(r, m), r.maxOutput)]),
+    ),
     createdAt: r.createdAt.toISOString(),
   };
 }

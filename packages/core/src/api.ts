@@ -26,6 +26,10 @@ export interface UserDto {
   role: UserRole;
   /** Monthly cost cap in USD cents; null = no cap. */
   monthlyCapCents: number | null;
+  /** The cap also counts subscription use at its API-price estimate. */
+  capCountsPlans: boolean;
+  /** Members only: crew slugs they may use besides the Captain; null = every shared one. */
+  allowedCrew: string[] | null;
   /** Linked Discord account (phase 3); messages from it are attributed to this person. */
   discordUserId: string | null;
   /** Linked Telegram account (phase 5). */
@@ -184,6 +188,10 @@ export interface UpdateUserRequest {
   displayName?: string;
   role?: UserRole;
   monthlyCapCents?: number | null;
+  /** Owner only: the cap also counts plan use at API prices. */
+  capCountsPlans?: boolean;
+  /** Owner only, for members: crew slugs they may use besides the Captain; null = all. */
+  allowedCrew?: string[] | null;
   password?: string;
   /** Owner only, for someone else: turn their sign-in codes off (they lost their phone). */
   twoStep?: false;
@@ -666,7 +674,13 @@ export interface UsageResponse {
   month: string;
   totals: UsageTotals;
   byUser: Array<
-    UsageTotals & { userId: string | null; displayName: string; capCents: number | null }
+    UsageTotals & {
+      userId: string | null;
+      displayName: string;
+      capCents: number | null;
+      /** The cap counts plan use at API prices too. */
+      capCountsPlans: boolean;
+    }
   >;
   /** capUsd: the crew member's monthlyCapUsd from crew.yaml (phase 4). */
   byCrew: Array<UsageTotals & { slug: string | null; name: string; capUsd: number | null }>;

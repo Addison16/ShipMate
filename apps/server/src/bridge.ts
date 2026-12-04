@@ -122,7 +122,7 @@ import type { PetService } from "./pets/service.js";
 import type { ApprovalService } from "./services/approvals.js";
 import type { AuditService } from "./services/audit.js";
 import { ChatImportService, IMPORT_SOURCES } from "./services/chat-import.js";
-import type { CrewService } from "./services/crew.js";
+import { type CrewService, canUseCrew } from "./services/crew.js";
 import type { McpService } from "./services/mcp.js";
 import type { MeterService } from "./services/meters.js";
 import type { OpenRouterService } from "./services/openrouter.js";
@@ -2498,8 +2498,19 @@ export class Bridge {
    * the run first, so two quick turns cannot both pass the check.
    */
   async #checkCap(user: UserRow, slug: string | null, watchId?: string) {
+    // A member limited to some crew (Settings > Users) cannot reach the others through a group
+    // chat, a watch, another app or an old direct chat either.
+    if (slug && user.role === "member" && user.allowedCrew) {
+      const row = await this.deps.crew.row(slug);
+      if (!canUseCrew(user, row)) {
+        throw new HttpError(
+          403,
+          `${row.name} is not available to you. An owner can change that on the Users page.`,
+        );
+      }
+    }
     if (user.monthlyCapCents !== null) {
-      const spent = await this.deps.usage.monthSpend(user.id);
+      const spent = await this.deps.usage.monthSpend(user.id, new Date(), user.capCountsPlans);
       if (spent >= user.monthlyCapCents * 10_000) {
         throw new HttpError(
           402,

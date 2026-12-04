@@ -6,6 +6,17 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Limit what a member can use.** Settings → Users now shows each person as a card. For a
+  member, **Can use → Change** picks either all agents or only the ticked ones. The Assistant
+  stays available to them, but it hands work only to the agents you ticked. The limit also
+  covers group chats, routines and other apps. Members can't change models, so each agent's
+  model is the one they get.
+- **Caps count plan use at API prices.** Each person's monthly cap has a **Count plan use**
+  checkbox. It's on by default, including for people already added, so use through a Claude,
+  ChatGPT or Cursor plan counts at its API-price estimate (the "Saved" figure under Cost and
+  usage). Turn it off to cap only real API spend. Plan models without an API price, like
+  Cursor's own and local models, count as $0.
+
 - **Long replies from local models no longer stop at 8,192 tokens.** Shipmate gave models on
   your own server (Ollama, LM Studio, llama.cpp, vLLM) at most 8K tokens per reply, and a
   thinking model's thinking counts toward that, so long answers were cut off partway. They now

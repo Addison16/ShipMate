@@ -24,6 +24,8 @@ export function toUserDto(u: UserRow): UserDto {
     displayName: u.displayName,
     role: u.role,
     monthlyCapCents: u.monthlyCapCents,
+    capCountsPlans: u.capCountsPlans,
+    allowedCrew: u.allowedCrew ?? null,
     discordUserId: u.discordUserId,
     telegramUserId: u.telegramUserId,
     slackUserId: u.slackUserId,

@@ -317,17 +317,119 @@ describe.skipIf(!db)("Shipmate phase 4: cost ceilings and the cost page", () => 
     expect(cli).toMatchObject({ costMicroUsd: 0, subscriptionCalls: 1 });
     expect(before.daily.at(-1).apiEquivalentMicroUsd).toBe(5_000_000);
 
-    // A $1 cap is not reached by $5 of subscription use: only API spend counts.
+    // With "Count plan use" off, a $1 cap is not reached by $5 of subscription use.
     const spent = member.costMicroUsd;
     await api("PATCH", `/api/users/${memberId}`, {
       monthlyCapCents: Math.ceil(spent / 10_000) + 100,
+      capCountsPlans: false,
     });
     t.faux.setResponses([fauxAssistantMessage("Still here.")]);
     expect(await send(memberCookie, "hello")).toBeNull();
-    await api("PATCH", `/api/users/${memberId}`, { monthlyCapCents: null });
+    await api("PATCH", `/api/users/${memberId}`, { monthlyCapCents: null, capCountsPlans: true });
 
     const csv = (await api("GET", "/api/usage/export?scope=all")).body;
     expect(csv).toContain(",claude-code/opus,1000,200,0,0,0.000000,,subscription,5.000000");
     expect(csv).toMatch(/,faux\/m,[^\r]*,api,\r\n/);
+  });
+  it("counts plan use at API prices toward a cap unless the owner unticks it", async () => {
+    // On by default, for people added before and after this setting.
+    expect(
+      (await api("GET", "/api/users"))
+        .json()
+        .users.every((u: { capCountsPlans: boolean }) => u.capCountsPlans),
+    ).toBe(true);
+    await api("PATCH", `/api/users/${memberId}`, { capCountsPlans: false });
+    // Start from a clean month for the member; the tests above left spend of both kinds.
+    await sql`delete from usage_events where user_id = ${memberId}`;
+    await api("PATCH", `/api/users/${memberId}`, { monthlyCapCents: 150 });
+    await sql`
+      insert into usage_events (user_id, crew_member_id, model, input_tokens, output_tokens,
+        cost_micro_usd, billing, api_equivalent_micro_usd)
+      values (${memberId}, ${captainId}, 'claude-code/sonnet', 10, 5, 0, 'subscription', 2000000)`;
+    // $2 of plan use and no real spend: under the $1.50 cap while unticked.
+    t.faux.setResponses([fauxAssistantMessage("Hello.")]);
+    expect(await send(memberCookie, "hi")).toBeNull();
+
+    // A member cannot change it for themselves.
+    expect(
+      (await api("PATCH", `/api/users/${memberId}`, { capCountsPlans: true }, memberCookie))
+        .statusCode,
+    ).toBe(403);
+    const ticked = await api("PATCH", `/api/users/${memberId}`, { capCountsPlans: true });
+    expect(ticked.json().user.capCountsPlans).toBe(true);
+    expect(await send(memberCookie, "hi again")).toMatch(/monthly usage cap \(\$1\.50\)/);
+    const usage = (await api("GET", "/api/usage?scope=all")).json();
+    expect(usage.byUser.find((u: { userId: string }) => u.userId === memberId)).toMatchObject({
+      capCountsPlans: true,
+      apiEquivalentMicroUsd: 2_000_000,
+    });
+    const limits = (await api("GET", "/api/limits", undefined, memberCookie)).json();
+    expect(limits.me.spentMicroUsd).toBe(2_000_000);
+
+    await api("PATCH", `/api/users/${memberId}`, { monthlyCapCents: null, capCountsPlans: false });
+  });
+
+  it("limits a member to the crew the owner picked, Captain always included", async () => {
+    for (const slug of ["spotter", "rigger"]) {
+      await api("POST", "/api/crew", {
+        slug,
+        name: slug[0]?.toUpperCase() + slug.slice(1),
+        role: "helps",
+        model: "faux/m",
+        persona: `# ${slug}`,
+      });
+    }
+    // A direct chat the member opened before the limit.
+    const rigger = (
+      await api("POST", "/api/conversations", { kind: "direct", crewSlug: "rigger" }, memberCookie)
+    ).json().conversation;
+
+    expect(
+      (await api("PATCH", `/api/users/${memberId}`, { allowedCrew: ["spotter"] }, memberCookie))
+        .statusCode,
+    ).toBe(403);
+    const set = await api("PATCH", `/api/users/${memberId}`, {
+      allowedCrew: ["spotter", "spotter"],
+    });
+    expect(set.json().user.allowedCrew).toEqual(["spotter"]);
+
+    const seen = (await api("GET", "/api/crew", undefined, memberCookie)).json().crew as Array<{
+      slug: string;
+    }>;
+    expect(seen.map((c) => c.slug).sort()).toEqual(["captain", "spotter"]);
+    expect((await api("GET", "/api/crew/rigger", undefined, memberCookie)).statusCode).toBe(404);
+    expect(
+      (
+        await api(
+          "POST",
+          "/api/conversations",
+          { kind: "direct", crewSlug: "rigger" },
+          memberCookie,
+        )
+      ).statusCode,
+    ).toBe(404);
+    // Owners see everyone.
+    const all = (await api("GET", "/api/crew")).json().crew as Array<{ slug: string }>;
+    expect(all.map((c) => c.slug)).toContain("rigger");
+
+    // The old chat with Rigger is refused too.
+    const ws = await t.app.injectWS("/api/ws", { headers: { cookie: memberCookie } });
+    const events: ServerEvent[] = [];
+    ws.on("message", (raw: Buffer) => events.push(JSON.parse(raw.toString()) as ServerEvent));
+    ws.send(JSON.stringify({ type: "send", conversationId: rigger.id, text: "hi" }));
+    await until(() => events.some((e) => e.type === "error" || (e.type === "status" && !e.busy)));
+    ws.terminate();
+    const err = events.find((e) => e.type === "error");
+    expect(err?.type === "error" && err.message).toMatch(/Rigger is not available to you/);
+
+    // The Captain still answers.
+    t.faux.setResponses([fauxAssistantMessage("Hello.")]);
+    expect(await send(memberCookie, "hi")).toBeNull();
+
+    await api("PATCH", `/api/users/${memberId}`, { allowedCrew: null });
+    const back = (await api("GET", "/api/crew", undefined, memberCookie)).json().crew as Array<{
+      slug: string;
+    }>;
+    expect(back.map((c) => c.slug)).toContain("rigger");
   });
 });

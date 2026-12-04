@@ -143,12 +143,16 @@ export class CrewService {
 
   /**
    * Shared crew are for everyone. A private crew member is for the person who created it;
-   * owners and admins still see it because they manage the crew.
+   * owners and admins still see it because they manage the crew. A member the owner limited to
+   * some crew (`allowedCrew`) sees only those, plus the Captain, who is their main chat.
    */
-  canSee(viewer: UserRow, row: Pick<CrewRow, "visibility" | "ownerId">): boolean {
-    return (
-      row.visibility !== "private" || atLeast(viewer.role, "admin") || row.ownerId === viewer.id
-    );
+  canSee(
+    viewer: UserRow,
+    row: Pick<CrewRow, "visibility" | "ownerId" | "slug" | "captain">,
+  ): boolean {
+    if (atLeast(viewer.role, "admin")) return true;
+    if (!canUseCrew(viewer, row)) return false;
+    return row.visibility !== "private" || row.ownerId === viewer.id;
   }
 
   /** 404 (not 403) for a private crew member, so its slug does not leak. */
@@ -326,4 +330,13 @@ function toDto(folder: CrewFolder, row: CrewRow): CrewDto {
     avatar: m.avatar ?? null,
     pet: petDto(folder),
   };
+}
+
+/** Whether a member's crew limit (Settings > Users) lets them use this crew member. */
+export function canUseCrew(
+  user: Pick<UserRow, "role" | "allowedCrew">,
+  row: Pick<CrewRow, "slug" | "captain">,
+): boolean {
+  if (user.role !== "member" || !user.allowedCrew) return true;
+  return row.captain || user.allowedCrew.includes(row.slug);
 }

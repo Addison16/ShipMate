@@ -1,7 +1,9 @@
 import type { UserDto, UserRole } from "@shipmate/core";
 import { type FormEvent, useState } from "react";
 import { api, errorMessage } from "../api.js";
+import { useThemeText } from "../appearance.js";
 import { useUser } from "../auth.js";
+import { CrewAccessDialog, crewLimitLabel } from "../components/CrewAccessDialog.js";
 import {
   Badge,
   Button,
@@ -13,10 +15,7 @@ import {
   Page,
   PageHeader,
   SelectField,
-  Table,
   TextField,
-  td,
-  th,
 } from "../components/ui.js";
 import { dollarsToCents, formatCents } from "../lib/format.js";
 import { useResource } from "../lib/useResource.js";
@@ -25,7 +24,10 @@ export function UsersPage() {
   const me = useUser();
   const owner = me.role === "owner";
   const users = useResource(() => api.listUsers().then((r) => r.users));
+  const crew = useResource(() => api.listCrew().then((r) => r.crew));
   const [error, setError] = useState<string | null>(null);
+  const [limiting, setLimiting] = useState<UserDto | null>(null);
+  const t = useThemeText();
 
   function replace(u: UserDto) {
     users.setData((users.data ?? []).map((x) => (x.id === u.id ? u : x)));
@@ -61,35 +63,30 @@ export function UsersPage() {
       <PageHeader
         icon="users"
         title="Users"
-        description="Everyone shares the same crew and providers; each person has their own conversations."
+        description={t(
+          "Each person has their own chats. Pick which crew members a member can use, and cap their monthly spend.",
+        )}
       />
       <ErrorText>{users.error ?? error}</ErrorText>
       {users.data && (
-        <Table>
-          <thead>
-            <tr>
-              <th className={th}>Name</th>
-              <th className={th}>Email</th>
-              <th className={th}>Role</th>
-              <th className={th}>Monthly cap</th>
-              <th className={th}>
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.data.map((u) => (
-              <tr key={u.id}>
-                <td className={td}>
-                  {u.displayName}
-                  {u.id === me.id && (
-                    <span className="ml-2">
-                      <Badge>you</Badge>
-                    </span>
-                  )}
-                </td>
-                <td className={`${td} text-slate-600 dark:text-slate-300`}>{u.email}</td>
-                <td className={td}>
+        <ul className="grid gap-3 lg:grid-cols-2">
+          {users.data.map((u) => (
+            <li key={u.id}>
+              <Card className="h-full space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold break-words">
+                      {u.displayName}
+                      {u.id === me.id && (
+                        <span className="ml-2">
+                          <Badge>you</Badge>
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-sm break-all text-slate-600 dark:text-slate-300">
+                      {u.email}
+                    </p>
+                  </div>
                   {owner && u.id !== me.id ? (
                     <>
                       <label htmlFor={`role-${u.id}`} className="sr-only">
@@ -100,7 +97,7 @@ export function UsersPage() {
                         value={u.role}
                         onChange={(e) => void update(u.id, { role: e.target.value as UserRole })}
                         className={cx(
-                          "rounded-md border border-control bg-white px-2 py-1 text-sm dark:bg-slate-900",
+                          "shrink-0 rounded-md border border-control bg-white px-2 py-1 text-sm dark:bg-slate-900",
                           focusRing,
                         )}
                       >
@@ -112,44 +109,96 @@ export function UsersPage() {
                   ) : (
                     <Badge tone={u.role === "member" ? "neutral" : "accent"}>{u.role}</Badge>
                   )}
-                </td>
-                <td className={td}>
-                  {owner ? (
-                    <CapEditor
-                      user={u}
-                      onSave={(cents) => update(u.id, { monthlyCapCents: cents })}
-                    />
-                  ) : (
-                    formatCents(u.monthlyCapCents)
-                  )}
-                </td>
-                <td className={`${td} space-x-2 text-right whitespace-nowrap`}>
-                  {owner && u.id !== me.id && u.twoStep && (
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Turn sign-in codes off for ${u.displayName}? Do this when they lost their phone. They can turn codes on again after signing in.`,
-                          )
-                        ) {
-                          void update(u.id, { twoStep: false });
-                        }
-                      }}
-                    >
-                      Turn off codes
-                    </Button>
-                  )}
-                  {owner && u.id !== me.id && (
+                </div>
+
+                <dl className="space-y-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <dt className="text-slate-500 dark:text-slate-400">Can use</dt>
+                    <dd className="flex min-w-0 items-center gap-2">
+                      {u.role !== "member" ? (
+                        <span>Everything</span>
+                      ) : (
+                        <>
+                          <span className="break-words">
+                            {crewLimitLabel(u, crew.data, t("All crew members"))}
+                          </span>
+                          {owner && crew.data && (
+                            <Button size="sm" onClick={() => setLimiting(u)}>
+                              Change
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <dt className="pt-1 text-slate-500 dark:text-slate-400">Monthly cap</dt>
+                    <dd>
+                      {owner ? (
+                        <CapEditor
+                          user={u}
+                          onSave={(cents) => update(u.id, { monthlyCapCents: cents })}
+                          onCountPlans={(on) => update(u.id, { capCountsPlans: on })}
+                        />
+                      ) : (
+                        <span className="text-right">
+                          {formatCents(u.monthlyCapCents)}
+                          {u.monthlyCapCents !== null && u.capCountsPlans && (
+                            <span className="block text-xs text-slate-500 dark:text-slate-400">
+                              counts plan use
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+
+                {owner && u.id !== me.id && (
+                  <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+                    {u.twoStep && (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Turn sign-in codes off for ${u.displayName}? Do this when they lost their phone. They can turn codes on again after signing in.`,
+                            )
+                          ) {
+                            void update(u.id, { twoStep: false });
+                          }
+                        }}
+                      >
+                        Turn off codes
+                      </Button>
+                    )}
                     <Button size="sm" variant="danger" onClick={() => void remove(u)}>
                       Delete
                     </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+                  </div>
+                )}
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+      {users.data && owner && (
+        <details className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+          <summary className="cursor-pointer">What does "Count plan use" do?</summary>
+          <p className="mt-1">
+            Use on a Claude, ChatGPT or other plan costs nothing extra. With this on (the default),
+            the cap counts it at what it would cost on an API key, the same estimate shown under
+            Cost and usage. Turn it off to cap only real API spend.
+          </p>
+        </details>
+      )}
+      {limiting && crew.data && (
+        <CrewAccessDialog
+          user={limiting}
+          crew={crew.data}
+          onClose={() => setLimiting(null)}
+          onSave={(allowedCrew) => update(limiting.id, { allowedCrew })}
+        />
       )}
       <div className="mt-6">
         <CreateUser
@@ -164,9 +213,11 @@ export function UsersPage() {
 function CapEditor({
   user,
   onSave,
+  onCountPlans,
 }: {
   user: UserDto;
   onSave: (cents: number | null) => Promise<boolean>;
+  onCountPlans: (on: boolean) => Promise<boolean>;
 }) {
   const initial = user.monthlyCapCents === null ? "" : (user.monthlyCapCents / 100).toFixed(2);
   const [value, setValue] = useState(initial);
@@ -185,32 +236,44 @@ function CapEditor({
   }
 
   return (
-    <form onSubmit={save} className="flex items-center gap-2">
-      <label htmlFor={`cap-${user.id}`} className="sr-only">
-        Monthly cap in dollars for {user.displayName}
-      </label>
-      <span className="text-slate-500" aria-hidden="true">
-        $
-      </span>
-      <input
-        id={`cap-${user.id}`}
-        inputMode="decimal"
-        placeholder="No cap"
-        value={value}
-        aria-invalid={invalid}
-        onChange={(e) => setValue(e.target.value)}
-        className={cx(
-          "w-24 rounded-md border bg-white px-2 py-1 text-sm tabular-nums dark:bg-slate-900",
-          invalid ? "border-red-500" : "border-control",
-          focusRing,
+    <div className="space-y-1.5">
+      <form onSubmit={save} className="flex items-center gap-2">
+        <label htmlFor={`cap-${user.id}`} className="sr-only">
+          Monthly cap in dollars for {user.displayName}
+        </label>
+        <span className="text-slate-500" aria-hidden="true">
+          $
+        </span>
+        <input
+          id={`cap-${user.id}`}
+          inputMode="decimal"
+          placeholder="No cap"
+          value={value}
+          aria-invalid={invalid}
+          onChange={(e) => setValue(e.target.value)}
+          className={cx(
+            "w-24 rounded-md border bg-white px-2 py-1 text-sm tabular-nums dark:bg-slate-900",
+            invalid ? "border-red-500" : "border-control",
+            focusRing,
+          )}
+        />
+        {dirty && (
+          <Button size="sm" type="submit">
+            Save
+          </Button>
         )}
-      />
-      {dirty && (
-        <Button size="sm" type="submit">
-          Save
-        </Button>
-      )}
-    </form>
+      </form>
+      <label className="flex cursor-pointer items-center justify-end gap-2 text-xs whitespace-nowrap text-slate-600 dark:text-slate-300">
+        <input
+          type="checkbox"
+          className={cx("size-4 accent-accent-700", focusRing)}
+          checked={user.capCountsPlans}
+          onChange={(e) => void onCountPlans(e.target.checked)}
+        />
+        Count plan use
+        <span className="sr-only"> at API prices for {user.displayName}</span>
+      </label>
+    </div>
   );
 }
 

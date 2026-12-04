@@ -141,9 +141,13 @@ export class UsageService {
     });
   }
 
-  /** This month's API spend for a user, in micro-USD (for caps; subscription use is not spend). */
-  monthSpend(userId: string, now = new Date()): Promise<number> {
-    return this.#spend(eq(usageEvents.userId, userId), now);
+  /**
+   * This month's API spend for a user, in micro-USD (for caps; subscription use is not spend).
+   * With `countPlans` (the owner ticked "Count plan use" for this person), subscription use
+   * counts too, at its API-price estimate.
+   */
+  monthSpend(userId: string, now = new Date(), countPlans = false): Promise<number> {
+    return this.#spend(eq(usageEvents.userId, userId), now, countPlans);
   }
 
   /** This month's spend for a crew member (all people together), in micro-USD. */
@@ -156,10 +160,13 @@ export class UsageService {
     return this.#spend(eq(usageEvents.routineId, watchId), now);
   }
 
-  async #spend(filter: SQL, now: Date): Promise<number> {
+  async #spend(filter: SQL, now: Date, countPlans = false): Promise<number> {
     const { start, end } = monthRange(currentMonth(now));
+    const cost = countPlans
+      ? sql<string>`coalesce(sum(${usageEvents.costMicroUsd} + ${usageEvents.apiEquivalentMicroUsd}), 0)`
+      : sql<string>`coalesce(sum(${usageEvents.costMicroUsd}), 0)`;
     const [row] = await this.db
-      .select({ cost: sql<string>`coalesce(sum(${usageEvents.costMicroUsd}), 0)` })
+      .select({ cost })
       .from(usageEvents)
       .where(and(filter, gte(usageEvents.createdAt, start), lt(usageEvents.createdAt, end)));
     return Number(row?.cost ?? 0);
@@ -211,11 +218,12 @@ export class UsageService {
         userId: usageEvents.userId,
         displayName: users.displayName,
         capCents: users.monthlyCapCents,
+        capCountsPlans: users.capCountsPlans,
       })
       .from(usageEvents)
       .leftJoin(users, eq(users.id, usageEvents.userId))
       .where(where)
-      .groupBy(usageEvents.userId, users.displayName, users.monthlyCapCents);
+      .groupBy(usageEvents.userId, users.displayName, users.monthlyCapCents, users.capCountsPlans);
     const byCrew = await this.db
       .select({ ...totals, slug: crewMembers.slug, name: crewMembers.name })
       .from(usageEvents)
@@ -284,6 +292,7 @@ export class UsageService {
           userId: r.userId,
           displayName: r.displayName ?? "(deleted user)",
           capCents: r.capCents ?? null,
+          capCountsPlans: r.capCountsPlans ?? false,
         }))
         .sort(byCost),
       byCrew: byCrew

@@ -709,6 +709,15 @@ export interface ChatContextDto {
   tokens: number | null;
   window: number | null;
   at: string;
+  /** How fast the last reply was written, when the engine counts its tokens (pi only for now). */
+  speed?: ReplySpeedDto | null;
+}
+
+/** Output tokens a second while the model was writing (waiting and tool time left out). */
+export interface ReplySpeedDto {
+  tokensPerSecond: number;
+  tokens: number;
+  ms: number;
 }
 /** GET /api/conversations/:id/context → { context: ChatContextDto | null } */
 

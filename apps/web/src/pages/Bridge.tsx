@@ -1106,6 +1106,7 @@ function Thread({
             </div>
             <ContextMeter
               context={chatContext.context}
+              speed={chatContext.speed}
               {...(conversation?.surface === "web" && !state.busy
                 ? { onStartFresh: () => void startFresh() }
                 : {})}

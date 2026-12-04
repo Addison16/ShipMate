@@ -6,6 +6,12 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Reply speed in the chat header.** Beside the context ring, a small "tok/s" shows how fast
+  the reply is being written while it streams, then the last reply's speed. On the Shipmate
+  engine (pi) the final number is counted from the model's own token figures, with waiting for
+  the first word and tool time left out. Claude Code, Cursor and Gemini CLI get a guess from the
+  text, marked with "~"; Codex sends whole blocks, so it shows no speed. Tap it for details.
+
 - **The Assistant has full access by default.** It sets everyone else up, so it now gets every
   tool, every MCP server that is set up, helper agents and its own skills, runs its tools
   without approval cards, and can read and change the other agents' instructions, skills,

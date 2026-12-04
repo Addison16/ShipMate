@@ -113,6 +113,7 @@ import { contextFullError, ModelError, serviceName, toModelError } from "./model
 import { modelList, modelPrice } from "./model-price.js";
 import { petHost } from "./pets/host.js";
 import type { PetService } from "./pets/service.js";
+import { ReplySpeed } from "./reply-speed.js";
 import type { ApprovalService } from "./services/approvals.js";
 import type { AuditService } from "./services/audit.js";
 import { ChatImportService, IMPORT_SOURCES } from "./services/chat-import.js";
@@ -2401,8 +2402,18 @@ export class Bridge {
     // Response time of each model call: from the request (a new turn, or the last user or tool
     // result message) to the end of the assistant's message.
     let requestedAt = performance.now();
+    const speed = new ReplySpeed();
     const unsubscribe = session.subscribe((event) => {
       const now = performance.now();
+      if (event.type === "message_update" && event.message.role === "assistant") {
+        const kind = event.assistantMessageEvent.type;
+        if (kind === "text_delta" || kind === "thinking_delta" || kind === "toolcall_delta") {
+          speed.piece(now, kind === "thinking_delta");
+        }
+      }
+      if (event.type === "message_end" && event.message.role === "assistant") {
+        speed.end(now, event.message.usage);
+      }
       const assistantEnd = event.type === "message_end" && event.message.role === "assistant";
       const answeredInMs = assistantEnd ? now - requestedAt : null;
       if (event.type === "turn_start" || (event.type === "message_end" && !assistantEnd)) {
@@ -2443,14 +2454,16 @@ export class Bridge {
       if (!options.consultFor) {
         const used = contextUsage(session.session);
         const m = session.session.model ?? own;
-        if (used) {
+        const replySpeed = speed.result();
+        if (used || replySpeed) {
           this.#meter(user, conv, {
             crew: { slug, name: crew.name },
             engine: "pi",
             model: `${m.provider}/${m.id}`,
-            tokens: used.tokens,
-            window: used.contextWindow || null,
+            tokens: used?.tokens ?? null,
+            window: used?.contextWindow || null,
             at: new Date().toISOString(),
+            speed: replySpeed,
           });
         }
       }

@@ -2389,7 +2389,11 @@ export class Bridge {
         try {
           await this.#note(
             conv,
-            `${crew.name}'s model can't see photos, so ${vision.name} (${vision.provider}/${vision.id}) answers this message. To pick another, open ${crew.name}'s settings → Model for photos.`,
+            `${crew.name}'s model can't see photos, so ${vision.name} (${vision.provider}/${vision.id}) answers this message. ${
+              this.deps.providers.isSelfHosted(own.provider)
+                ? "If it can, turn on Can see photos for its server on the Providers page."
+                : `To pick another, open ${crew.name}'s settings → Model for photos.`
+            }`,
           );
         } catch (err) {
           // The turn ends here, before the finally below that would switch back; the session

@@ -100,6 +100,31 @@ describe("ProviderBinder", () => {
   });
 });
 
+describe("ProviderBinder vision", () => {
+  it("gives a self-hosted model photos when the server or the owner says it sees them", async () => {
+    const rt = await runtime();
+    const binder = new ProviderBinder(rt);
+    const local = {
+      id: "1",
+      kind: "openai-compatible",
+      label: "Strata",
+      baseUrl: "http://strata:1234/v1",
+      apiKey: null,
+      models: ["eyes", "blind"],
+      enabled: true,
+      modelVision: { eyes: true },
+    };
+    const input = (id: string) => rt.getModels().find((m) => m.id === id)?.input;
+    await binder.sync([local]);
+    expect(input("eyes")).toEqual(["text", "image"]);
+    expect(input("blind")).toEqual(["text"]);
+    await binder.sync([{ ...local, vision: true }]);
+    expect(input("blind")).toEqual(["text", "image"]);
+    await binder.sync([{ ...local, vision: false }]);
+    expect(input("eyes")).toEqual(["text"]);
+  });
+});
+
 describe("probeModels", () => {
   it("reads OpenAI-style and Ollama-style lists", async () => {
     const fake = (async () =>
@@ -133,6 +158,7 @@ describe("probeServer", () => {
     expect(await probeServer("http://x/v1", null, fake)).toEqual({
       models: ["llama", "lms", "vllm"],
       contexts: { llama: 65536, vllm: 524288, lms: 32768 },
+      vision: {},
     });
   });
 
@@ -165,5 +191,61 @@ describe("probeServer", () => {
       "http://x/props": { default_generation_settings: { n_ctx: 16384 } },
     }) as unknown as typeof fetch;
     expect((await probeServer("http://x/v1", null, fake)).contexts).toEqual({ m: 16384 });
+  });
+
+  it("finds which models can see photos", async () => {
+    const fake = server({
+      "http://x/v1/models": {
+        data: [
+          { id: "cpp-eyes", architecture: { input_modalities: ["text", "image"] } },
+          { id: "cpp-text", architecture: { input_modalities: ["text"] } },
+          { id: "strata" },
+          { id: "lms-text" },
+        ],
+      },
+      "http://x/api/v0/models": {
+        data: [
+          { id: "strata", type: "vlm" },
+          { id: "lms-text", type: "llm" },
+        ],
+      },
+    }) as unknown as typeof fetch;
+    expect((await probeServer("http://x/v1", null, fake)).vision).toEqual({
+      "cpp-eyes": true,
+      "cpp-text": false,
+      strata: true,
+      "lms-text": false,
+    });
+  });
+
+  it("asks Ollama about each model, and llama.cpp about its one model", async () => {
+    const ollama = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "http://o/v1/models") {
+        return new Response(JSON.stringify({ data: [{ id: "llava" }, { id: "qwen3" }] }));
+      }
+      if (String(url) === "http://o/api/show") {
+        const { model } = JSON.parse(String(init?.body));
+        const capabilities = model === "llava" ? ["completion", "vision"] : ["completion"];
+        return new Response(JSON.stringify({ capabilities }));
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+    expect((await probeServer("http://o/v1", null, ollama)).vision).toEqual({
+      llava: true,
+      qwen3: false,
+    });
+
+    const cpp = server({
+      "http://x/v1/models": { data: [{ id: "m" }] },
+      "http://x/props": { modalities: { vision: true } },
+    }) as unknown as typeof fetch;
+    expect((await probeServer("http://x/v1", null, cpp)).vision).toEqual({ m: true });
+  });
+
+  it("says nothing when the server doesn't", async () => {
+    const fake = server({
+      "http://x/v1/models": { data: [{ id: "m" }] },
+    }) as unknown as typeof fetch;
+    expect((await probeServer("http://x/v1", null, fake)).vision).toEqual({});
   });
 });

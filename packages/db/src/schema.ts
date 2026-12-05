@@ -175,6 +175,10 @@ export const providers = pgTable("providers", {
   modelContexts: jsonb("model_contexts").$type<Record<string, number>>().notNull().default({}),
   /** Self-hosted kinds: longest reply (tokens, thinking included) the owner set; null = Shipmate's. */
   maxOutput: integer("max_output"),
+  /** Self-hosted kinds: whether the models can see photos, as the owner set it; null = the server's. */
+  vision: boolean("vision"),
+  /** Self-hosted kinds: per model id, whether the server said it can see images. */
+  modelVision: jsonb("model_vision").$type<Record<string, boolean>>().notNull().default({}),
   enabled: boolean("enabled").notNull().default(true),
   createdAt: createdAt(),
 });

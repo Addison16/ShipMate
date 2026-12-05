@@ -230,6 +230,10 @@ export interface ProviderDto {
   maxOutput: number | null;
   /** Self-hosted kinds: longest reply per model id as Shipmate asks for it. */
   modelMaxOutputs: Record<string, number>;
+  /** Self-hosted kinds: whether the models can see photos as the owner set it; null = the server's. */
+  vision: boolean | null;
+  /** Self-hosted kinds: per model id, whether the server said it can see images. */
+  modelVision: Record<string, boolean>;
   createdAt: string;
 }
 
@@ -257,6 +261,8 @@ export interface UpdateProviderRequest {
   contextWindow?: number | null;
   /** Longest reply in tokens; null goes back to Shipmate's choice. */
   maxOutput?: number | null;
+  /** Whether the models can see photos; null goes back to what the server says. */
+  vision?: boolean | null;
 }
 /** DELETE /api/providers/:id (owner) → { ok: true } */
 /**

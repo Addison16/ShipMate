@@ -16,6 +16,18 @@ export interface ProviderRecord {
   modelContexts?: Record<string, number>;
   /** Longest reply (tokens) the owner set for every model on this provider; null means Shipmate's. */
   maxOutput?: number | null;
+  /** The owner's answer to "can these models see photos"; null means ask the server. */
+  vision?: boolean | null;
+  /** Per model id, whether the server said it can see images. */
+  modelVision?: Record<string, boolean>;
+}
+
+/** Whether a self-hosted model gets photos: the owner's setting, else what the server said. */
+export function localVision(
+  record: Pick<ProviderRecord, "vision" | "modelVision">,
+  model: string,
+): boolean {
+  return record.vision ?? record.modelVision?.[model] ?? false;
 }
 
 /**
@@ -115,7 +127,7 @@ export class ProviderBinder {
             return {
               id,
               name: id,
-              input: ["text"],
+              input: localVision(r, id) ? ["text", "image"] : ["text"],
               reasoning: false,
               contextWindow,
               maxTokens: localMaxTokens(contextWindow, r.maxOutput),
@@ -153,6 +165,8 @@ export interface ServerProbe {
   models: string[];
   /** Context size per model id, for the models the server said it for. */
   contexts: Record<string, number>;
+  /** Per model id, whether it can see images, for the models the server said it for. */
+  vision: Record<string, boolean>;
 }
 
 /**
@@ -177,6 +191,7 @@ export async function probeServer(
   const body = (await res.json()) as { data?: unknown[]; models?: unknown[] };
   const contexts: Record<string, number> = {};
   const trained: Record<string, number> = {};
+  const vision: Record<string, boolean> = {};
   const ids: string[] = [];
   for (const m of [...(body.data ?? []), ...(body.models ?? [])]) {
     const id = modelId(m);
@@ -186,6 +201,8 @@ export async function probeServer(
     if (ctx) contexts[id] = ctx;
     const train = trainedContextOf(m);
     if (train) trained[id] = train;
+    const sees = visionOf(m);
+    if (sees !== undefined) vision[id] = sees;
   }
   const models = [...new Set(ids)].sort();
   const missing = models.filter((id) => !contexts[id]);
@@ -201,7 +218,88 @@ export async function probeServer(
       if (ctx) contexts[id] = ctx;
     }
   }
-  return { models, contexts };
+  const unknown = models.filter((id) => vision[id] === undefined);
+  if (unknown.length) {
+    const extra = await probeExtraVision(base, headers, unknown, fetchImpl);
+    for (const id of unknown) {
+      const sees = extra.byModel[id] ?? (models.length === 1 ? extra.server : undefined);
+      if (sees !== undefined) vision[id] = sees;
+    }
+  }
+  return { models, contexts, vision };
+}
+
+/**
+ * Whether a model entry says it can see images: `architecture.input_modalities` (llama.cpp,
+ * OpenRouter-style servers), `capabilities` (Ollama, llama.cpp's `multimodal`) or LM Studio's
+ * `type: "vlm"`. Undefined when the entry doesn't say.
+ */
+export function visionOf(m: unknown): boolean | undefined {
+  if (!m || typeof m !== "object") return undefined;
+  const o = m as Record<string, unknown>;
+  const arch = (o.architecture && typeof o.architecture === "object" ? o.architecture : {}) as {
+    input_modalities?: unknown;
+  };
+  if (Array.isArray(arch.input_modalities)) return arch.input_modalities.includes("image");
+  if (Array.isArray(o.capabilities)) {
+    return o.capabilities.includes("vision") || o.capabilities.includes("multimodal");
+  }
+  if (typeof o.type === "string" && ["vlm", "llm"].includes(o.type)) return o.type === "vlm";
+  return undefined;
+}
+
+/** Most models Shipmate asks Ollama about one by one. */
+const MAX_SHOW_CALLS = 20;
+
+/**
+ * Vision from servers' own endpoints, each optional: LM Studio's `/api/v0/models`, Ollama's
+ * `/api/show` per model, and llama.cpp's `/props` (`modalities.vision`, for the one loaded model).
+ */
+async function probeExtraVision(
+  base: string,
+  headers: Record<string, string>,
+  ids: string[],
+  fetchImpl: typeof fetch,
+): Promise<{ byModel: Record<string, boolean>; server?: boolean }> {
+  const root = base.replace(/\/v1$/, "");
+  const call = async (url: string, body?: unknown): Promise<unknown> => {
+    try {
+      const res = await fetchImpl(url, {
+        ...(body
+          ? {
+              method: "POST",
+              headers: { ...headers, "content-type": "application/json" },
+              body: JSON.stringify(body),
+            }
+          : { headers }),
+        signal: AbortSignal.timeout(5_000),
+      });
+      return res.ok ? await res.json() : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const [props, lmstudio, ...shown] = await Promise.all([
+    call(`${root}/props`),
+    call(`${root}/api/v0/models`),
+    ...ids.slice(0, MAX_SHOW_CALLS).map((model) => call(`${root}/api/show`, { model })),
+  ]);
+  const byModel: Record<string, boolean> = {};
+  const list = (lmstudio as { data?: unknown[] } | undefined)?.data;
+  for (const m of Array.isArray(list) ? list : []) {
+    const id = modelId(m);
+    const sees = visionOf(m);
+    if (id && sees !== undefined) byModel[id] = sees;
+  }
+  shown.forEach((info, i) => {
+    const id = ids[i];
+    const sees = visionOf(info);
+    if (id && sees !== undefined) byModel[id] = sees;
+  });
+  const modalities = (props as { modalities?: { vision?: unknown } } | undefined)?.modalities;
+  return typeof modalities?.vision === "boolean"
+    ? { byModel, server: modalities.vision }
+    : { byModel };
 }
 
 function modelId(m: unknown): string | undefined {

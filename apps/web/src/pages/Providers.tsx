@@ -365,6 +365,15 @@ function ProviderCard({
             </p>
           )}
           {owner && (
+            <PhotoSupport
+              provider={provider}
+              busy={busy !== null}
+              onSave={(vision) =>
+                void run("vision", () => api.updateProvider(provider.id, { vision }))
+              }
+            />
+          )}
+          {owner && (
             <ContextSize
               provider={provider}
               busy={busy !== null}
@@ -377,6 +386,43 @@ function ProviderCard({
         <ErrorText>{error}</ErrorText>
       </div>
     </Card>
+  );
+}
+
+/** What the server said about photos, in a word: yes, no, some, or not said. */
+function serverSaysPhotos(provider: ProviderDto): string {
+  const said = provider.models.map((m) => provider.modelVision?.[m]);
+  if (!said.length || said.every((v) => v === undefined)) return "not said";
+  if (said.every((v) => v === true)) return "yes";
+  if (said.every((v) => v === false)) return "no";
+  return "some";
+}
+
+/** Whether a self-hosted server's models get photos: the server's answer, or the owner's. */
+function PhotoSupport({
+  provider,
+  busy,
+  onSave,
+}: {
+  provider: ProviderDto;
+  busy: boolean;
+  onSave: (vision: boolean | null) => void;
+}) {
+  const value =
+    provider.vision === null || provider.vision === undefined ? "" : String(provider.vision);
+  return (
+    <SelectField
+      className="max-w-xs pt-2"
+      label="Can see photos"
+      hint="Yes sends photos straight to these models. No hands them to another model."
+      disabled={busy}
+      value={value}
+      onChange={(e) => onSave(e.target.value === "" ? null : e.target.value === "true")}
+    >
+      <option value="">Ask the server ({serverSaysPhotos(provider)})</option>
+      <option value="true">Yes</option>
+      <option value="false">No</option>
+    </SelectField>
   );
 }
 

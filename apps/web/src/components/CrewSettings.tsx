@@ -45,8 +45,11 @@ import {
 import {
   CLAUDE_CODE_PROVIDER,
   CODEX_PROVIDER,
+  CREW_DEFAULT,
   CURSOR_PROVIDER,
   GEMINI_PROVIDER,
+  groupByProvider,
+  providerLabel,
   providerOf,
 } from "../lib/models.js";
 import { useResource } from "../lib/useResource.js";
@@ -280,6 +283,60 @@ function Section({
   );
 }
 
+/**
+ * Which model answers messages with photos, shown on pi when this crew member's own model can't
+ * see images (or a pick is saved). Empty follows Settings → Photos.
+ */
+function PhotoModelField({
+  form,
+  models,
+  crewDefault,
+  readOnly,
+  patch,
+}: {
+  form: ManifestForm;
+  models: ModelOption[] | null;
+  crewDefault: string;
+  readOnly: boolean;
+  patch: (p: Partial<ManifestForm>) => void;
+}) {
+  if (!models) return null;
+  const runsOn = form.model === CREW_DEFAULT ? crewDefault : form.model;
+  const own = models.find((m) => m.ref === runsOn);
+  if (own?.images && !form.visionModel) return null;
+  const vision = models.filter((m) => m.images && m.available);
+  const groups = groupByProvider(vision);
+  return (
+    <SelectField
+      label="Model for photos"
+      disabled={readOnly}
+      value={form.visionModel}
+      onChange={(e) => patch({ visionModel: e.target.value })}
+      hint={
+        !vision.length
+          ? "None of your models can see photos. Add one on the Providers page."
+          : own?.images
+            ? "Its own model can see photos, so this isn't used now."
+            : "Its own model can't see photos, so this one answers messages that have them."
+      }
+    >
+      <option value="">Same as Settings → Photos</option>
+      {form.visionModel && !vision.some((m) => m.ref === form.visionModel) && (
+        <option value={form.visionModel}>{form.visionModel} (not available)</option>
+      )}
+      {[...groups].map(([provider, list]) => (
+        <optgroup key={provider} label={providerLabel(provider)}>
+          {list.map((m) => (
+            <option key={m.ref} value={m.ref}>
+              {m.name}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </SelectField>
+  );
+}
+
 function ManifestFields({
   crew,
   form,
@@ -476,6 +533,15 @@ function ManifestFields({
                       )
           }
         />
+        {running === "pi" && (
+          <PhotoModelField
+            form={form}
+            models={models}
+            crewDefault={crewDefault}
+            readOnly={readOnly}
+            patch={patch}
+          />
+        )}
         {codex && (
           <SelectField
             label="What Codex may do"

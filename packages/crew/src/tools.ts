@@ -41,6 +41,8 @@ export interface EditSpec {
   name?: string | undefined;
   role?: string | undefined;
   model?: string | undefined;
+  /** Model for photos when `model` can't see images; "" goes back to Settings → Photos. */
+  visionModel?: string | undefined;
   backend?: "pi" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli" | undefined;
   /** Merged into the current `cli` settings. */
   cli?:
@@ -407,6 +409,12 @@ export function captainTools(host: CaptainHost, user: ActingUser): ToolDefinitio
                 '"pi" (Shipmate with the instance providers), "claude-code-cli" (an owner\'s own Claude subscription), "codex-cli" (an owner\'s own ChatGPT plan through Codex; model codex/<id>), "cursor-cli" (an owner\'s own Cursor plan; model cursor/<slug>) or "gemini-cli" (the Gemini CLI on an owner\'s Gemini API key or Code Assist login; model gemini-cli/<id>)',
             },
           ),
+        ),
+        visionModel: Type.Optional(
+          Type.String({
+            description:
+              'pi only: provider/model-id from list_models that can see images, used for messages with photos when its own model cannot; "" uses the Photos setting',
+          }),
         ),
         cliModel: Type.Optional(
           Type.String({

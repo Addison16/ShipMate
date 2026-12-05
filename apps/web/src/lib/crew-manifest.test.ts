@@ -137,6 +137,14 @@ describe("helper agents and engine", () => {
     expect(form(out).helpers).toBe(true);
   });
 
+  it("sets and clears the model for photos", () => {
+    const yaml = "name: A\nrole: r\nmodel: local/strata\n";
+    expect(form(yaml).visionModel).toBe("");
+    const out = applyManifestForm(yaml, { ...form(yaml), visionModel: "openrouter/x/y" });
+    expect(out).toContain("visionModel: openrouter/x/y");
+    expect(applyManifestForm(out, { ...form(out), visionModel: "" })).not.toContain("visionModel");
+  });
+
   it("switches engines without leaving a model the engine cannot run", () => {
     const pi = form("name: A\nrole: r\nmodel: faux/m\n");
     expect(switchEngine(pi, "pi")).toEqual({});

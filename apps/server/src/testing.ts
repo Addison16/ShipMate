@@ -73,10 +73,10 @@ export async function testApp(
     modelsPath: join(dataDir, "models.json"),
     allowModelNetwork: false,
   });
-  // "m" sees images; "text-only" does not (photos in chat route to a vision model).
+  // "m" and "eyes" see images; "text-only" does not (photos in chat route to a vision model).
   const faux = fauxProvider({
     provider: "faux",
-    models: [{ id: "m" }, { id: "text-only", input: ["text"] }],
+    models: [{ id: "m" }, { id: "text-only", input: ["text"] }, { id: "eyes" }],
   });
   modelRuntime.registerNativeProvider(faux.provider);
   const app = await buildApp(config, {

@@ -271,6 +271,28 @@ describe.skipIf(!db)("files in chat", () => {
     // Restore the Captain for other tests.
     await api("PUT", "/api/crew/captain", { manifestYaml: yaml });
   });
+
+  it("uses the crew member's own model for photos before the Photos setting", async () => {
+    const yaml = (await api("GET", "/api/crew/captain")).json().crew.manifestYaml as string;
+    const own = await api("PUT", "/api/crew/captain", {
+      manifestYaml: yaml.replace(/^model: .*$/m, "model: faux/text-only\nvisionModel: faux/eyes"),
+    });
+    expect(own.statusCode).toBe(200);
+    expect((await api("PUT", "/api/settings", { visionModel: "faux/m" })).statusCode).toBe(200);
+
+    const conv = (await api("POST", "/api/conversations", {})).json().conversation;
+    const photo = (await upload(conv.id, PNG, "fridge.png", "image/png")).json().attachment;
+    seen.length = 0;
+    t.faux.setResponses([reply("A lemon.")]);
+    await sendAndWait(conv.id, "What is this?", [photo.id]);
+    expect(seen[0]).toMatchObject({ model: "eyes", images: 1 });
+    const messages = (await api("GET", `/api/conversations/${conv.id}/messages`)).json().messages;
+    const note = messages.find((m: { role: string }) => m.role === "system");
+    expect(note.content).toMatch(/\(faux\/eyes\) answers this message\. To pick another/);
+
+    await api("PUT", "/api/settings", { visionModel: "" });
+    await api("PUT", "/api/crew/captain", { manifestYaml: yaml });
+  });
   it("keeps a PDF whose text layer has NUL characters (Postgres text cannot hold them)", async () => {
     const conv = (await api("POST", "/api/conversations", {})).json().conversation;
     const me = (await api("GET", "/api/auth/me")).json().user;

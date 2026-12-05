@@ -69,6 +69,8 @@ export interface ManifestForm {
   name: string;
   role: string;
   model: string;
+  /** Model for photos when `model` can't see images; "" uses Settings → Photos. */
+  visionModel: string;
   backend: "pi" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
   codexSandbox: CodexSandbox;
   cursorMode: CursorMode;
@@ -120,6 +122,7 @@ export function readManifestForm(yaml: string): ReadResult {
       name: m.name,
       role: m.role,
       model: m.model,
+      visionModel: m.visionModel ?? "",
       backend: m.backend,
       codexSandbox: m.codex?.sandbox ?? "read-only",
       cursorMode: m.cursor?.mode ?? "read-only",
@@ -173,6 +176,7 @@ export function applyManifestForm(yaml: string, form: ManifestForm): string {
   scalar("name", form.name, old.name);
   scalar("role", form.role, old.role);
   scalar("model", form.model, old.model);
+  optional(["visionModel"], form.visionModel, old.visionModel);
   scalar("backend", form.backend, old.backend);
   if (form.codexSandbox !== old.codexSandbox) doc.setIn(["codex", "sandbox"], form.codexSandbox);
   if (form.cursorMode !== old.cursorMode) doc.setIn(["cursor", "mode"], form.cursorMode);

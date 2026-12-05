@@ -6,6 +6,16 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **OpenRouter models can run an agent.** An agent's settings refused any OpenRouter model
+  (like `openrouter/anthropic/claude-fable-5`), because their names have a second slash. They
+  save now, so an agent can run on any model you can pick for photos.
+- **Local models that can see photos get them.** Shipmate treated every model on your own
+  server as text-only, so photos went to another model even when yours has vision. It now asks
+  the server (Ollama, LM Studio and llama.cpp say), and each local provider on the Providers
+  page has **Can see photos**: Yes, No, or ask the server.
+- **Model for photos per agent.** When an agent's own model can't see photos (a local model,
+  say), its settings now show **Model for photos**. Pick the model that answers its messages
+  with photos, or leave it on Settings → Photos. The chat note says where to change it.
 - **Limit what a member can use.** Settings → Users now shows each person as a card. For a
   member, **Can use → Change** picks either all agents or only the ticked ones. The Assistant
   stays available to them, but it hands work only to the agents you ticked. The limit also

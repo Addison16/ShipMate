@@ -216,6 +216,18 @@ describe.skipIf(!db)("Shipmate server", () => {
     );
     const cleared = await api("PATCH", `/api/providers/${id}`, { contextWindow: null });
     expect(cleared.json().provider.contextWindow).toBeNull();
+    // Photos: a local model gets them once the owner says it can see them.
+    const sees = async () =>
+      (await api("GET", "/api/models"))
+        .json()
+        .models.find((m: { ref: string }) => m.ref === "ollama/qwen3:8b")?.images;
+    expect(ollama.json().provider).toMatchObject({ vision: null, modelVision: {} });
+    expect(await sees()).toBe(false);
+    const on = await api("PATCH", `/api/providers/${id}`, { vision: true });
+    expect(on.json().provider.vision).toBe(true);
+    expect(await sees()).toBe(true);
+    await api("PATCH", `/api/providers/${id}`, { vision: null });
+    expect(await sees()).toBe(false);
     const kinds = (await api("GET", "/api/providers")).json().kinds;
     expect(kinds.find((k: { kind: string }) => k.kind === "claude-code-cli").auth).toBe("external");
     const cli = await api("POST", "/api/providers", { kind: "claude-code-cli" });

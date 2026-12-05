@@ -8,12 +8,13 @@ export const DEFAULT_MODEL = "default";
 
 /**
  * A model reference in `provider/model` form, e.g. `anthropic/claude-sonnet-5-5`, or
- * {@link DEFAULT_MODEL}.
+ * {@link DEFAULT_MODEL}. The model id may hold slashes itself, as OpenRouter's do
+ * (`openrouter/anthropic/claude-fable-5`).
  */
 export const ModelRef = z
   .string()
   .regex(
-    /^(default|[a-z0-9-]+\/[A-Za-z0-9._:-]+)$/,
+    /^(default|[a-z0-9-]+(\/[A-Za-z0-9._:-]+)+)$/,
     'model must look like provider/model-id, or be "default"',
   );
 
@@ -144,6 +145,11 @@ export const CrewManifest = z.object({
   cursor: CursorCliSettings.optional(),
   /** Options for the gemini-cli backend. */
   gemini: GeminiCliSettings.optional(),
+  /**
+   * pi only: the model that answers a message with photos when `model` can't see images.
+   * Empty or missing uses Settings → Photos.
+   */
+  visionModel: z.union([ModelRef, z.literal("")]).optional(),
   /** Built-in pi tools this crew member may use. */
   tools: z.array(z.string().min(1)).default([]),
   /** MCP server ids from the catalog or custom servers. */

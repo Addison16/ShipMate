@@ -1646,6 +1646,7 @@ export class Bridge {
         // `model` is the one place a crew member's model lives: a Claude Code model given as
         // cliModel becomes `claude-code/<model>`, and cli.model is cleared so the two can't disagree.
         if (cli?.model) clean.model ??= `claude-code/${cli.model}`;
+        if (clean.visionModel) await this.#checkModel(clean.visionModel);
         if (clean.model !== undefined) {
           await this.#checkModel(clean.model);
           const provider = splitModelRef(clean.model)?.provider;
@@ -2375,7 +2376,7 @@ export class Bridge {
     await this.deps.openrouter?.checkBudget(`${own.provider}/${own.id}`);
     let restore: Model<Api> | undefined;
     if (images.length && !own.input.includes("image")) {
-      const vision = await this.#visionModel(own);
+      const vision = await this.#visionModel(own, folder.manifest.visionModel);
       if (vision) await this.deps.openrouter?.checkBudget(`${vision.provider}/${vision.id}`);
       if (
         vision &&
@@ -2388,7 +2389,11 @@ export class Bridge {
         try {
           await this.#note(
             conv,
-            `${crew.name}'s model can't see photos, so ${vision.name} (${vision.provider}/${vision.id}) answers this message.`,
+            `${crew.name}'s model can't see photos, so ${vision.name} (${vision.provider}/${vision.id}) answers this message. ${
+              this.deps.providers.isSelfHosted(own.provider)
+                ? "If it can, turn on Can see photos for its server on the Providers page."
+                : `To pick another, open ${crew.name}'s settings → Model for photos.`
+            }`,
           );
         } catch (err) {
           // The turn ends here, before the finally below that would switch back; the session
@@ -2925,7 +2930,8 @@ export class Bridge {
    * A model that can see images for a crew member whose `current` model cannot: the one picked
    * in Settings, else one from the same provider, else the default model, else any.
    */
-  async #visionModel(current: Model<Api>): Promise<Model<Api> | undefined> {
+  /** The model for a turn with photos: the crew member's own pick, then Settings → Photos. */
+  async #visionModel(current: Model<Api>, own?: string): Promise<Model<Api> | undefined> {
     const available = (await this.deps.providers.available()).filter((m) =>
       m.input.includes("image"),
     );
@@ -2935,6 +2941,7 @@ export class Bridge {
       return r ? available.find((m) => m.provider === r.provider && m.id === r.id) : undefined;
     };
     return (
+      (own ? byRef(own) : undefined) ??
       (settings.visionModel ? byRef(settings.visionModel) : undefined) ??
       available.find((m) => m.provider === current.provider) ??
       byRef(settings.defaultModel) ??

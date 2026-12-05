@@ -211,6 +211,13 @@
       "when": 1796402698390,
       "tag": "0029_member_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796507766919,
+      "tag": "0030_provider_vision",
+      "breakpoints": true
     }
   ]
 }

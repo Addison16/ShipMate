@@ -113,6 +113,7 @@ export class ProviderService {
       models?: string[] | undefined;
       contextWindow?: number | null | undefined;
       maxOutput?: number | null | undefined;
+      vision?: boolean | null | undefined;
     },
   ): Promise<ProviderDto> {
     const row = await this.#row(id);
@@ -128,6 +129,9 @@ export class ProviderService {
     }
     if (patch.maxOutput !== undefined && SELF_HOSTED_KINDS.includes(row.kind)) {
       values.maxOutput = patch.maxOutput;
+    }
+    if (patch.vision !== undefined && SELF_HOSTED_KINDS.includes(row.kind)) {
+      values.vision = patch.vision;
     }
     if (Object.keys(values).length) {
       await this.db.update(providers).set(values).where(eq(providers.id, id));
@@ -163,7 +167,7 @@ export class ProviderService {
     }
     await this.db
       .update(providers)
-      .set({ models: found.models, modelContexts: found.contexts })
+      .set({ models: found.models, modelContexts: found.contexts, modelVision: found.vision })
       .where(eq(providers.id, id));
     await this.sync();
     return found.models;
@@ -185,15 +189,21 @@ export class ProviderService {
     let changed = false;
     for (const row of rows) {
       try {
-        const { contexts } = await probeServer(
+        const { contexts, vision } = await probeServer(
           row.baseUrl ?? defaultBaseUrl(row.kind),
           await this.#key(row),
         );
         const merged = { ...row.modelContexts, ...contexts };
-        if (JSON.stringify(merged) === JSON.stringify(row.modelContexts)) continue;
+        const sees = { ...row.modelVision, ...vision };
+        if (
+          JSON.stringify(merged) === JSON.stringify(row.modelContexts) &&
+          JSON.stringify(sees) === JSON.stringify(row.modelVision)
+        ) {
+          continue;
+        }
         await this.db
           .update(providers)
-          .set({ modelContexts: merged })
+          .set({ modelContexts: merged, modelVision: sees })
           .where(eq(providers.id, row.id));
         changed = true;
       } catch {
@@ -219,6 +229,8 @@ export class ProviderService {
         contextWindow: r.contextWindow,
         modelContexts: r.modelContexts,
         maxOutput: r.maxOutput,
+        vision: r.vision,
+        modelVision: r.modelVision,
       });
     }
     return records;
@@ -336,6 +348,8 @@ function toDto(r: ProviderRow): ProviderDto {
     modelMaxOutputs: Object.fromEntries(
       r.models.map((m) => [m, localMaxTokens(localContextWindow(r, m), r.maxOutput)]),
     ),
+    vision: r.vision,
+    modelVision: r.modelVision,
     createdAt: r.createdAt.toISOString(),
   };
 }

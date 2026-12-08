@@ -76,6 +76,8 @@ can also pick a sandbox host in **Settings → Shipyard sandbox**, which overrid
 | `DOCKER_CERT_PATH` | unset | Folder with `ca.pem`, `cert.pem` and `key.pem`, e.g. `/data/sandbox-certs`. |
 | `SHIPMATE_SANDBOX_WORKSPACES` | unset | Where a remote sandbox host sees Shipmate's `workspaces` folder (shared over NFS), e.g. `/mnt/shipmate/workspaces`. |
 | `SHIPMATE_SANDBOX_IMAGE` | `node:22-bookworm` | Default sandbox image; each project can pick its own. |
+| `SHIPMATE_SBX_HOME` | `/data/sbx` | Where Docker Sandboxes (`sbx`, [experimental](vm-sandboxes.md#docker-sandboxes-sbx-experimental)) and its state live. `install-sbx` installs there. |
+| `SHIPMATE_SBX_PATH` | `$SHIPMATE_SBX_HOME/current/usr/bin/sbx` | The `sbx` program, if you put it elsewhere. |
 | `SHIPMATE_SANDBOX_RUNTIME` | unset | Container runtime for sandboxes, e.g. `kata` for a small VM each ([VM sandboxes](vm-sandboxes.md)). Settings → Shipyard sandbox → Isolation overrides it. |
 
 ## Models, voice and notifications

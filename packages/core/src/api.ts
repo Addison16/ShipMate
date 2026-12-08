@@ -1184,11 +1184,29 @@ export interface SandboxIsolationDto {
   available: SandboxRuntimeDto[];
   /** Set when a sandbox recently had to fall back to a normal container. */
   lastFallback: { at: string; project: string; reason: string } | null;
+  /** Docker Sandboxes (`sbx`): picked with runtime "docker-sandboxes". Experimental. */
+  sbx: SbxStatusDto;
+}
+export interface SbxStatusDto {
+  /** `install-sbx` has put the CLI in the data folder. */
+  installed: boolean;
+  version: string | null;
+  /** /dev/kvm is passed into the Shipmate container and usable. */
+  kvm: boolean;
+  /** Docker account name stored for sign-in (the token is never returned). */
+  username: string | null;
+  hasToken: boolean;
+  /** Network rule set inside the sandboxes. */
+  policy: "balanced" | "allow-all";
 }
 /** PUT /api/shipyard/sandbox/isolation. runtime "" or null: normal containers. */
 export interface UpdateSandboxIsolationRequest {
   runtime: string | null;
   fallback?: boolean;
+  /** Docker Sandboxes sign-in: account name and a personal access token ("" clears it). */
+  sbxUsername?: string;
+  sbxToken?: string;
+  sbxPolicy?: "balanced" | "allow-all";
 }
 /** POST /api/shipyard/sandbox/isolation/test: starts a throwaway sandbox with the runtime. */
 export interface SandboxIsolationCheckDto {

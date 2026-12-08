@@ -81,6 +81,16 @@ if ! as_postgres "$PGBIN/psql" -h "$SOCKET_DIR" -U shipmate -d postgres -tAc \
   as_postgres "$PGBIN/createdb" -h "$SOCKET_DIR" -U shipmate shipmate
 fi
 
+# The image moved from Debian 12 to 13, so the system library that Postgres reads
+# collations from changed version and Postgres warns on every connection. These databases use
+# C.UTF-8, whose order is plain code-point order in every version, so the stored version is just
+# brought up to date; nothing needs re-sorting.
+for db in $(as_postgres "$PGBIN/psql" -h "$SOCKET_DIR" -U shipmate -d postgres -tAc \
+  "select datname from pg_database where datallowconn and datcollate in ('C', 'POSIX', 'C.UTF-8', 'C.utf8') and datcollversion is distinct from pg_database_collation_actual_version(oid)" 2>/dev/null); do
+  as_postgres "$PGBIN/psql" -h "$SOCKET_DIR" -U shipmate -d postgres -qc \
+    "alter database \"$db\" refresh collation version" >/dev/null 2>&1 || true
+done
+
 export DATABASE_URL="postgres://shipmate@%2Frun%2Fpostgresql/shipmate"
 
 stop_db() { as_postgres "$PGBIN/pg_ctl" -D "$PGDATA" -m fast -w stop >/dev/null || true; }

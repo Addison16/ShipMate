@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api.js";
 import { formatBytes } from "../lib/backups.js";
 import { ACCEPT, attachmentUrl, fileProblem, filesApi, MAX_FILES } from "../lib/files.js";
+import { PictureViewer } from "./PictureViewer.js";
 import { cx, focusRing } from "./ui.js";
 
 /** Small line icons for the composer (decorative; buttons carry labels). */
@@ -107,16 +108,38 @@ export function useComposerFiles(conversationId: string) {
     setItems([]);
   }
 
+  /** Hand the uploaded files to a queued message; they leave the composer but stay uploaded. */
+  function take(): PendingFile[] {
+    const taken = itemsRef.current.filter((it) => it.state === "ready" && it.attachment);
+    setItems((list) => list.filter((it) => !taken.includes(it)));
+    return taken;
+  }
+
+  /** Put files from a queued message back in the composer (Edit). */
+  function restore(back: PendingFile[]) {
+    setItems((list) => [...back, ...list].slice(0, MAX_FILES));
+  }
+
   const ready = items.filter((it) => it.state === "ready" && it.attachment);
   return {
     items,
     add,
     remove,
     clear,
+    take,
+    restore,
     ids: ready.map((it) => it.attachment?.id as string),
     uploading: items.some((it) => it.state === "uploading"),
     full: items.length >= MAX_FILES,
   };
+}
+
+/** Let go of files that will not be sent after all: drop the preview and the upload. */
+export function discardPending(items: PendingFile[]) {
+  for (const it of items) {
+    if (it.preview) URL.revokeObjectURL(it.preview);
+    if (it.attachment) void filesApi.discard(it.attachment.id).catch(() => {});
+  }
 }
 
 /** The paperclip, and on phones a camera button that opens the camera directly. */
@@ -237,6 +260,7 @@ export function PendingFiles({
 
 /** Photos as thumbnails and other files as chips, on a sent message. */
 export function MessageFiles({ files, mine = true }: { files: AttachmentDto[]; mine?: boolean }) {
+  const [open, setOpen] = useState<number | null>(null);
   if (!files.length) return null;
   const images = files.filter((f) => f.kind === "image");
   const others = files.filter((f) => f.kind !== "image");
@@ -244,13 +268,13 @@ export function MessageFiles({ files, mine = true }: { files: AttachmentDto[]; m
     <div className={cx("flex flex-col gap-1.5", mine ? "items-end" : "items-start")}>
       {images.length > 0 && (
         <div className={cx("flex flex-wrap gap-1.5", mine ? "justify-end" : "justify-start")}>
-          {images.map((f) => (
-            <a
+          {images.map((f, i) => (
+            <button
               key={f.id}
-              href={attachmentUrl(f.id)}
-              target="_blank"
-              rel="noreferrer"
-              className={cx("block overflow-hidden rounded-xl", focusRing)}
+              type="button"
+              onClick={() => setOpen(i)}
+              aria-label={`Open picture ${f.name}`}
+              className={cx("block cursor-zoom-in overflow-hidden rounded-xl", focusRing)}
             >
               <img
                 src={attachmentUrl(f.id)}
@@ -258,9 +282,16 @@ export function MessageFiles({ files, mine = true }: { files: AttachmentDto[]; m
                 loading="lazy"
                 className="max-h-56 max-w-[min(16rem,70vw)] object-cover"
               />
-            </a>
+            </button>
           ))}
         </div>
+      )}
+      {open !== null && (
+        <PictureViewer
+          pictures={images.map((f) => ({ src: attachmentUrl(f.id), name: f.name }))}
+          start={open}
+          onClose={() => setOpen(null)}
+        />
       )}
       {others.map((f) => (
         <a

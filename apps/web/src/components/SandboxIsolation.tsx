@@ -9,6 +9,8 @@ import { useResource } from "../lib/useResource.js";
 import { Badge, Button, Card, ErrorText, Notice, SelectField, TextField } from "./ui.js";
 
 const GUIDE = "https://github.com/Addison16/ShipMate/blob/main/docs/vm-sandboxes.md";
+const DOCKER_TOKENS = "https://app.docker.com/";
+const DOCKER_TOKEN_DOCS = "https://docs.docker.com/security/access-tokens/personal-access-tokens/";
 const SBX_GUIDE = `${GUIDE}#docker-sandboxes-sbx-experimental`;
 const OTHER = "\u0000other";
 
@@ -340,6 +342,41 @@ function SbxPanel(p: {
         value={p.token}
         onChange={(e) => p.onToken(e.target.value)}
       />
+      <details className="text-sm text-slate-600 dark:text-slate-400">
+        <summary className="cursor-pointer">How do I get a token?</summary>
+        <p className="mt-2">Works the same on any computer or phone, in a web browser:</p>
+        <ol className="mt-1 list-decimal space-y-1 pl-5">
+          <li>
+            Sign in at{" "}
+            <a
+              className="text-accent-700 underline dark:text-accent-300"
+              href={DOCKER_TOKENS}
+              target="_blank"
+              rel="noreferrer"
+            >
+              app.docker.com
+            </a>{" "}
+            (free account is fine).
+          </li>
+          <li>Your picture (top right) → Account settings → Personal access tokens.</li>
+          <li>
+            Generate new token. Name it "Shipmate", keep the read-only default, and tick Sandboxes
+            access if it's offered.
+          </li>
+          <li>Copy the token (starts with dckr_pat_) and paste it above. Docker shows it once.</li>
+        </ol>
+        <p className="mt-1">
+          Your account name is the Docker ID shown on that page.{" "}
+          <a
+            className="text-accent-700 underline dark:text-accent-300"
+            href={DOCKER_TOKEN_DOCS}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Docker's guide
+          </a>
+        </p>
+      </details>
       <SelectField
         label="Internet from sandboxes"
         value={p.policy}
@@ -355,10 +392,7 @@ function SbxPanel(p: {
             Each project gets its own microVM with its own kernel, made by Docker's{" "}
             <code className="font-mono text-xs">sbx</code> tool inside Shipmate.
           </li>
-          <li>
-            Docker requires a Docker account. Make a token under Docker Hub → Account settings →
-            Personal access tokens. It is stored encrypted.
-          </li>
+          <li>Docker requires a Docker account. Your token is stored encrypted.</li>
           <li>
             "Common sites only" is Docker's Balanced rules: package managers, code hosts and AI
             services.

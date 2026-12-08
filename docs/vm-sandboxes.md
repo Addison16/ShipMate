@@ -59,10 +59,18 @@ What it needs:
 
    It downloads the `docker-sbx` package from Docker's own apt repository and checks it against
    Docker's checksum. Run it again to update.
-4. **A Docker account.** `sbx` won't run without one. Make a personal access token in Docker
-   Hub → Account settings → Personal access tokens, then enter your Docker account name and
-   the token under **Isolation** and press **Save**. Shipmate signs in straight away and
-   stores the token encrypted.
+4. **A Docker account.** `sbx` won't run without one (a free account works). Make a personal
+   access token in any web browser, on any computer or phone:
+   1. Sign in at [app.docker.com](https://app.docker.com/) (verify your email first if asked).
+   2. Select your picture (top right) → **Account settings** → **Personal access tokens**.
+   3. **Generate new token**. Name it "Shipmate", keep the read-only default, and tick
+      Sandboxes access if it's offered.
+   4. Copy the token (it starts with `dckr_pat_`). Docker shows it only once.
+
+   Then enter your Docker ID and the token under **Isolation** and press **Save**. Shipmate
+   signs in straight away and stores the token encrypted. Sources: Docker's
+   [Personal access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/)
+   and [`sbx login`](https://docs.docker.com/reference/cli/sbx/login/) docs.
 5. Press **Test**. It starts a throwaway microVM and checks that it reports its own kernel.
 
 How it behaves:

@@ -324,14 +324,19 @@ export class ShipyardService implements WorkspaceProvider {
         const choice = await this.isolation.resolve();
         if (choice.runtime !== DOCKER_SANDBOXES) return docker.exec(command, cwd, options);
         const row = await this.row(projectId);
+        let prepared = false;
         try {
           await this.#ensureSbx(row);
+          prepared = true;
+          return await sbx.exec(command, cwd, options);
         } catch (err) {
-          if (!choice.fallback) throw err;
+          // Falls back when the VM couldn't start, or sbx itself failed (SbxError, e.g. exit
+          // 125). A command that ran and failed, timed out or was cancelled is not retried.
+          const sbxFailed = !prepared || err instanceof SbxError;
+          if (!choice.fallback || !sbxFailed || options.signal?.aborted) throw err;
           this.#sbxFellBack(row, err);
           return docker.exec(command, cwd, options);
         }
-        return sbx.exec(command, cwd, options);
       },
     };
   }
@@ -579,8 +584,11 @@ export class ShipyardService implements WorkspaceProvider {
     if (await this.isolation.usesSbx()) {
       const name = sbxName(row.slug);
       try {
-        if (action === "stop") await this.sbx.stop(name);
-        else {
+        if (action === "stop") {
+          await this.sbx.stop(name);
+          // A project that fell back may also have a normal container running: stop that too.
+          await this.#stopDockerSandbox(row).catch(() => {});
+        } else {
           if (action === "reset") await this.sbx.remove(name);
           await this.#ensureSbx(row);
         }
@@ -594,15 +602,22 @@ export class ShipyardService implements WorkspaceProvider {
     await this.#assertDocker();
     await this.#locked(`sandbox:${row.id}`, async () => {
       if (action === "start") await this.#ensureSandboxUnlocked(row);
-      else if (action === "stop") {
-        const c = await this.docker.inspectContainer(containerName(row));
-        if (c && c.labels[LABEL] === row.id) await this.docker.stopContainer(c.id);
-      } else {
+      else if (action === "stop") await this.#stopDockerSandboxUnlocked(row);
+      else {
         await this.#removeSandbox(row);
         await this.#ensureSandboxUnlocked(row);
       }
     });
     return this.get(user, id);
+  }
+
+  #stopDockerSandbox(row: ProjectRow): Promise<void> {
+    return this.#locked(`sandbox:${row.id}`, () => this.#stopDockerSandboxUnlocked(row));
+  }
+
+  async #stopDockerSandboxUnlocked(row: ProjectRow): Promise<void> {
+    const c = await this.docker.inspectContainer(containerName(row));
+    if (c && c.labels[LABEL] === row.id) await this.docker.stopContainer(c.id);
   }
 
   /** Start (creating if needed) the project's sandbox; returns the container id. */

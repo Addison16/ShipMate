@@ -967,6 +967,13 @@ describe.skipIf(!db)("Shipmate phase 3: the Shipyard", () => {
       (await api("GET", "/api/shipyard/sandbox/isolation")).json().isolation.lastFallback,
     ).toMatchObject({ project: "garden-notes" });
 
+    // Stop also stops a fallback container, and still works when Docker can't be reached.
+    const stopped = await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, {
+      action: "stop",
+    });
+    expect(stopped.statusCode).toBe(200);
+    expect(sbxState().calls.some((c: { args: string[] }) => c.args.includes("stop"))).toBe(true);
+
     // Clearing the token signs out.
     const cleared = (
       await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: null, sbxToken: "" })

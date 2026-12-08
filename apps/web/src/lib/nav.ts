@@ -340,7 +340,17 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     hint: "Where the crew's code runs",
     icon: "sandbox",
     access: "owner",
-    keywords: ["docker", "podman", "socket", "container", "tls"],
+    keywords: [
+      "docker",
+      "podman",
+      "socket",
+      "container",
+      "tls",
+      "vm",
+      "kata",
+      "isolation",
+      "gvisor",
+    ],
   },
   {
     id: "users",

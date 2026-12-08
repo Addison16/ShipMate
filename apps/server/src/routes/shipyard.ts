@@ -43,6 +43,11 @@ const SandboxEndpoint = z.object({
   workspacesPath: z.string().max(500).optional(),
 });
 
+const Isolation = z.object({
+  runtime: z.string().trim().max(100).nullable().optional(),
+  fallback: z.boolean().optional(),
+});
+
 type Id = { Params: { id: string } };
 
 export async function shipyardRoutes(app: FastifyInstance, s: Services) {
@@ -78,6 +83,38 @@ export async function shipyardRoutes(app: FastifyInstance, s: Services) {
     requireRole(req.user, "owner");
     const body = strip(SandboxEndpoint.parse(req.body)) as UpdateSandboxEndpointRequest;
     return { check: await y.endpoints.test(body) };
+  });
+
+  // How strongly sandboxes are walled off: normal containers or a VM runtime such as Kata.
+  app.get("/api/shipyard/sandbox/isolation", async (req) => {
+    requireRole(req.user, "owner");
+    return { isolation: await y.getIsolation() };
+  });
+
+  app.put("/api/shipyard/sandbox/isolation", async (req) => {
+    requireRole(req.user, "owner");
+    const body = Isolation.parse(req.body);
+    const isolation = await y.setIsolation({
+      runtime: body.runtime ?? null,
+      ...(body.fallback !== undefined ? { fallback: body.fallback } : {}),
+    });
+    await s.audit.record({
+      userId: req.user.id,
+      crewMemberId: null,
+      action: "shipyard.isolation",
+      summary: isolation.runtime
+        ? `Set Shipyard sandboxes to use the ${isolation.runtime} runtime`
+        : "Set Shipyard sandboxes to normal containers",
+      decision: null,
+      detail: { runtime: isolation.runtime, fallback: isolation.fallback },
+    });
+    return { isolation };
+  });
+
+  app.post("/api/shipyard/sandbox/isolation/test", async (req) => {
+    requireRole(req.user, "owner");
+    const body = Isolation.parse(req.body ?? {});
+    return { check: await y.testIsolation(body.runtime ?? null) };
   });
 
   app.post("/api/shipyard/projects", async (req) => {

@@ -6,6 +6,12 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Sandboxes in their own VM.** Settings → Shipyard sandbox → **Isolation** can run each
+  project's sandbox in a small VM with its own kernel, using a runtime on your Docker host
+  such as Kata Containers (or gVisor). **Test** checks it really gets its own kernel. If the VM
+  can't start, the sandbox runs as a normal container and Health says so (untick the box to
+  make that an error). Guide: [docs/vm-sandboxes.md](docs/vm-sandboxes.md), which also says why
+  Docker's own Sandboxes (`sbx`) don't fit Unraid yet. Env: `SHIPMATE_SANDBOX_RUNTIME`.
 - **OpenRouter models can run an agent.** An agent's settings refused any OpenRouter model
   (like `openrouter/anthropic/claude-fable-5`), because their names have a second slash. They
   save now, so an agent can run on any model you can pick for photos.

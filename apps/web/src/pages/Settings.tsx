@@ -15,6 +15,7 @@ import { PetSettings } from "../components/PetSettings.js";
 import { PhotoSettings } from "../components/PhotoSettings.js";
 import { ProfileSettings } from "../components/ProfileSettings.js";
 import { PushSettings } from "../components/PushSettings.js";
+import { SandboxIsolation } from "../components/SandboxIsolation.js";
 import { SandboxSettings } from "../components/SandboxSettings.js";
 import { TerminalSettings } from "../components/TerminalSettings.js";
 import { TwoStepSettings } from "../components/TwoStepSettings.js";
@@ -111,6 +112,7 @@ export function SettingsPage({ section }: { section: string }) {
       return (
         <SettingsSectionPage title="Shipyard sandbox" ownerOnly>
           <SandboxSettings />
+          <SandboxIsolation />
         </SettingsSectionPage>
       );
     case "sign-in":

@@ -10,6 +10,7 @@ import type { ProjectDto, ServerEvent } from "@shipmate/core";
 import { conversations, projectEvents, secrets } from "@shipmate/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { muxFrame } from "./shipyard/docker.js";
 import { testApp } from "./testing.js";
 
 /** Its own database: the Shipyard suite wipes it, so it never shares one with other suites. */
@@ -664,6 +665,200 @@ describe.skipIf(!db)("Shipmate phase 3: the Shipyard", () => {
       (await api("PATCH", `/api/shipyard/projects/${gp.id}`, { name: "Acme App" })).json().project
         .name,
     ).toBe("Acme App");
+  });
+
+  it("runs sandboxes in a VM runtime when picked, and falls back to a normal container", async () => {
+    // A fake engine: "kata" is listed but cannot start (no /dev/kvm); "runsc" works.
+    const created: Array<{ name: string; runtime: string | null; labels: Record<string, string> }> =
+      [];
+    const containers = new Map<
+      string,
+      { name: string; runtime: string | null; running: boolean; labels: Record<string, string> }
+    >();
+    let n = 0;
+    const kernelOf = (rt: string | null) => (rt === "runsc" ? "4.4.0" : "6.18.0-host");
+    const fake = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+      const url = req.url ?? "";
+      const send = (status: number, payload: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
+      };
+      if (url === "/_ping") return res.end("OK");
+      if (url === "/v1.41/version") return send(200, { Version: "27.3.1", ApiVersion: "1.41" });
+      if (url === "/v1.41/info") {
+        return send(200, {
+          Runtimes: { runc: {}, "io.containerd.runc.v2": {}, kata: {}, runsc: {} },
+          DefaultRuntime: "runc",
+          KernelVersion: "6.18.0-host",
+        });
+      }
+      if (url.startsWith("/v1.41/images/")) return send(200, {});
+      let m = /^\/v1\.41\/containers\/create\?name=(.+)$/.exec(url);
+      if (m) {
+        const name = decodeURIComponent(m[1] as string);
+        if ([...containers.values()].some((c) => c.name === name)) {
+          return send(409, { message: "Conflict. The container name is already in use" });
+        }
+        const id = `c${++n}`;
+        const runtime = body.HostConfig?.Runtime ?? null;
+        containers.set(id, { name, runtime, running: false, labels: body.Labels ?? {} });
+        created.push({ name, runtime, labels: body.Labels ?? {} });
+        return send(201, { Id: id });
+      }
+      const find = (key: string) =>
+        containers.get(key) ? key : [...containers].find(([, c]) => c.name === key)?.[0];
+      m = /^\/v1\.41\/containers\/([^/?]+)\/start$/.exec(url);
+      if (m) {
+        const c = containers.get(find(decodeURIComponent(m[1] as string)) ?? "");
+        if (!c) return send(404, { message: "no such container" });
+        if (c.runtime === "kata") {
+          return send(500, {
+            message:
+              "failed to create task for container: Could not access KVM kernel module: /dev/kvm: No such file or directory",
+          });
+        }
+        c.running = true;
+        return send(204, {});
+      }
+      m = /^\/v1\.41\/containers\/([^/?]+)\/json$/.exec(url);
+      if (m) {
+        const id = find(decodeURIComponent(m[1] as string));
+        const c = id ? containers.get(id) : undefined;
+        if (!c) return send(404, { message: "no such container" });
+        return send(200, {
+          Id: id,
+          Name: `/${c.name}`,
+          Config: { Image: "node:22-bookworm", Labels: c.labels },
+          State: { Running: c.running },
+          Mounts: [],
+        });
+      }
+      m = /^\/v1\.41\/containers\/([^/?]+)\?/.exec(url);
+      if (m && req.method === "DELETE") {
+        const id = find(decodeURIComponent(m[1] as string));
+        if (id) containers.delete(id);
+        return send(id ? 204 : 404, {});
+      }
+      m = /^\/v1\.41\/containers\/([^/?]+)\/exec$/.exec(url);
+      if (m) return send(201, { Id: `x-${m[1]}` });
+      m = /^\/v1\.41\/exec\/x-([^/]+)\/start$/.exec(url);
+      if (m) {
+        res.writeHead(200, { "Content-Type": "application/vnd.docker.raw-stream" });
+        return res.end(
+          muxFrame(1, `${kernelOf(containers.get(m[1] as string)?.runtime ?? null)}\n`),
+        );
+      }
+      if (/^\/v1\.41\/exec\/[^/]+\/json$/.test(url))
+        return send(200, { Running: false, ExitCode: 0 });
+      send(404, { message: `fake engine: ${req.method} ${url}` });
+    });
+    const sock = join(root, "vm-engine.sock");
+    await new Promise<void>((r) => fake.listen(sock, r));
+    try {
+      await api("PUT", "/api/shipyard/sandbox", { mode: "socket", socketPath: sock });
+      expect(
+        (await api("GET", "/api/shipyard/sandbox/isolation", undefined, memberCookie)).statusCode,
+      ).toBe(403);
+      const before = (await api("GET", "/api/shipyard/sandbox/isolation")).json().isolation;
+      expect(before).toMatchObject({ runtime: null, fallback: true, lastFallback: null });
+      expect(before.available).toEqual([
+        { name: "kata", label: "Small VM per sandbox (Kata Containers)", kind: "vm" },
+        { name: "runsc", label: "gVisor (own sandboxed kernel)", kind: "gvisor" },
+      ]);
+      expect(
+        (await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata; rm -rf /" }))
+          .statusCode,
+      ).toBe(400);
+
+      // Test: a runtime that works reports its own kernel; the broken one says why.
+      const good = (
+        await api("POST", "/api/shipyard/sandbox/isolation/test", { runtime: "runsc" })
+      ).json().check;
+      expect(good).toMatchObject({
+        ok: true,
+        ownKernel: true,
+        sandboxKernel: "4.4.0",
+        hostKernel: "6.18.0-host",
+      });
+      const bad = (
+        await api("POST", "/api/shipyard/sandbox/isolation/test", { runtime: "kata" })
+      ).json().check;
+      expect(bad.ok).toBe(false);
+      expect(bad.error).toContain("/dev/kvm");
+      expect([...containers.values()]).toEqual([]); // test sandboxes are removed
+
+      // Pick Kata: it cannot start here, so the project gets a normal container instead.
+      const saved = (
+        await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata" })
+      ).json().isolation;
+      expect(saved).toMatchObject({ runtime: "kata", fallback: true });
+      created.length = 0;
+      expect(
+        (await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" }))
+          .statusCode,
+      ).toBe(200);
+      expect(created.map((c) => c.runtime)).toEqual(["kata", null]);
+      expect(created[1]?.labels).toMatchObject({
+        "shipmate.runtime": "kata",
+        "shipmate.runtime-fallback": "1",
+      });
+      const status = (await api("GET", "/api/shipyard")).json().status;
+      expect(status.runtime).toBe("kata");
+      expect(status.runtimeFallback).toContain("garden-notes");
+      expect(
+        (await api("GET", "/api/shipyard/sandbox/isolation")).json().isolation.lastFallback,
+      ).toMatchObject({ project: "garden-notes" });
+      // While it runs, the fallback sandbox is kept (no rebuild on every command).
+      created.length = 0;
+      await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" });
+      expect(created).toEqual([]);
+
+      // Switch to gVisor: the sandbox is rebuilt with it on next use.
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "runsc" });
+      await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" });
+      expect(created.map((c) => c.runtime)).toEqual(["runsc"]);
+      expect(created[0]?.labels["shipmate.runtime-fallback"]).toBeUndefined();
+
+      // Fallback off while a fallback sandbox runs: it is rebuilt, and the strict rule applies.
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata" });
+      await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" });
+      expect([...containers.values()][0]?.labels["shipmate.runtime-fallback"]).toBe("1");
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata", fallback: false });
+      const rebuilt = await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, {
+        action: "start",
+      });
+      expect(rebuilt.statusCode).toBe(502);
+      // The failed VM container is not left behind.
+      expect([...containers.values()]).toEqual([]);
+      // Fallback back on: the next start falls back cleanly.
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata", fallback: true });
+      expect(
+        (await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" }))
+          .statusCode,
+      ).toBe(200);
+      expect([...containers.values()].map((c) => c.runtime)).toEqual([null]);
+
+      // Fallback off: a runtime that cannot start is an error, not a quiet downgrade.
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata", fallback: false });
+      const strict = await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, {
+        action: "start",
+      });
+      expect(strict.statusCode).toBe(502);
+      expect(strict.json().error ?? strict.body).toContain("/dev/kvm");
+
+      // Back to normal containers.
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: null });
+      created.length = 0;
+      await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" });
+      expect(created.map((c) => c.runtime)).toEqual([null]);
+    } finally {
+      await api("PUT", "/api/shipyard/sandbox", { mode: "env" });
+      fake.closeAllConnections();
+      await new Promise((r) => fake.close(r));
+    }
   });
 
   it("deletes projects (admin only) and keeps the workspace", async () => {

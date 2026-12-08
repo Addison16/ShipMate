@@ -489,7 +489,7 @@ async function bridges(d: HealthDeps): Promise<Check[]> {
 
 async function sandbox(d: HealthDeps): Promise<Check[]> {
   const s = await d.sandbox();
-  return [
+  const out = [
     check(
       "sandbox",
       "Shipyard",
@@ -501,6 +501,21 @@ async function sandbox(d: HealthDeps): Promise<Check[]> {
       "Only the Shipyard and one-click updates need it.",
     ),
   ];
+  if (s.available && s.runtime) {
+    out.push(
+      check(
+        "sandbox-runtime",
+        "Shipyard",
+        "Sandbox isolation",
+        s.runtimeFallback ? "warn" : "ok",
+        s.runtimeFallback
+          ? `The ${s.runtime} runtime failed, so a normal container was used (${s.runtimeFallback})`
+          : `Sandboxes use the ${s.runtime} runtime`,
+        "Settings → Sandbox → Isolation has a Test button.",
+      ),
+    );
+  }
+  return out;
 }
 
 async function disk(d: HealthDeps): Promise<Check[]> {

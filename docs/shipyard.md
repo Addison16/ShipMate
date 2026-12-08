@@ -91,6 +91,8 @@ secrets. Git credentials never enter the sandbox: pushing and GitHub calls happe
 behind approval gates. If no sandbox engine is reachable, the Shipyard says "Code cannot run
 right now" and nothing runs at all; code never runs outside a sandbox.
 
+For a stronger wall, each sandbox can run in its own small VM: see [VM sandboxes](vm-sandboxes.md).
+
 Agents on the Claude Code engine (your Claude subscription) can work on projects too. Claude Code
 reads and edits the project's files itself, but its own shell is turned off there: every command
 goes through Shipmate's sandboxed `bash` tool, behind the same approvals. It also ignores the

@@ -133,6 +133,29 @@ export class DockerClient {
     };
   }
 
+  /**
+   * Runtimes the engine knows (GET /info), its default, and the host kernel. Shim runtimes
+   * such as `io.containerd.kata.v2` work without being listed here.
+   */
+  async info(timeoutMs = 5000): Promise<{
+    runtimes: string[];
+    defaultRuntime: string;
+    kernelVersion: string;
+  }> {
+    const res = await this.#call("GET", "/info", undefined, timeoutMs);
+    ensureOk(res, "read its info");
+    const i = json(res) as {
+      Runtimes?: Record<string, unknown> | null;
+      DefaultRuntime?: string;
+      KernelVersion?: string;
+    };
+    return {
+      runtimes: Object.keys(i.Runtimes ?? {}).sort(),
+      defaultRuntime: i.DefaultRuntime ?? "runc",
+      kernelVersion: i.KernelVersion ?? "",
+    };
+  }
+
   /** An HTTP request to the engine, over the socket or TCP (TLS when certificates are set). */
   #request(
     options: {

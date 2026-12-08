@@ -250,6 +250,7 @@ export async function createServices(
     dockerEndpoint: endpointFromEnv(),
     sandboxWorkspaces: process.env.SHIPMATE_SANDBOX_WORKSPACES || undefined,
     sandboxImage: process.env.SHIPMATE_SANDBOX_IMAGE || undefined,
+    sandboxRuntime: process.env.SHIPMATE_SANDBOX_RUNTIME || undefined,
     publicUrl: config.SHIPMATE_URL,
     githubApi: process.env.SHIPMATE_GITHUB_API || undefined,
     githubWeb: process.env.SHIPMATE_GITHUB_URL || undefined,

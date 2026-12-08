@@ -15,11 +15,14 @@ import type {
   ProjectDto,
   ProjectEventDto,
   PullRequestDto,
+  SandboxIsolationCheckDto,
+  SandboxIsolationDto,
   ShipyardFlow,
   ShipyardStatusDto,
   StartFlowRequest,
   UpdateProjectRequest,
   UpdateSandboxEndpointRequest,
+  UpdateSandboxIsolationRequest,
 } from "@shipmate/core";
 import type { CrewFolder } from "@shipmate/crew";
 import { conversations, type Db, projectEvents, projects, secrets, users } from "@shipmate/db";
@@ -51,6 +54,7 @@ import {
   remoteDefaultBranch,
 } from "./git.js";
 import { GITHUB_API, GITHUB_WEB, GitHubClient, GitHubError } from "./github.js";
+import { IsolationStore, probeRuntime, runtimeError, validRuntime } from "./isolation.js";
 import { ShipyardJobs } from "./jobs.js";
 import {
   type Any,
@@ -71,6 +75,9 @@ export const DOCKER_UNAVAILABLE =
 const PR_OPENED = "shipmate.pr_opened";
 const PR_FOLLOWED = "shipmate.pr_followed";
 const LABEL = "shipmate.project";
+/** The runtime the sandbox was asked for ("" = normal), and whether it fell back to normal. */
+const RUNTIME_LABEL = "shipmate.runtime";
+const FALLBACK_LABEL = "shipmate.runtime-fallback";
 
 export interface ShipyardOptions {
   db: Db;
@@ -87,6 +94,8 @@ export interface ShipyardOptions {
   /** The workspaces folder as the environment's sandbox host sees it (SHIPMATE_SANDBOX_WORKSPACES). */
   sandboxWorkspaces?: string | undefined;
   sandboxImage?: string | undefined;
+  /** Container runtime for sandboxes from the environment (SHIPMATE_SANDBOX_RUNTIME), e.g. kata. */
+  sandboxRuntime?: string | undefined;
   /** Public base URL, for webhook URLs. */
   publicUrl: string;
   githubApi?: string | undefined;
@@ -111,6 +120,7 @@ export class ShipyardService implements WorkspaceProvider {
   /** The workspaces folder as the sandbox host sees it, when set. */
   #sandboxWorkspaces: string | null;
   readonly endpoints: SandboxEndpointStore;
+  readonly isolation: IsolationStore;
   readonly jobs: ShipyardJobs;
   readonly sandboxImage: string;
   #locks = new Map<string, Promise<unknown>>();
@@ -122,6 +132,7 @@ export class ShipyardService implements WorkspaceProvider {
     this.#docker = new DockerClient(o.dockerEndpoint);
     this.#sandboxWorkspaces = o.sandboxWorkspaces || null;
     this.sandboxImage = o.sandboxImage || DEFAULT_SANDBOX_IMAGE;
+    this.isolation = new IsolationStore(o.settings, o.sandboxRuntime);
     this.endpoints = new SandboxEndpointStore(o.db, o.settings, o.vault, {
       endpoint: o.dockerEndpoint,
       workspacesPath: o.sandboxWorkspaces || null,
@@ -165,6 +176,22 @@ export class ShipyardService implements WorkspaceProvider {
     return this.getEndpoint();
   }
 
+  async getIsolation(): Promise<SandboxIsolationDto> {
+    return this.isolation.dto(this.#docker);
+  }
+
+  async setIsolation(req: UpdateSandboxIsolationRequest): Promise<SandboxIsolationDto> {
+    await this.isolation.save(req);
+    return this.getIsolation();
+  }
+
+  /** Start a throwaway sandbox with the runtime to see whether it works and has its own kernel. */
+  async testIsolation(runtime: string | null | undefined): Promise<SandboxIsolationCheckDto> {
+    const name = validRuntime(runtime);
+    await this.#assertDocker();
+    return probeRuntime(this.#docker, name, this.sandboxImage);
+  }
+
   /** Is the sandbox engine reachable? Never throws (the health page calls this). */
   checkSandbox(): Promise<SandboxCheck> {
     return checkSandbox(this.#docker);
@@ -174,11 +201,15 @@ export class ShipyardService implements WorkspaceProvider {
 
   async status(): Promise<ShipyardStatusDto> {
     const check = await this.checkSandbox();
+    const choice = await this.isolation.resolve().catch(() => null);
+    const fell = this.isolation.lastFallback;
     return {
       available: check.ok,
       reason: check.ok ? null : `Cannot reach a sandbox engine: ${check.error}.`,
       sandboxImage: this.sandboxImage,
       endpoint: check.endpoint,
+      runtime: choice?.runtime ?? null,
+      runtimeFallback: fell ? `${fell.project}: ${fell.reason}` : null,
     };
   }
 
@@ -400,6 +431,7 @@ export class ShipyardService implements WorkspaceProvider {
   async #ensureSandboxUnlocked(row: ProjectRow): Promise<string> {
     await this.#assertDocker();
     const name = containerName(row);
+    const { runtime, fallback } = await this.isolation.resolve();
     const existing = await this.docker.inspectContainer(name);
     if (existing) {
       if (existing.labels[LABEL] !== row.id) {
@@ -412,6 +444,13 @@ export class ShipyardService implements WorkspaceProvider {
             `a container named ${name} exists that Shipmate did not create; remove or rename it`,
           );
         }
+      } else if (
+        (existing.labels[RUNTIME_LABEL] ?? "") !== (runtime ?? "") ||
+        (existing.labels[FALLBACK_LABEL] === "1" && !existing.running)
+      ) {
+        // The isolation setting changed, or a fallback sandbox stopped: build it again so the
+        // chosen runtime gets another try. The workspace is a bind mount, so no work is lost.
+        await this.docker.removeContainer(existing.id);
       } else {
         if (!existing.running) await this.docker.startContainer(existing.id);
         return existing.id;
@@ -421,12 +460,27 @@ export class ShipyardService implements WorkspaceProvider {
     mkdirSync(this.workspace(row), { recursive: true });
     try {
       await this.docker.ensureImage(image);
-      const id = await this.docker.createContainer(
-        name,
-        sandboxSpec(row.id, image, await this.#bindSource(row)),
-      );
-      await this.docker.startContainer(id);
-      return id;
+      const bind = await this.#bindSource(row);
+      const start = async (rt: string | null, fellBack: boolean) => {
+        const id = await this.docker.createContainer(
+          name,
+          sandboxSpec(row.id, image, bind, { runtime: rt, wanted: runtime, fellBack }),
+        );
+        await this.docker.startContainer(id);
+        return id;
+      };
+      if (!runtime) return await start(null, false);
+      try {
+        return await start(runtime, false);
+      } catch (err) {
+        if (!fallback || !(err instanceof DockerError)) throw err;
+        // A created-but-unstartable container keeps the name; clear it first.
+        await this.docker.removeContainer(name).catch(() => {});
+        const reason = runtimeError(err, runtime);
+        console.warn(`[shipyard] ${row.slug}: ${reason} Using a normal container instead.`);
+        this.isolation.noteFallback(row.slug, reason);
+        return await start(null, true);
+      }
     } catch (err) {
       if (err instanceof DockerError) throw new HttpError(502, err.message);
       throw err;
@@ -1189,12 +1243,25 @@ export function containerName(row: Pick<ProjectRow, "slug">) {
 }
 
 /** The sandbox container: the workspace and nothing else from Shipmate. */
-export function sandboxSpec(projectId: string, image: string, bindSource: string) {
+export function sandboxSpec(
+  projectId: string,
+  image: string,
+  bindSource: string,
+  isolation: { runtime: string | null; wanted: string | null; fellBack: boolean } = {
+    runtime: null,
+    wanted: null,
+    fellBack: false,
+  },
+) {
   return {
     Image: image,
     Cmd: ["sleep", "infinity"],
     WorkingDir: SANDBOX_WORKDIR,
-    Labels: { [LABEL]: projectId },
+    Labels: {
+      [LABEL]: projectId,
+      [RUNTIME_LABEL]: isolation.wanted ?? "",
+      ...(isolation.fellBack ? { [FALLBACK_LABEL]: "1" } : {}),
+    },
     // Lets git inside the sandbox use a workspace owned by another uid; no Shipmate values.
     Env: ["GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*"],
     Tty: false,
@@ -1203,6 +1270,7 @@ export function sandboxSpec(projectId: string, image: string, bindSource: string
       Init: true,
       SecurityOpt: ["no-new-privileges"],
       RestartPolicy: { Name: "no" },
+      ...(isolation.runtime ? { Runtime: isolation.runtime } : {}),
     },
   };
 }

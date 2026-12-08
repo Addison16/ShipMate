@@ -1115,6 +1115,10 @@ export interface ShipyardStatusDto {
   sandboxImage: string;
   /** Where sandboxes run, e.g. "unix:///var/run/docker.sock" or "tcp://nas.lan:2376 (TLS)". */
   endpoint: string;
+  /** The container runtime new sandboxes use (e.g. "kata"); null = normal containers. */
+  runtime?: string | null;
+  /** Set when a sandbox recently fell back to a normal container. */
+  runtimeFallback?: string | null;
 }
 /**
  * Where the Shipyard starts sandboxes (owner only). The environment (DOCKER_HOST,
@@ -1155,6 +1159,46 @@ export interface SandboxCheckDto {
   error: string | null;
   /** Things that work but deserve a second look (no TLS, no workspaces path). */
   warnings: string[];
+}
+/** A container runtime the sandbox engine offers, in plain words. */
+export interface SandboxRuntimeDto {
+  /** The engine's name for it, e.g. "kata" or "runsc". */
+  name: string;
+  /** "Small VM per sandbox (Kata Containers)", "gVisor", or the name itself. */
+  label: string;
+  /** vm: own kernel in a VM; gvisor: own user-space kernel; other: unknown. */
+  kind: "vm" | "gvisor" | "other";
+}
+/**
+ * How strongly sandboxes are walled off: a normal container (shares the host kernel) or a
+ * VM-style runtime such as Kata Containers, each sandbox with its own kernel.
+ */
+export interface SandboxIsolationDto {
+  /** The runtime picked here; null = normal containers (or the environment's choice). */
+  runtime: string | null;
+  /** SHIPMATE_SANDBOX_RUNTIME, when set. */
+  fromEnv: string | null;
+  /** Use a normal container when the picked runtime cannot start a sandbox. */
+  fallback: boolean;
+  /** Non-default runtimes the engine lists; empty when it cannot be reached. */
+  available: SandboxRuntimeDto[];
+  /** Set when a sandbox recently had to fall back to a normal container. */
+  lastFallback: { at: string; project: string; reason: string } | null;
+}
+/** PUT /api/shipyard/sandbox/isolation. runtime "" or null: normal containers. */
+export interface UpdateSandboxIsolationRequest {
+  runtime: string | null;
+  fallback?: boolean;
+}
+/** POST /api/shipyard/sandbox/isolation/test: starts a throwaway sandbox with the runtime. */
+export interface SandboxIsolationCheckDto {
+  ok: boolean;
+  runtime: string | null;
+  /** The kernel inside the test sandbox and on the host; different means its own kernel. */
+  sandboxKernel: string | null;
+  hostKernel: string | null;
+  ownKernel: boolean;
+  error: string | null;
 }
 export type ProjectProvider = "github" | "local";
 export interface ProjectDto {
@@ -1321,6 +1365,9 @@ export interface StartFlowRequest {
  * GET /api/shipyard/sandbox (owner) → { sandbox: SandboxEndpointDto }
  * PUT /api/shipyard/sandbox (owner) UpdateSandboxEndpointRequest → { sandbox }
  * POST /api/shipyard/sandbox/test (owner) UpdateSandboxEndpointRequest → { check: SandboxCheckDto }
+ * GET /api/shipyard/sandbox/isolation (owner) → { isolation: SandboxIsolationDto }
+ * PUT /api/shipyard/sandbox/isolation (owner) UpdateSandboxIsolationRequest → { isolation }
+ * POST /api/shipyard/sandbox/isolation/test (owner) { runtime } → { check: SandboxIsolationCheckDto }
  *   (tries the given settings without saving them; omitted TLS files use the stored ones)
  */
 

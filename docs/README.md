@@ -29,6 +29,7 @@ These docs use the plain words.
 - [pets.md](pets.md): optional little creatures for your agents.
 - [shipyard.md](shipyard.md): Projects (the Shipyard): issue-to-PR jobs, the reviewer, GitHub
   webhooks and sandboxes.
+- [vm-sandboxes.md](vm-sandboxes.md): run each project's sandbox in its own small VM (Kata).
 - [other-apps.md](other-apps.md): keys so Siri Shortcuts, Home Assistant or a script can
   message an agent.
 

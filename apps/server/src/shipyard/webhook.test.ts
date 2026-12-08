@@ -85,7 +85,14 @@ describe("sandbox container spec", () => {
   it("mounts only the workspace, sets no Shipmate env and no Docker socket", () => {
     const spec = sandboxSpec("p1", "node:22-bookworm", "/srv/data/workspaces/app");
     expect(spec.HostConfig.Binds).toEqual(["/srv/data/workspaces/app:/workspace"]);
-    expect(spec.Labels).toEqual({ "shipmate.project": "p1" });
+    expect(spec.Labels).toEqual({ "shipmate.project": "p1", "shipmate.runtime": "" });
+    expect(spec.HostConfig).not.toHaveProperty("Runtime");
+    const vm = sandboxSpec("p1", "node:22-bookworm", "/srv/data/workspaces/app", {
+      runtime: "kata",
+      wanted: "kata",
+      fellBack: false,
+    });
+    expect(vm.HostConfig).toMatchObject({ Runtime: "kata", Init: true });
     expect(spec.Cmd).toEqual(["sleep", "infinity"]);
     expect(JSON.stringify(spec)).not.toContain("docker.sock");
     expect(spec.Env.join(" ")).not.toMatch(/SHIPMATE|TOKEN|SECRET|DATABASE/);

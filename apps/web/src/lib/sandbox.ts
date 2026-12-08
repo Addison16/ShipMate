@@ -1,7 +1,10 @@
 import type {
   SandboxCheckDto,
   SandboxEndpointDto,
+  SandboxIsolationCheckDto,
+  SandboxIsolationDto,
   UpdateSandboxEndpointRequest,
+  UpdateSandboxIsolationRequest,
 } from "@shipmate/core";
 import { request } from "../api.js";
 
@@ -11,7 +14,25 @@ export const sandboxApi = {
     request<{ sandbox: SandboxEndpointDto }>("PUT", "/api/shipyard/sandbox", body),
   test: (body: UpdateSandboxEndpointRequest) =>
     request<{ check: SandboxCheckDto }>("POST", "/api/shipyard/sandbox/test", body),
+  isolation: () =>
+    request<{ isolation: SandboxIsolationDto }>("GET", "/api/shipyard/sandbox/isolation"),
+  setIsolation: (body: UpdateSandboxIsolationRequest) =>
+    request<{ isolation: SandboxIsolationDto }>("PUT", "/api/shipyard/sandbox/isolation", body),
+  testIsolation: (runtime: string | null) =>
+    request<{ check: SandboxIsolationCheckDto }>("POST", "/api/shipyard/sandbox/isolation/test", {
+      runtime,
+    }),
 };
+
+/** One line on what a runtime test found. */
+export function isolationResult(c: SandboxIsolationCheckDto): string {
+  if (!c.ok) return c.error ?? "The test sandbox did not start.";
+  if (!c.runtime) return `Works. Normal container, sharing the host's kernel (${c.hostKernel}).`;
+  if (c.ownKernel) {
+    return `Works. The sandbox has its own kernel (${c.sandboxKernel}), separate from the host's (${c.hostKernel}).`;
+  }
+  return `It started, but it reports the host's kernel (${c.sandboxKernel}), so it is not a VM.`;
+}
 
 /** Common sockets, as Shipmate sees them inside its container. */
 export const SOCKET_PRESETS: Array<{ path: string; label: string }> = [

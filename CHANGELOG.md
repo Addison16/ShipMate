@@ -6,6 +6,11 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Close a picture you open.** Tapping a picture in a chat opened the raw file, and an
+  iPhone home-screen app has no back button, so there was no way out. Pictures now open full
+  screen inside the app: tap **✕** (kept clear of the notch), tap the dark area around it,
+  swipe down, or press Escape to close. With several pictures, swipe sideways or use the
+  arrows.
 - **Queued messages line up.** Typing more than one message while a reply is still coming
   used to fold them into a single message, which looked like the newest one had replaced the
   others. Now each one waits in its own row above the message box, numbered in the order it

@@ -6,6 +6,14 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Docker Sandboxes (experimental).** Settings → Shipyard sandbox → Isolation can now run
+  each project's sandbox on Docker's own microVMs (`sbx`). Docker supports `sbx` on Ubuntu
+  24.04+ only, so this is marked experimental and falls back to a normal container when it
+  fails. It needs `--device /dev/kvm`, `docker exec -it shipmate install-sbx`, and a Docker
+  account token entered in Settings. Guide: [docs/vm-sandboxes.md](docs/vm-sandboxes.md).
+- **The image is now based on Debian 13** (was Debian 12), which `sbx` needs. Postgres stays
+  17 and your data is untouched. On first start, Shipmate refreshes the database's recorded
+  collation version so Postgres doesn't warn about it.
 - **Close a picture you open.** Tapping a picture in a chat opened the raw file, and an
   iPhone home-screen app has no back button, so there was no way out. Pictures now open full
   screen inside the app: tap **✕** (kept clear of the notch), tap the dark area around it,

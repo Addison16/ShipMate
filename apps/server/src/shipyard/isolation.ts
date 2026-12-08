@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type {
-  SandboxIsolationCheckDto,
-  SandboxIsolationDto,
-  SandboxRuntimeDto,
-  UpdateSandboxIsolationRequest,
+import {
+  DOCKER_SANDBOXES,
+  type SandboxIsolationCheckDto,
+  type SandboxIsolationDto,
+  type SandboxRuntimeDto,
+  type SbxStatusDto,
+  type UpdateSandboxIsolationRequest,
 } from "@shipmate/core";
 import { HttpError } from "../auth.js";
 import type { SettingsService } from "../services/settings.js";
@@ -19,14 +21,23 @@ const PLAIN = new Set(["runc", "crun", "io.containerd.runc.v2", "io.containerd.r
 interface Stored {
   runtime: string | null;
   fallback: boolean;
+  sbxUsername?: string | null;
+  sbxPolicy?: "balanced" | "allow-all";
 }
 
 export interface IsolationChoice {
-  /** The runtime new sandboxes use; null = the engine's default (a normal container). */
+  /**
+   * The runtime new sandboxes use; null = the engine's default (a normal container).
+   * DOCKER_SANDBOXES picks Docker Sandboxes (sbx) instead of a Docker runtime.
+   */
   runtime: string | null;
   /** Start a normal container when the runtime fails. */
   fallback: boolean;
+  sbxUsername: string | null;
+  sbxPolicy: "balanced" | "allow-all";
 }
+
+const USERNAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 /** Plain words for a runtime name. */
 export function describeRuntime(name: string): SandboxRuntimeDto {
@@ -67,15 +78,45 @@ export class IsolationStore {
 
   async resolve(): Promise<IsolationChoice> {
     const stored = await this.settings.getJson<Stored>(KEY);
-    if (!stored) return { runtime: this.fromEnv, fallback: true };
-    return { runtime: stored.runtime, fallback: stored.fallback !== false };
+    if (!stored) {
+      return { runtime: this.fromEnv, fallback: true, sbxUsername: null, sbxPolicy: "balanced" };
+    }
+    return {
+      runtime: stored.runtime,
+      fallback: stored.fallback !== false,
+      sbxUsername: stored.sbxUsername ?? null,
+      sbxPolicy: stored.sbxPolicy === "allow-all" ? "allow-all" : "balanced",
+    };
+  }
+
+  /** Docker Sandboxes is picked (not a Docker runtime). */
+  async usesSbx(): Promise<boolean> {
+    return (await this.resolve()).runtime === DOCKER_SANDBOXES;
   }
 
   async save(req: UpdateSandboxIsolationRequest): Promise<IsolationChoice> {
-    const stored: Stored = { runtime: validRuntime(req.runtime), fallback: req.fallback !== false };
+    const before = await this.resolve();
+    let sbxUsername = before.sbxUsername;
+    if (req.sbxUsername !== undefined) {
+      const u = req.sbxUsername.trim();
+      if (u && !USERNAME.test(u))
+        throw new HttpError(400, "sbxUsername: not a Docker account name");
+      sbxUsername = u || null;
+    }
+    const stored: Stored = {
+      runtime: validRuntime(req.runtime),
+      fallback: req.fallback !== false,
+      sbxUsername,
+      sbxPolicy: req.sbxPolicy ?? before.sbxPolicy,
+    };
     await this.settings.setJson(KEY, stored);
     this.#lastFallback = null;
-    return stored;
+    return {
+      runtime: stored.runtime,
+      fallback: stored.fallback,
+      sbxUsername,
+      sbxPolicy: stored.sbxPolicy ?? "balanced",
+    };
   }
 
   noteFallback(project: string, reason: string) {
@@ -86,7 +127,7 @@ export class IsolationStore {
     return this.#lastFallback;
   }
 
-  async dto(docker: DockerClient): Promise<SandboxIsolationDto> {
+  async dto(docker: DockerClient, sbx: SbxStatusDto): Promise<SandboxIsolationDto> {
     const choice = await this.resolve();
     const listed = await docker
       .info()
@@ -94,13 +135,16 @@ export class IsolationStore {
       .catch(() => [] as string[]);
     const names = listed.filter((n) => !PLAIN.has(n));
     // A shim runtime (io.containerd.kata.v2) is not listed but may still be the choice.
-    if (choice.runtime && !names.includes(choice.runtime)) names.push(choice.runtime);
+    if (choice.runtime && choice.runtime !== DOCKER_SANDBOXES && !names.includes(choice.runtime)) {
+      names.push(choice.runtime);
+    }
     return {
       runtime: choice.runtime,
       fromEnv: this.fromEnv,
       fallback: choice.fallback,
       available: names.map(describeRuntime),
       lastFallback: this.#lastFallback,
+      sbx,
     };
   }
 }

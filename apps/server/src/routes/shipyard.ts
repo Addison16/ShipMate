@@ -46,6 +46,9 @@ const SandboxEndpoint = z.object({
 const Isolation = z.object({
   runtime: z.string().trim().max(100).nullable().optional(),
   fallback: z.boolean().optional(),
+  sbxUsername: z.string().max(100).optional(),
+  sbxToken: z.string().max(2000).optional(),
+  sbxPolicy: z.enum(["balanced", "allow-all"]).optional(),
 });
 
 type Id = { Params: { id: string } };
@@ -97,6 +100,9 @@ export async function shipyardRoutes(app: FastifyInstance, s: Services) {
     const isolation = await y.setIsolation({
       runtime: body.runtime ?? null,
       ...(body.fallback !== undefined ? { fallback: body.fallback } : {}),
+      ...(body.sbxUsername !== undefined ? { sbxUsername: body.sbxUsername } : {}),
+      ...(body.sbxToken !== undefined ? { sbxToken: body.sbxToken } : {}),
+      ...(body.sbxPolicy !== undefined ? { sbxPolicy: body.sbxPolicy } : {}),
     });
     await s.audit.record({
       userId: req.user.id,

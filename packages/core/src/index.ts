@@ -6,6 +6,7 @@ export * from "./onboarding.js";
 export type * from "./pets.js";
 export * from "./phone.js";
 export * from "./routine.js";
+export * from "./sandbox.js";
 export * from "./search.js";
 export * from "./skill.js";
 export * from "./task.js";

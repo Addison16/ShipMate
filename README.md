@@ -58,6 +58,9 @@ The full tour is in the [user guide](docs/README.md).
 ## Quick start
 
 **On Unraid?** Follow the step-by-step [Unraid install guide](deploy/unraid/README.md).
+**Want each code sandbox in its own VM?** See [VM sandboxes](docs/vm-sandboxes.md). Docker
+Sandboxes (microVMs) is experimental: Docker supports it on Ubuntu 24.04+ only. It needs
+`--device /dev/kvm`, `install-sbx` and a Docker account.
 **On TrueNAS?** See the [TrueNAS SCALE guide](deploy/truenas/README.md).
 
 Anywhere else, one command starts it (the database is built in):

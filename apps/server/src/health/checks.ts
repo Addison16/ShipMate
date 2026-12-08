@@ -7,6 +7,7 @@ import type {
   HealthStatus,
   ShipyardStatusDto,
 } from "@shipmate/core";
+import { DOCKER_SANDBOXES } from "@shipmate/core";
 import {
   CODEX_SIGN_IN_COMMAND,
   CURSOR_INSTALL_COMMAND,
@@ -487,6 +488,12 @@ async function bridges(d: HealthDeps): Promise<Check[]> {
   return out;
 }
 
+function runtimeName(runtime: string): string {
+  return runtime === DOCKER_SANDBOXES
+    ? "Docker Sandboxes (experimental)"
+    : `the ${runtime} runtime`;
+}
+
 async function sandbox(d: HealthDeps): Promise<Check[]> {
   const s = await d.sandbox();
   const out = [
@@ -509,8 +516,8 @@ async function sandbox(d: HealthDeps): Promise<Check[]> {
         "Sandbox isolation",
         s.runtimeFallback ? "warn" : "ok",
         s.runtimeFallback
-          ? `The ${s.runtime} runtime failed, so a normal container was used (${s.runtimeFallback})`
-          : `Sandboxes use the ${s.runtime} runtime`,
+          ? `${runtimeName(s.runtime)} failed, so a normal container was used (${s.runtimeFallback})`
+          : `Sandboxes use ${runtimeName(s.runtime)}`,
         "Settings → Sandbox → Isolation has a Test button.",
       ),
     );

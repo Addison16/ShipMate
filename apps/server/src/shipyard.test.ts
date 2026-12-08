@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,6 +11,7 @@ import { conversations, projectEvents, secrets } from "@shipmate/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { muxFrame } from "./shipyard/docker.js";
+import { writeFakeSbx } from "./shipyard/fake-sbx.js";
 import { testApp } from "./testing.js";
 
 /** Its own database: the Shipyard suite wipes it, so it never shares one with other suites. */
@@ -153,6 +154,12 @@ describe.skipIf(!db)("Shipmate phase 3: the Shipyard", () => {
     const port = (github.address() as AddressInfo).port;
 
     process.env.DOCKER_SOCKET = join(root, "no-docker.sock");
+    // Docker Sandboxes: a fake sbx CLI, written later so the first check sees none installed.
+    mkdirSync(join(root, "sbx-bin"), { recursive: true });
+    process.env.SHIPMATE_SBX_PATH = join(root, "sbx-bin", "sbx");
+    process.env.SHIPMATE_SBX_HOME = join(root, "sbx-home");
+    process.env.SHIPMATE_SBX_KVM = join(root, "kvm");
+    process.env.SBX_FAKE_STATE = join(root, "sbx-state.json");
     process.env.SHIPMATE_GITHUB_API = `http://127.0.0.1:${port}`;
     process.env.SHIPMATE_GITHUB_URL = `file://${root}`;
     t = await testApp(db as string);
@@ -180,7 +187,15 @@ describe.skipIf(!db)("Shipmate phase 3: the Shipyard", () => {
   afterAll(async () => {
     await t?.app.close();
     await new Promise((r) => github?.close(r));
-    for (const k of ["DOCKER_SOCKET", "SHIPMATE_GITHUB_API", "SHIPMATE_GITHUB_URL"]) {
+    for (const k of [
+      "DOCKER_SOCKET",
+      "SHIPMATE_GITHUB_API",
+      "SHIPMATE_GITHUB_URL",
+      "SHIPMATE_SBX_PATH",
+      "SHIPMATE_SBX_HOME",
+      "SHIPMATE_SBX_KVM",
+      "SBX_FAKE_STATE",
+    ]) {
       if (saved[k] === undefined) delete process.env[k];
       else process.env[k] = saved[k];
     }
@@ -859,6 +874,112 @@ describe.skipIf(!db)("Shipmate phase 3: the Shipyard", () => {
       fake.closeAllConnections();
       await new Promise((r) => fake.close(r));
     }
+  });
+
+  it("runs sandboxes on Docker Sandboxes (sbx) when picked, signing in with a token", async () => {
+    const sbxState = () => JSON.parse(readFileSync(join(root, "sbx-state.json"), "utf8"));
+    const before = (await api("GET", "/api/shipyard/sandbox/isolation")).json().isolation;
+    expect(before.sbx).toMatchObject({ installed: false, kvm: false, hasToken: false });
+    // Not installed: saving with a token says how to install.
+    const missing = await api("PUT", "/api/shipyard/sandbox/isolation", {
+      runtime: "docker-sandboxes",
+      sbxUsername: "addison",
+      sbxToken: "dckr_pat_good",
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json().error ?? missing.body).toContain("install-sbx");
+
+    writeFakeSbx(join(root, "sbx-bin"));
+    writeFileSync(join(root, "kvm"), "");
+    const bad = await api("PUT", "/api/shipyard/sandbox/isolation", {
+      runtime: "docker-sandboxes",
+      sbxUsername: "addison",
+      sbxToken: "bad",
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).toContain("incorrect username or token");
+    expect((await api("GET", "/api/shipyard/sandbox/isolation")).json().isolation.runtime).toBe(
+      null,
+    );
+
+    const saved = await api("PUT", "/api/shipyard/sandbox/isolation", {
+      runtime: "docker-sandboxes",
+      sbxUsername: "addison",
+      sbxToken: "dckr_pat_good",
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.body).not.toContain("dckr_pat_good");
+    expect(saved.json().isolation).toMatchObject({
+      runtime: "docker-sandboxes",
+      sbx: {
+        installed: true,
+        version: "sbx version v0.55.0",
+        kvm: true,
+        username: "addison",
+        hasToken: true,
+        policy: "balanced",
+      },
+    });
+    expect(sbxState()).toMatchObject({ loggedIn: "addison", policy: "balanced" });
+    const stored = await t.app.db.select().from(secrets);
+    expect(JSON.stringify(stored)).not.toContain("dckr_pat_good");
+    expect(stored.some((r) => r.ref === "shipyard:sbx:token")).toBe(true);
+
+    // Test: a throwaway microVM reports its own kernel and is removed.
+    const check = (
+      await api("POST", "/api/shipyard/sandbox/isolation/test", { runtime: "docker-sandboxes" })
+    ).json().check;
+    expect(check).toMatchObject({ ok: true, ownKernel: true, sandboxKernel: "6.12.0-sbx" });
+    expect(sbxState().boxes).toEqual([]);
+
+    // The project's sandbox is created on Docker Sandboxes, with its workspace mounted.
+    const started = await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, {
+      action: "start",
+    });
+    expect(started.statusCode).toBe(200);
+    expect(started.json().project.sandbox.status).toBe("running");
+    expect(sbxState().boxes).toEqual([
+      {
+        name: "shipmate-garden-notes",
+        path: join(t.config.dirs.workspaces, "garden-notes"),
+        running: true,
+      },
+    ]);
+    expect((await api("GET", "/api/shipyard")).json().status.runtime).toBe("docker-sandboxes");
+
+    // No KVM: with fallback off it is an error; with it on, Docker is tried instead.
+    rmSync(join(root, "kvm"));
+    await api("PUT", "/api/shipyard/sandbox/isolation", {
+      runtime: "docker-sandboxes",
+      fallback: false,
+    });
+    const strict = await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, {
+      action: "reset",
+    });
+    expect(strict.statusCode).toBe(502);
+    expect(strict.body).toContain("/dev/kvm");
+    await api("PUT", "/api/shipyard/sandbox/isolation", {
+      runtime: "docker-sandboxes",
+      fallback: true,
+    });
+    await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" });
+    expect(
+      (await api("GET", "/api/shipyard/sandbox/isolation")).json().isolation.lastFallback,
+    ).toMatchObject({ project: "garden-notes" });
+
+    // Stop also stops a fallback container, and still works when Docker can't be reached.
+    const stopped = await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, {
+      action: "stop",
+    });
+    expect(stopped.statusCode).toBe(200);
+    expect(sbxState().calls.some((c: { args: string[] }) => c.args.includes("stop"))).toBe(true);
+
+    // Clearing the token signs out.
+    const cleared = (
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: null, sbxToken: "" })
+    ).json().isolation;
+    expect(cleared.sbx.hasToken).toBe(false);
+    expect(sbxState().loggedIn).toBe(null);
   });
 
   it("deletes projects (admin only) and keeps the workspace", async () => {

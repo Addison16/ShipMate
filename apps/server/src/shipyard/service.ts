@@ -446,14 +446,24 @@ export class ShipyardService implements WorkspaceProvider {
         }
       } else if (
         (existing.labels[RUNTIME_LABEL] ?? "") !== (runtime ?? "") ||
-        (existing.labels[FALLBACK_LABEL] === "1" && !existing.running)
+        (existing.labels[FALLBACK_LABEL] === "1" && (!existing.running || !fallback))
       ) {
-        // The isolation setting changed, or a fallback sandbox stopped: build it again so the
-        // chosen runtime gets another try. The workspace is a bind mount, so no work is lost.
+        // The isolation setting changed, a fallback sandbox stopped, or fallback was turned off:
+        // build it again so the chosen runtime gets another try. The workspace is a bind mount,
+        // so no work is lost.
         await this.docker.removeContainer(existing.id);
-      } else {
-        if (!existing.running) await this.docker.startContainer(existing.id);
+      } else if (existing.running) {
         return existing.id;
+      } else {
+        try {
+          await this.docker.startContainer(existing.id);
+          return existing.id;
+        } catch (err) {
+          // A VM sandbox that no longer starts (say the runtime is gone after a reboot) is built
+          // again below, where the fallback rules apply.
+          if (!runtime || !(err instanceof DockerError)) throw err;
+          await this.docker.removeContainer(existing.id);
+        }
       }
     }
     const image = row.sandboxImage || this.sandboxImage;
@@ -473,9 +483,10 @@ export class ShipyardService implements WorkspaceProvider {
       try {
         return await start(runtime, false);
       } catch (err) {
-        if (!fallback || !(err instanceof DockerError)) throw err;
-        // A created-but-unstartable container keeps the name; clear it first.
+        // A created-but-unstartable container keeps the name; clear it, even when not falling
+        // back, so a later try starts clean.
         await this.docker.removeContainer(name).catch(() => {});
+        if (!fallback || !(err instanceof DockerError)) throw err;
         const reason = runtimeError(err, runtime);
         console.warn(`[shipyard] ${row.slug}: ${reason} Using a normal container instead.`);
         this.isolation.noteFallback(row.slug, reason);

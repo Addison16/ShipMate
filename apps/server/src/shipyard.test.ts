@@ -822,6 +822,25 @@ describe.skipIf(!db)("Shipmate phase 3: the Shipyard", () => {
       expect(created.map((c) => c.runtime)).toEqual(["runsc"]);
       expect(created[0]?.labels["shipmate.runtime-fallback"]).toBeUndefined();
 
+      // Fallback off while a fallback sandbox runs: it is rebuilt, and the strict rule applies.
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata" });
+      await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" });
+      expect([...containers.values()][0]?.labels["shipmate.runtime-fallback"]).toBe("1");
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata", fallback: false });
+      const rebuilt = await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, {
+        action: "start",
+      });
+      expect(rebuilt.statusCode).toBe(502);
+      // The failed VM container is not left behind.
+      expect([...containers.values()]).toEqual([]);
+      // Fallback back on: the next start falls back cleanly.
+      await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata", fallback: true });
+      expect(
+        (await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, { action: "start" }))
+          .statusCode,
+      ).toBe(200);
+      expect([...containers.values()].map((c) => c.runtime)).toEqual([null]);
+
       // Fallback off: a runtime that cannot start is an error, not a quiet downgrade.
       await api("PUT", "/api/shipyard/sandbox/isolation", { runtime: "kata", fallback: false });
       const strict = await api("POST", `/api/shipyard/projects/${local.id}/sandbox`, {

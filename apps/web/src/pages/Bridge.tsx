@@ -685,8 +685,12 @@ function Thread({
   /** Whether older messages remain on the server; null until the first load. */
   const [more, setMore] = useState<boolean | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
-  /** A message typed while the reply was still coming; it sends itself when the reply ends. */
-  const [queued, setQueued] = useState<string | null>(null);
+  /** Messages typed while a reply was still coming. They send themselves in order, one after
+   *  another: each waits for the reply to the one before it. */
+  const [queued, setQueued] = useState<{ id: number; text: string }[]>([]);
+  const queueId = useRef(0);
+  /** A queued message went out and its reply has not started yet; the next one waits for it. */
+  const [queueSent, setQueueSent] = useState(false);
   /** The scroll height before older messages were added above, to keep the view in place. */
   const heightBefore = useRef<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -854,19 +858,37 @@ function Thread({
     }
   }
 
-  // A message that waited for the reply to end goes out as soon as it has.
+  // Queued messages go out one at a time, each as soon as the reply before it has ended.
   useEffect(() => {
-    if (queued === null || state.busy || socketState !== "open") return;
-    const text = queued;
-    setQueued(null);
-    send(undefined, text);
+    if (state.busy) {
+      if (queueSent) setQueueSent(false);
+      return;
+    }
+    if (!queued.length || queueSent || socketState !== "open") return;
+    const [next, ...rest] = queued;
+    if (!next) return;
+    if (!socket.send({ type: "send", conversationId, text: next.text })) return;
+    setQueued(rest);
+    setSendError(null);
+    stick.current = true;
+    setQueueSent(true);
   });
 
-  /** Keep what is typed to send once the current reply is done. */
+  // The server says the reply has started within a moment; if it never does (the message was
+  // refused, say), stop waiting so the rest of the queue is not stuck.
+  useEffect(() => {
+    if (!queueSent) return;
+    const timer = setTimeout(() => setQueueSent(false), 15_000);
+    return () => clearTimeout(timer);
+  }, [queueSent]);
+
+  /** Keep what is typed to send once the replies before it are done. */
   function sendNext() {
     const body = text.trim();
     if (!body) return;
-    setQueued((was) => (was ? `${was}\n\n${body}` : body));
+    queueId.current += 1;
+    const id = queueId.current;
+    setQueued((was) => [...was, { id, text: body }]);
     setText("");
   }
 
@@ -1418,27 +1440,16 @@ function Thread({
             {!task && (
               <TasksStrip conversationId={conversationId} onOpen={() => setShowTasks(true)} />
             )}
-            {queued !== null && (
-              <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800/60">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Sends when this reply is done
-                  </p>
-                  <p className="line-clamp-2 break-words whitespace-pre-wrap">{queued}</p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    // Back in the message box, so nothing typed is lost.
-                    setText((t) => (t.trim() ? `${queued}\n\n${t}` : queued));
-                    setQueued(null);
-                  }}
-                >
-                  Cancel
-                </Button>
-              </div>
-            )}
+            <QueuedMessages
+              items={queued}
+              onEdit={(item) => {
+                // Back in the message box, so nothing typed is lost.
+                setQueued((was) => was.filter((q) => q.id !== item.id));
+                setText((t) => (t.trim() ? `${item.text}\n\n${t}` : item.text));
+                inputRef.current?.focus();
+              }}
+              onRemove={(item) => setQueued((was) => was.filter((q) => q.id !== item.id))}
+            />
             {state.busy && text.trim() !== "" && (
               <div className="flex justify-end">
                 <Button size="sm" onClick={sendNext}>
@@ -1531,6 +1542,62 @@ function Thread({
         </form>
       )}
     </>
+  );
+}
+
+/** Messages waiting to send, in the order they will go, each with Edit and Remove. */
+function QueuedMessages({
+  items,
+  onEdit,
+  onRemove,
+}: {
+  items: { id: number; text: string }[];
+  onEdit: (item: { id: number; text: string }) => void;
+  onRemove: (item: { id: number; text: string }) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <section
+      aria-label="Waiting to send"
+      className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800/60"
+    >
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        {items.length === 1
+          ? "Sends when this reply is done"
+          : `${items.length} messages send one at a time, in this order`}
+      </p>
+      <ol className="mt-1 max-h-44 divide-y overflow-y-auto overscroll-contain divide-slate-200 dark:divide-slate-700">
+        {items.map((item, i) => (
+          <li key={item.id} className="flex items-center gap-2 py-1.5">
+            {items.length > 1 && (
+              <span
+                aria-hidden="true"
+                className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[11px] font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+              >
+                {i + 1}
+              </span>
+            )}
+            <p className="line-clamp-2 min-w-0 flex-1 break-words whitespace-pre-wrap">
+              {item.text}
+            </p>
+            <Button size="sm" variant="ghost" onClick={() => onEdit(item)}>
+              Edit
+            </Button>
+            <button
+              type="button"
+              aria-label={`Remove: ${item.text.slice(0, 40)}`}
+              onClick={() => onRemove(item)}
+              className={cx(
+                "flex size-9 shrink-0 items-center justify-center rounded-lg text-lg leading-none text-slate-500 hover:bg-black/10 dark:text-slate-400 dark:hover:bg-white/10",
+                focusRing,
+              )}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 

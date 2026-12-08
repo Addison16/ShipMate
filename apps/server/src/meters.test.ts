@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import type { ChatContextDto, LimitsResponse, ServerEvent } from "@shipmate/core";
-import { codexRateLimits, parseRateLimits } from "@shipmate/crew";
+import { codexModelList, codexRateLimits, parseRateLimits } from "@shipmate/crew";
 import { usageEvents } from "@shipmate/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -31,6 +31,15 @@ process.stdin.on("data", (c) => {
       if (!ready) out({ id: msg.id, error: { message: "Not initialized" } });
       else if (process.env.FAKE_CODEX_SIGNED_OUT) out({ id: msg.id, error: { message: "not logged in" } });
       else out({ id: msg.id, result: { rateLimits: { limitId: "codex", limitName: "Plus", primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: 1900000000 }, secondary: { usedPercent: 91, windowDurationMins: 10080, resetsAt: 1900500000 } } } });
+    } else if (msg.method === "model/list") {
+      if (!ready) out({ id: msg.id, error: { message: "Not initialized" } });
+      else if (!msg.params.cursor) out({ id: msg.id, result: { data: [
+        { id: "gpt-9-test", model: "gpt-9-test", displayName: "GPT-9 Test", hidden: false, isDefault: true },
+        { id: "old", model: "old", displayName: "Old", hidden: true },
+      ], nextCursor: "p2" } });
+      else out({ id: msg.id, result: { data: [
+        { id: "gpt-6-sol", model: "gpt-6-sol", displayName: "GPT-6 Sol", inputModalities: ["text"] },
+      ], nextCursor: null } });
     }
   }
 });
@@ -54,6 +63,24 @@ describe("plan limits from the official CLIs", () => {
       ["Weekly", 0.91],
     ]);
     expect(dto.status).toBe("warning");
+  });
+
+  it("reads the models Codex offers from its app server, every page, hidden ones left out", async () => {
+    const models = await codexModelList({ bin: fakeCodex, env: { ...process.env } });
+    expect(models).toEqual([
+      { id: "gpt-9-test", name: "GPT-9 Test", isDefault: true, image: true },
+      { id: "gpt-6-sol", name: "GPT-6 Sol", isDefault: false, image: false },
+    ]);
+    const { codexModels, refreshCodexModels, resetCodexModels } = await import(
+      "./codex-cli-turn.js"
+    );
+    await refreshCodexModels({ force: true, list: async () => models });
+    expect(codexModels().map((m) => m.ref)).toEqual(["codex/gpt-9-test", "codex/gpt-6-sol"]);
+    // A failed read keeps the last list.
+    await refreshCodexModels({ force: true, list: async () => Promise.reject(new Error("x")) });
+    expect(codexModels()[0]?.ref).toBe("codex/gpt-9-test");
+    resetCodexModels();
+    expect(codexModels()[0]?.ref).not.toBe("codex/gpt-9-test");
   });
 
   it("passes on Codex's own error, and says when Codex is missing", async () => {

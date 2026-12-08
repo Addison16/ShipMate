@@ -8,6 +8,7 @@ import { TEST_DATABASE_URL, testApp } from "./testing.js";
 const db = TEST_DATABASE_URL;
 const TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token";
 const RESPONSES_URL = "https://api.openai.com/v1/responses";
+const MODELS_URL = "https://chatgpt.com/backend-api/codex/models";
 const responsesRequests: Array<{ authorization: string | null; body: Record<string, unknown> }> =
   [];
 
@@ -49,6 +50,9 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
   let accessCounter = 0;
   /** expires_in for the next token response; pi subtracts 3 minutes, so 60 is already expired. */
   let nextExpiresIn = 3600;
+  /** Requests for the plan's live model list. */
+  const modelRequests: Array<{ url: string; authorization: string | null }> = [];
+  let modelsDown = false;
 
   const cookieOf = (res: { headers: Record<string, unknown> }) =>
     String(res.headers["set-cookie"] ?? "").split(";")[0] ?? "";
@@ -82,6 +86,25 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
           body: JSON.parse(String(init?.body ?? "{}")),
         });
         return new Response(JSON.stringify({ error: { message: "stubbed" } }), { status: 400 });
+      }
+      if (url.startsWith(MODELS_URL)) {
+        const headers = new Headers(init?.headers ?? {});
+        modelRequests.push({ url, authorization: headers.get("authorization") });
+        if (modelsDown) return new Response("down", { status: 503 });
+        return Response.json({
+          models: [
+            { slug: "gpt-6-sol", display_name: "GPT-6 Sol", visibility: "list", priority: 5 },
+            { slug: "hidden-one", display_name: "Hidden", visibility: "hide", priority: 0 },
+            {
+              slug: "gpt-9-test",
+              display_name: "GPT-9 Test",
+              visibility: "list",
+              priority: 1,
+              context_window: 400000,
+              input_modalities: ["text"],
+            },
+          ],
+        });
       }
       if (url !== TOKEN_URL) return realFetch(input, init);
       const body = new URLSearchParams(String(init?.body));
@@ -205,6 +228,8 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
   });
 
   it("lists the plan's models for crew while signed in", async () => {
+    // The live list is read in the background after signing in.
+    await service().refreshModels();
     const refs = await modelRefs();
     expect(refs.length).toBeGreaterThan(0);
     // Only what a ChatGPT plan can run, newest first: no API-only models like gpt-4.
@@ -218,6 +243,32 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
     const auth = await t.app.services.providers.runtime.getAuth(model as NonNullable<typeof model>);
     expect(auth?.auth.apiKey).toBe(accessToken(1));
     expect(tokenRequests).toHaveLength(1);
+  });
+
+  it("reads the plan's models live from OpenAI, so new ones show up without an update", async () => {
+    await service().refreshModels(true);
+    const last = modelRequests.at(-1);
+    expect(last?.url).toMatch(
+      /^https:\/\/chatgpt\.com\/backend-api\/codex\/models\?client_version=/,
+    );
+    expect(last?.authorization).toBe(`Bearer ${accessToken(1)}`);
+    // Picker models only, in OpenAI's order; one pi has never heard of is there too.
+    expect(planModelIds()).toEqual(["gpt-9-test", "gpt-6-sol"]);
+    expect((await modelRefs()).map((m) => m.ref)).toEqual([
+      "chatgpt/gpt-9-test",
+      "chatgpt/gpt-6-sol",
+    ]);
+    const fresh = (await t.app.services.providers.available()).find((m) => m.id === "gpt-9-test");
+    expect(fresh).toMatchObject({ provider: "chatgpt", name: "GPT-9 Test", contextWindow: 400000 });
+    expect(fresh?.input).toEqual(["text"]);
+    expect((await api("GET", "/api/providers/chatgpt")).json().chatgpt.models).toContain(
+      "chatgpt/gpt-9-test",
+    );
+    // When OpenAI's list can't be read, the last one stays.
+    modelsDown = true;
+    await service().refreshModels(true);
+    expect(planModelIds()).toEqual(["gpt-9-test", "gpt-6-sol"]);
+    modelsDown = false;
   });
 
   it("refreshes an expired token on demand, once for concurrent calls, and keeps the rotation", async () => {

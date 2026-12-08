@@ -6,6 +6,11 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **New ChatGPT models show up on their own.** The ChatGPT plan's model list came from the
+  copy built into Shipmate, so new OpenAI models (like GPT-6.2 Astra and Sol) were missing
+  until an update. Shipmate now reads the list from OpenAI for your signed-in plan, the same
+  list the official Codex CLI uses, about once an hour, and Codex crew use the list Codex itself
+  offers. If OpenAI can't be reached, the last list (or the built-in one) stays.
 - **Sandboxes in their own VM.** Settings → Shipyard sandbox → **Isolation** can run each
   project's sandbox in a small VM with its own kernel, using a runtime on your Docker host
   such as Kata Containers (or gVisor). **Test** checks it really gets its own kernel. If the VM

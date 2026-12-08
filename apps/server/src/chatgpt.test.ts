@@ -53,6 +53,8 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
   /** Requests for the plan's live model list. */
   const modelRequests: Array<{ url: string; authorization: string | null }> = [];
   let modelsDown = false;
+  /** While set, the model list answers only once it settles, with `models` of its own. */
+  let modelsHeld: { until: Promise<void>; models: unknown[] } | null = null;
 
   const cookieOf = (res: { headers: Record<string, unknown> }) =>
     String(res.headers["set-cookie"] ?? "").split(";")[0] ?? "";
@@ -91,6 +93,11 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
         const headers = new Headers(init?.headers ?? {});
         modelRequests.push({ url, authorization: headers.get("authorization") });
         if (modelsDown) return new Response("down", { status: 503 });
+        if (modelsHeld) {
+          const held = modelsHeld;
+          await held.until;
+          return Response.json({ models: held.models });
+        }
         return Response.json({
           models: [
             { slug: "gpt-6-sol", display_name: "GPT-6 Sol", visibility: "list", priority: 5 },
@@ -338,7 +345,22 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
   });
 
   it("signs out: deletes the tokens and the models", async () => {
+    // A list read for this account that ends after signing out is never kept.
+    const before = planModelIds();
+    let release = () => {};
+    modelsHeld = {
+      until: new Promise<void>((r) => {
+        release = r;
+      }),
+      models: [{ slug: "old-account-model", display_name: "Old", visibility: "list" }],
+    };
+    const reading = service().refreshModels(true);
+    await new Promise((r) => setTimeout(r, 20));
     const res = await api("DELETE", "/api/providers/chatgpt");
+    release();
+    await reading;
+    modelsHeld = null;
+    expect(planModelIds()).toEqual(before);
     expect(res.statusCode).toBe(200);
     expect(res.json().chatgpt).toMatchObject({ signedIn: false, email: null, models: [] });
     const rows = await t.app.db.select().from(secrets).where(eq(secrets.ref, "chatgpt:oauth"));

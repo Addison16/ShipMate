@@ -106,7 +106,7 @@ export class ChatGptService {
   #lastError: string | null = null;
   /** When the plan's model list was last read from OpenAI (epoch ms). */
   #modelsAt = 0;
-  #modelsReading: Promise<void> | null = null;
+  #modelsReading: { generation: number; done: Promise<void> } | null = null;
   readonly #settings: SettingsService;
   readonly #oauth: OAuthAuth;
 
@@ -143,7 +143,7 @@ export class ChatGptService {
   /**
    * Read the plan's models from OpenAI again when the stored list is older than an hour (or
    * always, with `force`). On a change the provider is registered again with the new list.
-   * Failures leave the list as it was; `lastModelsError` says why.
+   * Failures leave the list as it was.
    */
   async refreshModels(force = false): Promise<void> {
     if (!force && Date.now() - this.#modelsAt < PLAN_MODELS_MAX_AGE_MS) return;
@@ -151,9 +151,13 @@ export class ChatGptService {
     // Like availability checks, reading the list never renews the sign-in; the next model call
     // does, and the list is read on a later look.
     if (!cred || Date.now() >= cred.expires) return;
-    this.#modelsReading ??= (async () => {
+    // A read for an earlier sign-in is not this account's list: never share or keep it.
+    const generation = this.#generation;
+    if (this.#modelsReading?.generation === generation) return this.#modelsReading.done;
+    const done = (async () => {
       try {
         const models = await fetchPlanModels(cred.access);
+        if (generation !== this.#generation) return;
         this.#modelsAt = Date.now();
         if (!models.length) return;
         await this.#settings.setJson(PLAN_MODELS_KEY, {
@@ -168,12 +172,15 @@ export class ChatGptService {
         }
       } catch {
         // Try again on the next look rather than on every one.
-        this.#modelsAt = Date.now() - PLAN_MODELS_MAX_AGE_MS + 5 * 60 * 1000;
+        if (generation === this.#generation) {
+          this.#modelsAt = Date.now() - PLAN_MODELS_MAX_AGE_MS + 5 * 60 * 1000;
+        }
       } finally {
-        this.#modelsReading = null;
+        if (this.#modelsReading?.generation === generation) this.#modelsReading = null;
       }
     })();
-    return this.#modelsReading;
+    this.#modelsReading = { generation, done };
+    return done;
   }
 
   /** Whether `providerId` is ChatGPT and someone is signed in (counts as configured). */

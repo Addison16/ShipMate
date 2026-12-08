@@ -60,5 +60,9 @@ export async function providerRoutes(app: FastifyInstance, s: Services) {
     return { models: await s.providers.probe(req.params.id) };
   });
 
-  app.get("/api/models", async () => ({ models: await s.providers.models() }));
+  app.get("/api/models", async () => {
+    // A stale ChatGPT plan list is read first (at most hourly), so pickers show new models.
+    await s.providers.chatgpt.refreshModels().catch(() => {});
+    return { models: await s.providers.models() };
+  });
 }

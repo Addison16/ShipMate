@@ -11,6 +11,11 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
   screen inside the app: tap **✕** (kept clear of the notch), tap the dark area around it,
   swipe down, or press Escape to close. With several pictures, swipe sideways or use the
   arrows.
+- **Queued messages line up.** Typing more than one message while a reply is still coming
+  used to fold them into a single message, which looked like the newest one had replaced the
+  others. Now each one waits in its own row above the message box, numbered in the order it
+  will go, and they send one at a time, each after the reply to the one before it. Every row
+  has **Edit** (puts it back in the message box) and **×** (removes it).
 - **Sandboxes in their own VM.** Settings → Shipyard sandbox → **Isolation** can run each
   project's sandbox in a small VM with its own kernel, using a runtime on your Docker host
   such as Kata Containers (or gVisor). **Test** checks it really gets its own kernel. If the VM

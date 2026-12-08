@@ -26,6 +26,7 @@ export function PictureViewer({
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const from = useRef<{ x: number; y: number; id: number } | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const count = pictures.length;
   const pic = pictures[Math.min(index, count - 1)];
 
@@ -44,7 +45,23 @@ export function PictureViewer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Tab") {
+        // Keep focus on the viewer's own buttons while it is open.
+        const buttons = Array.from(
+          dialogRef.current?.querySelectorAll<HTMLElement>("button:not([tabindex='-1'])") ?? [],
+        );
+        if (!buttons.length) return;
+        const at = buttons.indexOf(document.activeElement as HTMLElement);
+        const next = e.shiftKey
+          ? at <= 0
+            ? buttons.length - 1
+            : at - 1
+          : at === -1 || at === buttons.length - 1
+            ? 0
+            : at + 1;
+        e.preventDefault();
+        buttons[next]?.focus();
+      } else if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
       } else if (count > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
@@ -88,6 +105,7 @@ export function PictureViewer({
 
   return createPortal(
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={pic.name || "Picture"}

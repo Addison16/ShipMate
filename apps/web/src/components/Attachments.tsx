@@ -108,16 +108,38 @@ export function useComposerFiles(conversationId: string) {
     setItems([]);
   }
 
+  /** Hand the uploaded files to a queued message; they leave the composer but stay uploaded. */
+  function take(): PendingFile[] {
+    const taken = itemsRef.current.filter((it) => it.state === "ready" && it.attachment);
+    setItems((list) => list.filter((it) => !taken.includes(it)));
+    return taken;
+  }
+
+  /** Put files from a queued message back in the composer (Edit). */
+  function restore(back: PendingFile[]) {
+    setItems((list) => [...back, ...list].slice(0, MAX_FILES));
+  }
+
   const ready = items.filter((it) => it.state === "ready" && it.attachment);
   return {
     items,
     add,
     remove,
     clear,
+    take,
+    restore,
     ids: ready.map((it) => it.attachment?.id as string),
     uploading: items.some((it) => it.state === "uploading"),
     full: items.length >= MAX_FILES,
   };
+}
+
+/** Let go of files that will not be sent after all: drop the preview and the upload. */
+export function discardPending(items: PendingFile[]) {
+  for (const it of items) {
+    if (it.preview) URL.revokeObjectURL(it.preview);
+    if (it.attachment) void filesApi.discard(it.attachment.id).catch(() => {});
+  }
 }
 
 /** The paperclip, and on phones a camera button that opens the camera directly. */

@@ -15,6 +15,8 @@ export const DEFAULT_SETTINGS: InstanceSettings = {
   visionModel: "",
 };
 
+const BACKUP_MODELS_KEY = "backupModels";
+
 /** Instance settings stored one key per row; unknown keys fall back to defaults. */
 export class SettingsService {
   constructor(private readonly db: Db) {}
@@ -41,6 +43,17 @@ export class SettingsService {
         .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
     }
     return this.get();
+  }
+
+  /** The crew default's backup models (Settings), tried in order when a model hits a limit. */
+  async backupModels(): Promise<string[]> {
+    const v = await this.getJson<unknown>(BACKUP_MODELS_KEY);
+    return Array.isArray(v) ? v.filter((r): r is string => typeof r === "string") : [];
+  }
+
+  async setBackupModels(refs: string[]): Promise<string[]> {
+    await this.setJson(BACKUP_MODELS_KEY, refs);
+    return refs;
   }
 
   /** A feature's settings stored as one JSON value under `key` (e.g. "oidc"), or null. */

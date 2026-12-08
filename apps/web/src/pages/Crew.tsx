@@ -518,6 +518,7 @@ function CrewDetail({ slug }: { slug: string }) {
                 crew={crew}
                 models={models.data}
                 crewDefault={settings.data?.defaultModel ?? ""}
+                defaultBackups={settings.data?.backupModels ?? []}
                 claudeCode={!!cli.data?.signedIn}
                 codexModels={codexChoices(codex.data)}
                 cursorModels={cursorChoices(cursor.data)}

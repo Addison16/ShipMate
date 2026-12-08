@@ -18,6 +18,9 @@ export const ModelRef = z
     'model must look like provider/model-id, or be "default"',
   );
 
+/** At most this many backup models per crew member (and for the crew default). */
+export const MAX_BACKUP_MODELS = 3;
+
 export const ApprovalPolicy = z.union([
   z.enum(["ask", "auto"]),
   z.object({ "never-for": z.array(z.string().min(1)).min(1) }),
@@ -150,6 +153,11 @@ export const CrewManifest = z.object({
    * Empty or missing uses Settings → Photos.
    */
   visionModel: z.union([ModelRef, z.literal("")]).optional(),
+  /**
+   * Models tried in order when `model` hits a usage or rate limit (a plan's quota, an API rate
+   * limit, credits used up), on any engine. Empty uses the crew default's backups (Settings).
+   */
+  backupModels: z.array(ModelRef).max(MAX_BACKUP_MODELS).default([]),
   /** Built-in pi tools this crew member may use. */
   tools: z.array(z.string().min(1)).default([]),
   /** MCP server ids from the catalog or custom servers. */

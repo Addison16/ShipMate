@@ -1,4 +1,4 @@
-import type { SettingsDto } from "@shipmate/core";
+import { MAX_BACKUP_MODELS, ModelRef, type SettingsDto } from "@shipmate/core";
 import { CAPTAIN_SLUG } from "@shipmate/crew";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -62,6 +62,7 @@ export async function settingsDto(s: Services): Promise<SettingsDto> {
     captainName: s.crew.captain().manifest.name,
     captainSlug: CAPTAIN_SLUG,
     defaultModel: settings.defaultModel,
+    backupModels: await s.settings.backupModels(),
     mcpEnabled: s.mcp.isEnabled,
     visionModel: settings.visionModel,
     tasksAtOnce: await s.tasks.atOnce(),
@@ -87,12 +88,20 @@ export async function settingsRoutes(app: FastifyInstance, s: Services) {
           .string()
           .regex(/^([a-z0-9-]+\/.+)?$/)
           .optional(),
+        backupModels: z.array(ModelRef).max(MAX_BACKUP_MODELS).optional(),
         tasksAtOnce: z.number().int().min(1).max(MAX_TASKS_AT_ONCE).optional(),
         appSizeMb: z.number().int().min(1).max(MAX_APP_SIZE_MB).optional(),
       })
       .parse(req.body);
-    const { tasksAtOnce, appSizeMb, ...rest } = body;
+    const { tasksAtOnce, appSizeMb, backupModels, ...rest } = body;
     await s.settings.set(rest);
+    if (backupModels !== undefined) {
+      // In order, without repeats or the default model itself (this is the default's list).
+      const { defaultModel } = await s.settings.get();
+      await s.settings.setBackupModels(
+        [...new Set(backupModels)].filter((r) => r !== "default" && r !== defaultModel),
+      );
+    }
     if (tasksAtOnce !== undefined) await s.tasks.setAtOnce(tasksAtOnce);
     if (appSizeMb !== undefined) await s.bridge.publishedApps.setSizeLimitMb(appSizeMb);
     if (body.captainName) await s.crew.renameCaptain(body.captainName);

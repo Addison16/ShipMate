@@ -71,6 +71,8 @@ export interface ManifestForm {
   model: string;
   /** Model for photos when `model` can't see images; "" uses Settings → Photos. */
   visionModel: string;
+  /** Tried in order when `model` hits a usage or rate limit; empty uses the crew default's. */
+  backupModels: string[];
   backend: "pi" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
   codexSandbox: CodexSandbox;
   cursorMode: CursorMode;
@@ -123,6 +125,7 @@ export function readManifestForm(yaml: string): ReadResult {
       role: m.role,
       model: m.model,
       visionModel: m.visionModel ?? "",
+      backupModels: m.backupModels,
       backend: m.backend,
       codexSandbox: m.codex?.sandbox ?? "read-only",
       cursorMode: m.cursor?.mode ?? "read-only",
@@ -177,6 +180,11 @@ export function applyManifestForm(yaml: string, form: ManifestForm): string {
   scalar("role", form.role, old.role);
   scalar("model", form.model, old.model);
   optional(["visionModel"], form.visionModel, old.visionModel);
+  if (!same(form.backupModels, old.backupModels)) {
+    if (form.backupModels.length) {
+      doc.set("backupModels", doc.createNode(form.backupModels, { flow: true }));
+    } else doc.delete("backupModels");
+  }
   scalar("backend", form.backend, old.backend);
   if (form.codexSandbox !== old.codexSandbox) doc.setIn(["codex", "sandbox"], form.codexSandbox);
   if (form.cursorMode !== old.cursorMode) doc.setIn(["cursor", "mode"], form.cursorMode);

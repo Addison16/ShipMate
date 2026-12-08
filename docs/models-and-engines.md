@@ -105,6 +105,25 @@ would have cost at API prices instead. An app signed in with an API key (for exa
   seconds. If it still fails, the chat says so in one line, with the raw error behind
   **More details**.
 
+## Backup models
+
+When a model reaches a usage limit, the next backup model answers instead. That covers a Claude
+or ChatGPT plan's 5-hour or weekly limit, an API key's quota or rate limit, and credits that
+have run out. A note in the chat says which model took over.
+
+- **For everyone:** Settings → General → **Backup models**, under the default model. Pick up to
+  three, in order.
+- **For one agent:** its Settings tab → **Backup models**. If an agent has its own backups, it
+  uses those instead of the ones in Settings.
+- Backups can run on any engine. A Claude Code agent can fall back to Codex, to an OpenAI or
+  OpenRouter key, or to a local model. A backup on a different engine gets a recap of the
+  chat's recent messages, so it can pick up where the other model stopped.
+- A model at its limit is skipped until the limit resets, so you only see the note once. When
+  Claude Code or the error message says when the limit resets, Shipmate uses that time.
+  Otherwise it waits an hour after a usage limit, or two minutes after a rate limit. After a
+  restart, every model gets tried again.
+- If every model is at its limit, the chat shows the last error as usual.
+
 ## OpenRouter
 
 **Settings → OpenRouter** (owners and admins) puts OpenRouter in one place:

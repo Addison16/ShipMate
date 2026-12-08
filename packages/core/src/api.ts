@@ -789,6 +789,11 @@ export interface SettingsDto {
   captainSlug: string;
   /** Model new crew members get when the Captain does not choose one. */
   defaultModel: string;
+  /**
+   * Tried in order when an agent's model hits a usage or rate limit, for every agent without
+   * backups of its own.
+   */
+  backupModels: string[];
   /** Core MCP servers are started for crew sessions. */
   mcpEnabled: boolean;
   /**
@@ -803,7 +808,7 @@ export interface SettingsDto {
 }
 /**
  * GET /api/settings → SettingsDto.
- * PUT /api/settings (owner) Partial<captainName, defaultModel, visionModel, tasksAtOnce, appSizeMb>
+ * PUT /api/settings (owner) Partial<captainName, defaultModel, backupModels, visionModel, tasksAtOnce, appSizeMb>
  *   → SettingsDto
  */
 

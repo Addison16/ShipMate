@@ -21,6 +21,16 @@ export function modelLabel(model: string, crewDefault?: string): string {
   return crewDefault ? `Crew default (${crewDefault})` : "Crew default";
 }
 
+/** A model ref as people read it: its name from the list when known, with where it runs. */
+export function modelName(
+  ref: string,
+  models?: ReadonlyArray<{ ref: string; name: string }> | null,
+): string {
+  const p = providerOf(ref);
+  const name = models?.find((m) => m.ref === ref)?.name ?? (p ? ref.slice(p.length + 1) : ref);
+  return p ? `${name} (${providerLabel(p)})` : name;
+}
+
 /** The provider id Claude subscription models use in crew.yaml (`claude-code/sonnet`). */
 export const CLAUDE_CODE_PROVIDER = "claude-code";
 

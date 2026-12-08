@@ -22,7 +22,13 @@ import { useCrewName, useThemeText, useThemeWords } from "../appearance.js";
 import { useApprovals } from "../approvals.js";
 import { useUser } from "../auth.js";
 import { ApprovalCard } from "../components/ApprovalCard.js";
-import { AttachButtons, PendingFiles, useComposerFiles } from "../components/Attachments.js";
+import {
+  AttachButtons,
+  discardPending,
+  type PendingFile,
+  PendingFiles,
+  useComposerFiles,
+} from "../components/Attachments.js";
 import { Avatar } from "../components/Avatar.js";
 import { ChatError } from "../components/ChatError.js";
 import { ContextMeter, useChatContext } from "../components/ContextMeter.js";
@@ -687,7 +693,7 @@ function Thread({
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   /** Messages typed while a reply was still coming. They send themselves in order, one after
    *  another: each waits for the reply to the one before it. */
-  const [queued, setQueued] = useState<{ id: number; text: string }[]>([]);
+  const [queued, setQueued] = useState<QueuedMessage[]>([]);
   const queueId = useRef(0);
   /** A queued message went out and its reply has not started yet; the next one waits for it. */
   const [queueSent, setQueueSent] = useState(false);
@@ -864,10 +870,19 @@ function Thread({
       if (queueSent) setQueueSent(false);
       return;
     }
-    if (!queued.length || queueSent || socketState !== "open") return;
+    if (!queued.length || queueSent || resetting || socketState !== "open") return;
     const [next, ...rest] = queued;
     if (!next) return;
-    if (!socket.send({ type: "send", conversationId, text: next.text })) return;
+    // A queued /new starts fresh, as it would have if typed once the reply was done.
+    if (next.text === "/new" && !next.files.length) {
+      setQueued(rest);
+      void startFresh();
+      return;
+    }
+    const ids = next.files.map((f) => f.attachment?.id as string);
+    const attachments = ids.length ? { attachments: ids } : {};
+    if (!socket.send({ type: "send", conversationId, text: next.text, ...attachments })) return;
+    for (const f of next.files) if (f.preview) URL.revokeObjectURL(f.preview);
     setQueued(rest);
     setSendError(null);
     stick.current = true;
@@ -882,13 +897,13 @@ function Thread({
     return () => clearTimeout(timer);
   }, [queueSent]);
 
-  /** Keep what is typed to send once the replies before it are done. */
+  /** Keep what is typed, and any files with it, to send once the replies before it are done. */
   function sendNext() {
     const body = text.trim();
-    if (!body) return;
+    if (files.uploading || (!body && !files.ids.length)) return;
     queueId.current += 1;
-    const id = queueId.current;
-    setQueued((was) => [...was, { id, text: body }]);
+    const item = { id: queueId.current, text: body, files: files.take() };
+    setQueued((was) => [...was, item]);
     setText("");
   }
 
@@ -1446,11 +1461,15 @@ function Thread({
                 // Back in the message box, so nothing typed is lost.
                 setQueued((was) => was.filter((q) => q.id !== item.id));
                 setText((t) => (t.trim() ? `${item.text}\n\n${t}` : item.text));
+                files.restore(item.files);
                 inputRef.current?.focus();
               }}
-              onRemove={(item) => setQueued((was) => was.filter((q) => q.id !== item.id))}
+              onRemove={(item) => {
+                setQueued((was) => was.filter((q) => q.id !== item.id));
+                discardPending(item.files);
+              }}
             />
-            {state.busy && text.trim() !== "" && (
+            {state.busy && (text.trim() !== "" || files.ids.length > 0) && (
               <div className="flex justify-end">
                 <Button size="sm" onClick={sendNext}>
                   Send when done
@@ -1545,15 +1564,22 @@ function Thread({
   );
 }
 
+/** A message typed while a reply was coming, with the files picked for it. */
+interface QueuedMessage {
+  id: number;
+  text: string;
+  files: PendingFile[];
+}
+
 /** Messages waiting to send, in the order they will go, each with Edit and Remove. */
 function QueuedMessages({
   items,
   onEdit,
   onRemove,
 }: {
-  items: { id: number; text: string }[];
-  onEdit: (item: { id: number; text: string }) => void;
-  onRemove: (item: { id: number; text: string }) => void;
+  items: QueuedMessage[];
+  onEdit: (item: QueuedMessage) => void;
+  onRemove: (item: QueuedMessage) => void;
 }) {
   if (!items.length) return null;
   return (
@@ -1577,15 +1603,24 @@ function QueuedMessages({
                 {i + 1}
               </span>
             )}
-            <p className="line-clamp-2 min-w-0 flex-1 break-words whitespace-pre-wrap">
-              {item.text}
-            </p>
+            <div className="min-w-0 flex-1">
+              {item.text && (
+                <p className="line-clamp-2 break-words whitespace-pre-wrap">{item.text}</p>
+              )}
+              {item.files.length > 0 && (
+                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                  {item.files.length === 1
+                    ? `With ${item.files[0]?.name}`
+                    : `With ${item.files.length} files`}
+                </p>
+              )}
+            </div>
             <Button size="sm" variant="ghost" onClick={() => onEdit(item)}>
               Edit
             </Button>
             <button
               type="button"
-              aria-label={`Remove: ${item.text.slice(0, 40)}`}
+              aria-label={`Remove: ${(item.text || item.files[0]?.name || "").slice(0, 40)}`}
               onClick={() => onRemove(item)}
               className={cx(
                 "flex size-9 shrink-0 items-center justify-center rounded-lg text-lg leading-none text-slate-500 hover:bg-black/10 dark:text-slate-400 dark:hover:bg-white/10",

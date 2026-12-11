@@ -261,6 +261,27 @@ export class ProviderService {
     return this.#selfHosted.has(provider);
   }
 
+  // A missing price or a zero-cost promotion on a paid ID is not a free route.
+  // https://openrouter.ai/docs/guides/routing/model-variants/free
+  #reviewerKind(m: Model<Api>): ModelOption["reviewerKind"] {
+    if (this.isSelfHosted(m.provider)) return "local";
+    if (
+      m.provider === "openrouter" &&
+      (m.id === "openrouter/free" || m.id.endsWith(":free")) &&
+      m.cost.input === 0 &&
+      m.cost.output === 0
+    )
+      return "openrouter-free";
+    return undefined;
+  }
+
+  /** Check on save and again at review time in case the provider or allowed picks changed. */
+  async localReviewer(ref: string): Promise<Model<Api> | undefined> {
+    return this.offered(await this.available()).find(
+      (m) => `${m.provider}/${m.id}` === ref && this.#reviewerKind(m),
+    );
+  }
+
   /** The OpenRouter models to offer (OpenRouter page); an empty list offers all of them. */
   setOpenRouterPicks(ids: string[]) {
     this.#openrouterPicks = new Set(ids);
@@ -278,14 +299,18 @@ export class ProviderService {
   /** Every chat model pi knows, with the ones that have credentials first. */
   async models(): Promise<ModelOption[]> {
     const available = new Set((await this.available()).map((m) => `${m.provider}/${m.id}`));
-    const all = this.offered(this.runtime.getModels()).map((m) => ({
-      ref: `${m.provider}/${m.id}`,
-      provider: m.provider,
-      id: m.id,
-      name: m.name,
-      available: available.has(`${m.provider}/${m.id}`),
-      images: m.input.includes("image"),
-    }));
+    const all = this.offered(this.runtime.getModels()).map((m) => {
+      const reviewerKind = this.#reviewerKind(m);
+      return {
+        ref: `${m.provider}/${m.id}`,
+        provider: m.provider,
+        id: m.id,
+        name: m.name,
+        available: available.has(`${m.provider}/${m.id}`),
+        ...(reviewerKind ? { reviewerKind } : {}),
+        images: m.input.includes("image"),
+      };
+    });
     return all.sort((a, b) => Number(b.available) - Number(a.available));
   }
 

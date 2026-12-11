@@ -330,6 +330,8 @@ export interface ModelOption {
   name: string;
   /** Credentials are configured so this model can actually be called. */
   available: boolean;
+  /** Eligible for the optional review pass on local chat turns. */
+  reviewerKind?: "local" | "openrouter-free";
   /** The model can look at images (photos in chat). */
   images: boolean;
 }
@@ -784,6 +786,8 @@ export interface LimitsResponse {
 
 // ---------- settings ----------
 
+export type LocalReasoning = "off" | "auto" | "thorough";
+
 export interface SettingsDto {
   captainName: string;
   captainSlug: string;
@@ -796,6 +800,10 @@ export interface SettingsDto {
    * automatically (a vision-capable model from the same provider if there is one).
    */
   visionModel: string;
+  /** Extra planning and review for chats on the owner's model servers. */
+  localReasoning: LocalReasoning;
+  /** Optional provider/model for evidence checks. Empty uses the answering model. */
+  localReviewer: string;
   /** How many background tasks run at the same time (1 to 8); more wait their turn. */
   tasksAtOnce: number;
   /** Largest app an agent may publish from files, in MB (1 to 200; 50 unless changed). */
@@ -803,7 +811,7 @@ export interface SettingsDto {
 }
 /**
  * GET /api/settings → SettingsDto.
- * PUT /api/settings (owner) Partial<captainName, defaultModel, visionModel, tasksAtOnce, appSizeMb>
+ * PUT /api/settings (owner) Partial<captainName, defaultModel, visionModel, localReasoning, localReviewer, tasksAtOnce, appSizeMb>
  *   → SettingsDto
  */
 

@@ -132,7 +132,9 @@ although attachments skip the extra local reasoning passes.
 
 ### Learning from confirmed fixes
 
-An owner can enable **Settings → General → Learn confirmed solutions**. This is off by default.
+**Learn confirmed solutions** is on by default. Owners can turn it off under
+**Settings → General**. Updates preserve a previously saved **Off** setting.
+
 With local reasoning enabled, reply **That worked** or **That fixed it** directly after a
 successful local answer. Shipmate saves the question and answer as a personal reference for
 that person and crew member. A reviewer’s YES, a generic thanks or a partial success cannot

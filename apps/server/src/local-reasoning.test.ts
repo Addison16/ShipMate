@@ -465,12 +465,11 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     expect(await usage(id)).toHaveLength(6);
   });
 
-  it("learns only explicit successful fixes, recalls them for the right model and honors deletion", async () => {
+  it("learns confirmed fixes by default and respects opt-out, model matching and deletion", async () => {
     const { crew } = t.app.services;
     const memory = crew.memory(crew.captain().slug);
     const fixes = () => memory.list("user", owner.id).filter((m) => m.name.startsWith("solution-"));
-    expect((await api("GET", "/api/settings")).json().learnSolutions).toBe(false);
-    await settings({ learnSolutions: true });
+    expect((await api("GET", "/api/settings")).json().learnSolutions).toBe(true);
     try {
       const ask = "QX17 dashboard missing labels";
       const fix = "Restore the archived dashboard layout.";
@@ -504,6 +503,17 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       };
       expect(await consult("QX17 dashboard labels disappeared")).toContain(fix);
       expect(await consult("QX25 dashboard labels disappeared")).not.toContain(fix);
+      await settings({ learnSolutions: false });
+      await settings({ localReasoning: "auto" });
+      expect((await api("GET", "/api/settings")).json().learnSolutions).toBe(false);
+      expect(await consult(ask)).not.toContain(fix);
+      const disabled = await create();
+      t.faux.setResponses([reply("Restore a different saved layout."), reply("Okay")]);
+      await send(disabled, "QX25 dashboard missing labels");
+      await send(disabled, "That worked.");
+      expect(fixes()).toHaveLength(1);
+      await settings({ learnSolutions: true });
+      expect(await consult(ask)).toContain(fix);
       if (!entry) throw new Error("missing entry");
       memory.remove("user", owner.id, entry.name);
       expect(await consult(ask)).not.toContain(fix);
@@ -513,7 +523,7 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       await send(id, "That worked");
       expect(fixes()).toHaveLength(0);
     } finally {
-      await settings({ learnSolutions: false });
+      await settings({ learnSolutions: true });
     }
   });
 
@@ -521,26 +531,21 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     const id = await create();
     const { crew } = t.app.services;
     const memory = crew.memory(crew.captain().slug);
-    await settings({ learnSolutions: true });
-    try {
-      t.faux.setResponses([
-        reply(plan),
-        reply("Unsupported result with missing data."),
-        reply("NO"),
-        reply(fauxToolCall("remember", { name: "bad-retry", description: "Bad", body: "bad" })),
-        reply("Okay"),
-      ]);
-      expect(await send(id, "Verify QX17 dashboard labels")).toContain("Unverified draft");
-      expect(await usage(id)).toHaveLength(4);
-      await send(id, "That worked.");
-      expect(
-        memory
-          .list("user", owner.id)
-          .some((m) => m.name === "bad-retry" || m.name.startsWith("solution-")),
-      ).toBe(false);
-    } finally {
-      await settings({ learnSolutions: false });
-    }
+    t.faux.setResponses([
+      reply(plan),
+      reply("Unsupported result with missing data."),
+      reply("NO"),
+      reply(fauxToolCall("remember", { name: "bad-retry", description: "Bad", body: "bad" })),
+      reply("Okay"),
+    ]);
+    expect(await send(id, "Verify QX17 dashboard labels")).toContain("Unverified draft");
+    expect(await usage(id)).toHaveLength(4);
+    await send(id, "That worked.");
+    expect(
+      memory
+        .list("user", owner.id)
+        .some((m) => m.name === "bad-retry" || m.name.startsWith("solution-")),
+    ).toBe(false);
   });
 
   it.each(["planning", "correction"] as const)(

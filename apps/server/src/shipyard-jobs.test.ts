@@ -658,13 +658,14 @@ describe.skipIf(!db)("Shipyard issue-to-PR jobs, webhooks and the reviewer", () 
 
   it("notes a trigger that cannot start a job once, not on every retry", async () => {
     // Issue 99 does not exist on GitHub, so its job cannot start; polling would retry each minute.
-    for (let i = 0; i < 3; i++) {
-      await hook("issues", {
+    const deliver = () =>
+      hook("issues", {
         action: "labeled",
         label: { name: "shipwright" },
         issue: { number: 99, title: "Gone", state: "open", labels: [{ name: "shipwright" }] },
       });
-    }
+    const deliveries = await Promise.all([deliver(), deliver(), deliver()]);
+    for (const response of deliveries) expect(response.statusCode).toBeLessThan(300);
     const skipped = () =>
       t.app.db.select().from(projectEvents).where(eq(projectEvents.kind, "shipmate.job_skipped"));
     await until(async () => (await skipped()).length > 0);

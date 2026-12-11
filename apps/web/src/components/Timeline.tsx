@@ -17,6 +17,7 @@ import { AppCard, Markdown } from "./Markdown.js";
 import { PetPreviewCard } from "./Pet.js";
 import { TaskBrief, TaskCard, TaskEnded, TaskResult, TaskSentBack } from "./Tasks.js";
 import { ThemeChatCard } from "./ThemeCard.js";
+import { ToolCalls } from "./ToolCalls.js";
 import { cx, focusRing } from "./ui.js";
 import { ListenButton } from "./Voice.js";
 
@@ -93,62 +94,6 @@ export function HandoffLine({ handoff }: { handoff: Handoff }) {
   );
 }
 
-const passLabels = new Map([
-  ["local_plan", "Plan"],
-  ["answer_review", "Review"],
-  ["answer_correction", "Revision"],
-]);
-
-function Chip({ chip }: { chip: ToolChip }) {
-  // Tap to read the whole line: a phone has no hover, and the line is cut to fit.
-  const [open, setOpen] = useState(false);
-  const pass = passLabels.get(chip.name);
-  const cls = cx(
-    "inline-flex max-w-full animate-scale-in gap-1.5 border px-2 py-0.5 text-left text-xs",
-    open ? "items-start rounded-lg" : "items-center rounded-full",
-    chip.isError
-      ? "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200"
-      : "border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
-  );
-  const body = (
-    <>
-      <span
-        aria-hidden="true"
-        className={cx(
-          "size-1.5 shrink-0 rounded-full",
-          open && "mt-1.5",
-          chip.running
-            ? "animate-pulse bg-amber-500 motion-reduce:animate-none"
-            : chip.isError
-              ? "bg-red-500"
-              : "bg-emerald-500",
-        )}
-      />
-      <span className={cx("font-medium", pass ? "shrink-0" : "min-w-0 break-all font-mono")}>
-        {pass ?? chip.name}
-      </span>
-      {chip.summary && (
-        <span className={open ? "min-w-0 break-words whitespace-pre-wrap" : "truncate"}>
-          {chip.summary}
-        </span>
-      )}
-      {chip.isError && <span className="sr-only">(failed)</span>}
-      {chip.running && <span className="sr-only">(running)</span>}
-    </>
-  );
-  if (!chip.summary) return <span className={cls}>{body}</span>;
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      onClick={() => setOpen((v) => !v)}
-      className={cx(cls, focusRing)}
-    >
-      {body}
-    </button>
-  );
-}
-
 /** Tool summaries a persisted message may carry in `meta.tools`; read defensively. */
 function metaTools(message: MessageDto): ToolChip[] {
   const tools = message.meta?.tools;
@@ -213,13 +158,7 @@ function Bubble({
           {routeLabel(route, !!live)}
         </div>
       )}
-      {tools.length > 0 && (
-        <div className="mb-1.5 flex max-w-[85%] flex-wrap gap-1.5">
-          {tools.map((t) => (
-            <Chip key={t.id} chip={t} />
-          ))}
-        </div>
-      )}
+      <ToolCalls tools={tools} />
       {files.length > 0 && (
         <div className="mb-1.5 max-w-[85%]">
           <MessageFiles files={files} mine={mine} />

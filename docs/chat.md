@@ -35,7 +35,8 @@ screen below a divider.
 - Replies show tables, checklists, colored code and links. Every message and every code block
   has **Copy**.
 - Your newest message has **Edit** (puts it back in the box). The newest reply has **Try again**.
-- Tap a tool that has a summary to expand it. A hand-off names the agent taking the job.
+- Tool calls use compact, single-line rows. Tap one to read its recorded details.
+  A hand-off names the agent taking the job.
 - Questions and approvals show as cards you tap (see [agents.md](agents.md#questions-and-approvals)).
 - The ring in the header shows how full the chat is
   ([more](models-and-engines.md#how-much-a-chat-can-hold)).
@@ -48,6 +49,11 @@ The web app shows the current action and elapsed time in the reply. Reopen the c
 catch up, even if you closed the tab while a tool was running. **Stop** interrupts the
 reply. Actions a tool already completed can still have taken effect.
 
+The latest two calls and any calls still running stay visible. Older completed calls fold
+into a strip of dots with a count and any failures. Tap the strip to browse the earlier
+calls, then tap a row to read its details. The history scrolls inside a compact panel;
+folding it away does not discard the calls or close the details you are reading.
+
 | What you see | What it means |
 | --- | --- |
 | **Checking memory** or **Searching saved documents** | Shipmate is looking for context. A completed lookup can appear below the current step even if it found nothing. |
@@ -58,7 +64,8 @@ reply. Actions a tool already completed can still have taken effect.
 | **Writing the reply** | Text is arriving in the conversation. You can queue a follow-up while you wait. |
 
 When OpenRouter answers, look under the agent's name for the [model and route](models-and-engines.md#openrouter).
-When OpenRouter only reviews a local answer, look at the **Review** chip instead.
+When OpenRouter only reviews a local answer, tap the **Review** row instead. If it has folded
+away, expand the earlier calls first.
 
 ## Photos, files and voice
 

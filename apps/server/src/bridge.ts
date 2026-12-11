@@ -28,6 +28,7 @@ import {
   type McpServerDto,
   type MessageDto,
   type PublishedAppRef,
+  type ReplyProgressDto,
   SEARCH_MARK,
   type ServerEvent,
   withFullAccess,
@@ -165,6 +166,7 @@ const MAX_GROUP_PEOPLE = 20;
 const GROUP_EVENTS = new Set<ServerEvent["type"]>([
   "message",
   "stream_start",
+  "reply_progress",
   "delta",
   "tool",
   "stream_end",
@@ -460,6 +462,14 @@ export class Bridge {
   }
 
   emit(userId: string, event: ServerEvent) {
+    // Memory arguments and results may contain private facts. The operation name is enough,
+    // including for another tab, a group member or a client catching up after reconnecting.
+    if (
+      event.type === "tool" &&
+      /^(?:mcp__shipmate__|mcp_shipmate_)?(?:remember|recall|forget)$/i.test(event.toolName)
+    ) {
+      event = { ...event, summary: "" };
+    }
     this.#track(event);
     for (const id of this.#audience(userId, event)) {
       for (const send of this.#sockets.get(id) ?? []) send(event);
@@ -657,10 +667,16 @@ export class Bridge {
           kind: "stream",
           streamId: event.streamId,
           crew: event.crew,
+          ...(event.startedAt !== undefined ? { startedAt: event.startedAt } : {}),
           text: "",
           tools: new Map(),
         });
         break;
+      case "reply_progress": {
+        const s = streamOf(event.streamId);
+        if (s) s.progress = event.progress;
+        break;
+      }
       case "delta": {
         const s = streamOf(event.streamId);
         if (s) s.text += event.text;
@@ -1846,6 +1862,33 @@ export class Bridge {
     const crew = { slug, name: folder.manifest.name };
     let stream = this.#openStream(user.id, conv.id, crew);
     let final = "";
+    // A hand-off can replace the stream mid-turn. Always update the current bubble.
+    const progress = (
+      phase: ReplyProgressDto["phase"],
+      openRouter = stream.progress?.openRouter,
+    ) => {
+      const last = stream.progress;
+      if (
+        stream.closed ||
+        run.aborted ||
+        (phase === last?.phase &&
+          last.openRouter?.requested === openRouter?.requested &&
+          last.openRouter?.resolved === openRouter?.resolved)
+      )
+        return;
+      stream.progress = {
+        phase,
+        ...(last?.memory || phase === "memory" ? { memory: true } : {}),
+        ...(last?.documents || phase === "documents" ? { documents: true } : {}),
+        ...(openRouter ? { openRouter } : {}),
+      };
+      this.emit(user.id, {
+        type: "reply_progress",
+        conversationId: conv.id,
+        streamId: stream.id,
+        progress: stream.progress,
+      });
+    };
 
     const host: CaptainHost = {
       listCrew: () => this.#pricedRoster(user),
@@ -2510,6 +2553,14 @@ export class Bridge {
         routineId: options.watchId ?? null,
       };
       try {
+        progress("memory");
+        const memoryIndex = new MemoryStore(folder.dir).contextFor(user.id);
+        progress("waiting");
+        const emit = (event: ServerEvent) => {
+          if (event.type === "delta") progress("writing");
+          if (event.type === "tool" && event.phase === "end") progress("waiting");
+          this.emit(user.id, event);
+        };
         if (codex || cursor || gemini) {
           const input: CursorTurnInput = {
             user,
@@ -2518,7 +2569,8 @@ export class Bridge {
             prompt,
             stream: () => stream,
             usage,
-            emit: (event) => this.emit(user.id, event),
+            memoryIndex,
+            emit,
             record: (...args) => this.#recordUsage(run, ...args),
             ...(grant ? { mcp: grant.http } : {}),
             addImage: showPicture,
@@ -2561,7 +2613,8 @@ export class Bridge {
           prompt,
           stream: () => stream,
           usage,
-          emit: (event) => this.emit(user.id, event),
+          memoryIndex,
+          emit,
           record: (...args) => this.#recordUsage(run, ...args),
           ...(grant ? { mcpConfig: grant.mcpConfig } : {}),
           ...(grant?.settingsJson ? { settingsJson: grant.settingsJson } : {}),
@@ -2588,6 +2641,7 @@ export class Bridge {
       folder,
       context,
       options.consultFor ? { consultFor: options.consultFor } : undefined,
+      () => progress("memory"),
     );
     // The cached session runs this turn's model: a backup, or its own again after one.
     {
@@ -2672,6 +2726,7 @@ export class Bridge {
             (await allowed("remember", { scope: "user", name: entry.name })) &&
             !this.#groups.has(conv.id)
           ) {
+            progress("saving_memory");
             memory.write("user", user.id, entry);
             await this.#note(
               conv,
@@ -2679,6 +2734,7 @@ export class Bridge {
             );
           }
         } else if (await allowed("recall", { scope: "user", type: "confirmed solutions" })) {
+          progress("memory");
           const lead = solutionHint(memory, user.id, options.request);
           if (lead && Buffer.byteLength(lead) <= own.contextWindow / 5) hint = lead;
         }
@@ -2714,9 +2770,14 @@ export class Bridge {
           await this.deps.openrouter?.checkBudget(settings.localReviewer);
           return this.deps.providers.localReviewer(settings.localReviewer);
         },
-        progress: (toolName, model, phase, ok) => {
+        progress: (toolName, model, phase, ok, responseModel) => {
           if (phase === "start") passId = randomUUID();
-          const summary = `${model.provider}/${model.id}`;
+          const routed = model.provider === "openrouter" && reportedModel(responseModel, model.id);
+          const summary = routed
+            ? `OpenRouter · ${routed} via ${model.id}`
+            : model.provider === "openrouter"
+              ? `OpenRouter · ${model.id}`
+              : `${model.provider}/${model.id}`;
           if (phase === "end") {
             stream.passes ??= [];
             stream.passes.push({ toolName, summary, isError: !ok });
@@ -2738,19 +2799,41 @@ export class Bridge {
     // result message) to the end of the assistant's message.
     let requestedAt = performance.now();
     const speed = new ReplySpeed();
+    const active = session.session.model ?? own;
+    const waiting = () =>
+      progress("waiting", active.provider === "openrouter" ? { requested: active.id } : undefined);
     const unsubscribe = session.subscribe((event) => {
       const now = reviewAt ?? performance.now();
+      if (event.type === "turn_start") waiting();
+      if (event.type === "compaction_end" || event.type === "tool_execution_end")
+        progress("waiting");
+      if (event.type === "compaction_start") progress("compacting");
+      if (event.type === "auto_retry_start") progress("retrying");
+      if (
+        (event.type === "message_update" || event.type === "message_end") &&
+        event.message.role === "assistant"
+      ) {
+        // Pi keeps the requested ID in model. Only a different response model identifies
+        // the upstream model behind a router. Never infer it from the answer text.
+        const resolved =
+          active.provider === "openrouter" && reportedModel(event.message.responseModel, active.id);
+        const route = resolved ? { requested: active.id, resolved } : stream.progress?.openRouter;
+        let phase = stream.progress?.phase ?? "waiting";
+        if (event.type === "message_update") {
+          const kind = event.assistantMessageEvent.type;
+          if (kind === "thinking_delta") phase = "thinking";
+          if (kind === "toolcall_start" || kind === "toolcall_delta") phase = "preparing_tool";
+          if (kind === "text_delta") phase = local?.needsReview() ? "drafting" : "writing";
+          if (kind === "text_delta" || kind === "thinking_delta" || kind === "toolcall_delta") {
+            speed.piece(now, kind === "thinking_delta");
+          }
+        } else {
+          speed.end(now, event.message.usage);
+        }
+        progress(phase, route);
+      }
       if (local && event.type === "message_end" && event.message.role === "toolResult") {
         local.evidence.add(event.message);
-      }
-      if (event.type === "message_update" && event.message.role === "assistant") {
-        const kind = event.assistantMessageEvent.type;
-        if (kind === "text_delta" || kind === "thinking_delta" || kind === "toolcall_delta") {
-          speed.piece(now, kind === "thinking_delta");
-        }
-      }
-      if (event.type === "message_end" && event.message.role === "assistant") {
-        speed.end(now, event.message.usage);
       }
       const assistantEnd = event.type === "message_end" && event.message.role === "assistant";
       const answeredInMs = assistantEnd ? now - requestedAt : null;
@@ -2800,6 +2883,7 @@ export class Bridge {
         const turn = local;
         const query = turn.research?.restricted ? undefined : turn.research?.query;
         if (query && personal && this.#everyday && (await allowed("search_documents", { query }))) {
+          progress("documents");
           const passages = await this.#everyday
             .researchDocuments(user, query)
             .catch(() => undefined);
@@ -2811,11 +2895,13 @@ export class Bridge {
         await this.#checkCap(user, slug);
         if (run.aborted || this.#closing) return "";
         requestedAt = performance.now();
+        waiting();
         await session.prompt(prompt, images, {
           guide: () => [turn.guide(plan), hint].filter(Boolean).join("\n"),
           review: async (message) => {
             if (!turn.needsReview()) return;
             reviewAt = performance.now();
+            progress("reviewing");
             // Charge the draft before checking whether another pass fits the cap.
             this.#recordUsage(
               run,
@@ -2859,6 +2945,7 @@ export class Bridge {
         });
       } else {
         if (run.aborted || this.#closing) return "";
+        waiting();
         await session.prompt(
           prompt,
           images,
@@ -3095,7 +3182,13 @@ export class Bridge {
       apps: [],
       closed: false,
     };
-    this.emit(userId, { type: "stream_start", conversationId, streamId: stream.id, crew });
+    this.emit(userId, {
+      type: "stream_start",
+      conversationId,
+      streamId: stream.id,
+      crew,
+      startedAt: Date.now(),
+    });
     return stream;
   }
 
@@ -3107,6 +3200,7 @@ export class Bridge {
     if (!content && !stream.files.length && !stream.apps.length) return;
     const meta = {
       ...(stream.solutionFor ? { solutionFor: stream.solutionFor } : {}),
+      ...(stream.progress?.openRouter ? { openRouter: stream.progress.openRouter } : {}),
       ...(stream.tools.length || stream.passes
         ? { tools: [...stream.tools, ...(stream.passes ?? [])] }
         : {}),
@@ -3139,6 +3233,7 @@ export class Bridge {
     folder: CrewFolder,
     context: TurnContext,
     mode?: SessionMode,
+    readingMemory?: () => void,
   ): Promise<CrewSession> {
     const consultFor = mode && "consultFor" in mode ? mode.consultFor : undefined;
     const helperId = mode && "helper" in mode ? mode.helper : undefined;
@@ -3229,6 +3324,7 @@ export class Bridge {
         ? await this.#workspaces.forConversation(conv.projectId, user, folder, conv.id)
         : undefined;
     const files = consultFor ? undefined : await this.#fullAccessFiles(user, folder);
+    readingMemory?.();
     const created = await createCrewSession({
       crew: folder,
       ...(files ? { files } : {}),
@@ -3949,6 +4045,7 @@ interface Stream {
   crew: { slug: string; name: string };
   text: string;
   tools: string[];
+  progress?: ReplyProgressDto;
   /** Persist which model performed each pass, never its plan or the review payload. */
   passes?: { toolName: string; summary: string; isError: boolean }[];
   solutionFor?: string;
@@ -3957,6 +4054,13 @@ interface Stream {
   /** Apps published to the reply with `publish_app`. */
   apps: PublishedAppRef[];
   closed: boolean;
+}
+
+/** Only accept model IDs from provider metadata, never arbitrary text or error bodies. */
+function reportedModel(value: string | undefined, requested: string) {
+  return value && value !== requested && /^[A-Za-z0-9][A-Za-z0-9_./:+~-]{0,199}$/.test(value)
+    ? value
+    : undefined;
 }
 
 /** How a `make_picture` call shows in usage: `images/<model>`, priced per picture. */

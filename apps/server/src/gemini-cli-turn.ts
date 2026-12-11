@@ -8,7 +8,6 @@ import {
   type GeminiCliUsage,
   geminiAuth,
   geminiHome,
-  MemoryStore,
   runGeminiCli,
   splitModelRef,
 } from "@shipmate/crew";
@@ -194,8 +193,7 @@ export class GeminiCliTurns {
     }
   }
 
-  #instructions({ user, folder, mcp, context }: GeminiTurnInput): string {
-    const memory = new MemoryStore(folder.dir);
+  #instructions({ user, folder, mcp, context, memoryIndex }: GeminiTurnInput): string {
     return [
       folder.persona.trim(),
       "",
@@ -207,7 +205,7 @@ export class GeminiCliTurns {
         ? `Shipmate's own tools (memory, lists and, for the Captain, the crew tools) are the \`mcp_${CLI_MCP_SERVER}_*\` tools. Use \`remember\` for durable facts worth keeping and \`recall\` to read a memory in full.`
         : "Shipmate's memory, skill and crew tools are not available in this session; the memory index below is for reference only.",
       "",
-      memory.contextFor(user.id),
+      memoryIndex,
       ...(context?.length ? ["", ...context] : []),
     ].join("\n");
   }

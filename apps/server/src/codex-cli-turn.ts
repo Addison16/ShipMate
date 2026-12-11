@@ -10,7 +10,6 @@ import {
   codexCliStatus,
   codexHome,
   codexModelList,
-  MemoryStore,
   splitModelRef,
 } from "@shipmate/crew";
 import { conversations, type Db } from "@shipmate/db";
@@ -295,8 +294,7 @@ export class CodexCliTurns {
     }
   }
 
-  #instructions({ user, folder, mcp, context }: CodexTurnInput): string {
-    const memory = new MemoryStore(folder.dir);
+  #instructions({ user, folder, mcp, context, memoryIndex }: CodexTurnInput): string {
     return [
       folder.persona.trim(),
       "",
@@ -310,7 +308,7 @@ export class CodexCliTurns {
       "",
       "To make a picture, use your built-in image generation tool. Shipmate shows the pictures you make under your reply, so do not paste their file paths.",
       "",
-      memory.contextFor(user.id),
+      memoryIndex,
       ...(context?.length ? ["", ...context] : []),
     ].join("\n");
   }

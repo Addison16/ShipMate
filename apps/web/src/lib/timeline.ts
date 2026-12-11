@@ -1,4 +1,4 @@
-import type { ApprovalDto, MessageDto, ServerEvent } from "@shipmate/core";
+import type { ApprovalDto, LiveItemDto, MessageDto, ServerEvent } from "@shipmate/core";
 
 /**
  * Pure state for one open conversation: persisted messages interleaved with live streams and
@@ -22,15 +22,7 @@ export interface Handoff {
 
 export type TimelineItem =
   | { kind: "message"; key: string; message: MessageDto }
-  | {
-      kind: "stream";
-      key: string;
-      streamId: string;
-      crew: { slug: string; name: string };
-      text: string;
-      tools: ToolChip[];
-      done: boolean;
-    }
+  | (Extract<LiveItemDto, { kind: "stream" }> & { key: string; done: boolean })
   | ({ kind: "handoff"; key: string } & Handoff)
   /** An approval request, placed where it arrived; its live state lives in lib/approvals. */
   | { kind: "approval"; key: string; approval: ApprovalDto };
@@ -205,11 +197,19 @@ function applyEvent(state: TimelineState, ev: ServerEvent): TimelineState {
             key: `s:${ev.streamId}`,
             streamId: ev.streamId,
             crew: ev.crew,
+            ...(ev.startedAt !== undefined ? { startedAt: ev.startedAt } : {}),
             text: "",
             tools: [],
             done: false,
           },
         ],
+      };
+    case "reply_progress":
+      return {
+        ...state,
+        items: updateStream(state.items, ev.streamId, (s) =>
+          s.done ? s : { ...s, progress: ev.progress },
+        ),
       };
     case "delta":
       return {
@@ -265,7 +265,13 @@ function applyEvent(state: TimelineState, ev: ServerEvent): TimelineState {
         // When work stops, any stream that never ended is finished.
         items: ev.busy
           ? state.items
-          : dropEmpty(state.items.map((it) => (it.kind === "stream" ? { ...it, done: true } : it))),
+          : dropEmpty(
+              state.items.map((it) =>
+                it.kind === "stream"
+                  ? { ...it, done: true, tools: it.tools.map((t) => ({ ...t, running: false })) }
+                  : it,
+              ),
+            ),
       };
     default:
       return state;
@@ -287,7 +293,7 @@ function applyLive(
   let items = state.items.flatMap((it): TimelineItem[] => {
     if (it.kind !== "stream") return [it];
     const now = live.get(it.streamId);
-    return now ? [{ ...it, text: now.text, tools: now.tools, done: false }] : [];
+    return now ? [{ ...now, key: it.key, done: false }] : [];
   });
   let seq = state.seq;
   for (const it of ev.items) {
@@ -296,12 +302,8 @@ function applyLive(
       items = [
         ...items,
         {
-          kind: "stream",
+          ...it,
           key: `s:${it.streamId}`,
-          streamId: it.streamId,
-          crew: it.crew,
-          text: it.text,
-          tools: it.tools,
           done: false,
         },
       ];

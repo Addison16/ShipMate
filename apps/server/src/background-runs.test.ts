@@ -83,7 +83,9 @@ describe.skipIf(!db)("crew keep working when the page closes", () => {
       kind: "stream",
       crew: { name: "Captain" },
       text: expect.stringContaining("Checking the pantry."),
-      tools: [{ name: "remember", running: false }],
+      startedAt: expect.any(Number),
+      progress: expect.objectContaining({ memory: true }),
+      tools: [{ name: "remember", running: false, summary: "" }],
     });
 
     // The turn finishes while it is open, and the full reply is saved either way.

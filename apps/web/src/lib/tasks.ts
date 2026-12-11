@@ -6,6 +6,9 @@ import {
   type TaskRef,
   type TaskStatus,
 } from "@shipmate/core";
+import { phaseLabels, toolActivity } from "./reply-activity.js";
+
+export { toolWords } from "./reply-activity.js";
 
 /**
  * Pure state for background tasks across the app: what the Captain handed over, how each task
@@ -24,17 +27,7 @@ export type TasksAction =
 
 export const initialTasks: TasksState = { byId: {}, activity: {} };
 
-const WRITING = "Writing the reply";
 const THINKING = "Thinking";
-
-/** A tool's name as a few plain words: `web_search` → "Web search". */
-export function toolWords(name: string): string {
-  const words = name
-    .replace(/^mcp__[^_]+__/, "")
-    .replace(/[_-]+/g, " ")
-    .trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Working";
-}
 
 export function tasksReducer(state: TasksState, action: TasksAction): TasksState {
   if (action.type === "loaded") {
@@ -53,16 +46,24 @@ export function tasksReducer(state: TasksState, action: TasksAction): TasksState
     const { [ev.task.conversationId]: _, ...activity } = state.activity;
     return { byId, activity };
   }
-  if (ev.type !== "tool" && ev.type !== "delta" && ev.type !== "stream_start") return state;
+  if (
+    ev.type !== "tool" &&
+    ev.type !== "delta" &&
+    ev.type !== "stream_start" &&
+    ev.type !== "reply_progress"
+  )
+    return state;
   const id = ev.conversationId;
   const now =
     ev.type === "delta"
-      ? WRITING
-      : ev.type === "stream_start"
-        ? (state.activity[id] ?? THINKING)
-        : ev.phase === "start"
-          ? toolWords(ev.toolName)
-          : state.activity[id];
+      ? phaseLabels.writing
+      : ev.type === "reply_progress"
+        ? phaseLabels[ev.progress.phase]
+        : ev.type === "stream_start"
+          ? (state.activity[id] ?? THINKING)
+          : ev.phase === "start"
+            ? toolActivity(ev.toolName)
+            : phaseLabels.waiting;
   // Most events change nothing (every word of a reply is one); those keep the same state.
   if (!now || state.activity[id] === now) return state;
   if (!Object.values(state.byId).some((t) => t.conversationId === id && isOpenTask(t.status))) {

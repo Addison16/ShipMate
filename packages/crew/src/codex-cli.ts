@@ -610,9 +610,88 @@ export interface CodexRateLimits {
  * account's own figures and sends no prompt, so it uses none of the limit. Shipmate calls it only
  * when someone opens the limits view or taps Check, never on a timer.
  */
-export function codexRateLimits(
-  options: { bin?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; version?: string } = {},
+export async function codexRateLimits(
+  options: CodexAppServerOptions = {},
 ): Promise<CodexRateLimits> {
+  const [result] = await codexAppServer([{ method: "account/rateLimits/read" }], options);
+  return parseRateLimits(((result ?? {}) as Json).rateLimits);
+}
+
+/** One model the signed-in Codex CLI offers in its own picker (`model/list`). */
+export interface CodexListedModel {
+  id: string;
+  name: string;
+  /** Codex's recommended default. */
+  isDefault: boolean;
+  /** Whether it takes pictures (`inputModalities`; missing means text and image). */
+  image: boolean;
+}
+
+/**
+ * The models the signed-in Codex CLI offers, in its own order, through its app server's
+ * `model/list` (https://learn.chatgpt.com/docs/app-server). Codex reads them from OpenAI for
+ * the account, so a new model shows up here without a Shipmate update. Sends no prompt.
+ */
+export async function codexModelList(
+  options: CodexAppServerOptions = {},
+): Promise<CodexListedModel[]> {
+  const out: CodexListedModel[] = [];
+  let cursor: string | null = null;
+  // A few pages at most; the picker list is short.
+  for (let page = 0; page < 5; page++) {
+    const [result] = await codexAppServer(
+      [
+        {
+          method: "model/list",
+          params: { limit: 50, includeHidden: false, ...(cursor ? { cursor } : {}) },
+        },
+      ],
+      options,
+    );
+    const r = (result ?? {}) as Json;
+    out.push(...parseModelList(r.data));
+    cursor = typeof r.nextCursor === "string" && r.nextCursor ? r.nextCursor : null;
+    if (!cursor) break;
+  }
+  return out;
+}
+
+/** The `data` array of `model/list`. Hidden entries and ones without an id are left out. */
+export function parseModelList(raw: unknown): CodexListedModel[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CodexListedModel[] = [];
+  for (const m of raw) {
+    if (!m || typeof m !== "object") continue;
+    const o = m as Json;
+    const id =
+      typeof o.model === "string" && o.model ? o.model : typeof o.id === "string" ? o.id : "";
+    if (!id || o.hidden === true) continue;
+    const modalities = Array.isArray(o.inputModalities) ? o.inputModalities : ["text", "image"];
+    out.push({
+      id,
+      name: typeof o.displayName === "string" && o.displayName ? o.displayName : id,
+      isDefault: o.isDefault === true,
+      image: modalities.includes("image"),
+    });
+  }
+  return out;
+}
+
+export interface CodexAppServerOptions {
+  bin?: string;
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+  version?: string;
+}
+
+/**
+ * Starts `codex app-server`, says hello, sends `calls` one after another and returns their
+ * results in order. Any error answer rejects with Codex's own message.
+ */
+function codexAppServer(
+  calls: Array<{ method: string; params?: Json }>,
+  options: CodexAppServerOptions,
+): Promise<unknown[]> {
   const bin = options.bin ?? codexCliBin(options.env);
   const env = options.env ?? childEnv();
   return new Promise((resolve, reject) => {
@@ -628,14 +707,15 @@ export function codexRateLimits(
     let done = false;
     let buffer = "";
     let stderr = "";
-    const finish = (err: Error | null, value?: CodexRateLimits) => {
+    const results: unknown[] = [];
+    const finish = (err: Error | null) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       child.stdin?.end();
       child.kill("SIGTERM");
       if (err) reject(err);
-      else resolve(value as CodexRateLimits);
+      else resolve(results);
     };
     const timer = setTimeout(
       () => finish(new Error("Codex did not answer in time.")),
@@ -643,6 +723,11 @@ export function codexRateLimits(
     );
     timer.unref?.();
     const send = (msg: Json) => child.stdin?.write(`${JSON.stringify(msg)}\n`);
+    const call = (i: number) => {
+      const c = calls[i];
+      if (!c) return finish(null);
+      send({ method: c.method, id: i + 1, ...(c.params ? { params: c.params } : {}) });
+    };
     child.on("error", (err) =>
       finish(isMissing(err) ? new CodexCliMissingError(bin) : (err as Error)),
     );
@@ -667,16 +752,17 @@ export function codexRateLimits(
         } catch {
           continue;
         }
+        if (typeof msg.id !== "number") continue;
+        if (msg.error) {
+          finish(new Error(errorText(msg.error)));
+          return;
+        }
         if (msg.id === 0) {
-          if (msg.error) {
-            finish(new Error(errorText(msg.error)));
-            return;
-          }
           send({ method: "initialized" });
-          send({ method: "account/rateLimits/read", id: 1 });
-        } else if (msg.id === 1) {
-          if (msg.error) finish(new Error(errorText(msg.error)));
-          else finish(null, parseRateLimits(((msg.result ?? {}) as Json).rateLimits));
+          call(0);
+        } else if (msg.id >= 1 && msg.id <= calls.length) {
+          results[msg.id - 1] = msg.result;
+          call(msg.id);
         }
       }
     });
@@ -692,7 +778,7 @@ export function codexRateLimits(
 
 function errorText(error: unknown): string {
   const m = (error as Json | null)?.message;
-  return typeof m === "string" && m ? m : "Codex could not read the plan's limits.";
+  return typeof m === "string" && m ? m : "Codex could not answer.";
 }
 
 /** The `rateLimits` object of `account/rateLimits/read`. */

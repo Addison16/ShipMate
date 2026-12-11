@@ -117,6 +117,15 @@ import {
   serviceName,
   toModelError,
 } from "./model-errors.js";
+import {
+  backendForModel,
+  limitHitOf,
+  ModelLimits,
+  modelChain,
+  modelLabel,
+  onBackupModel,
+  waitLabel,
+} from "./model-fallback.js";
 import { modelList, modelPrice } from "./model-price.js";
 import { petHost } from "./pets/host.js";
 import type { PetService } from "./pets/service.js";
@@ -315,6 +324,11 @@ interface TurnOptions extends RunTurnOptions {
   imageNames?: string[];
   /** The Captain is answering news from Shipmate (a finished task), not a person's message. */
   nudge?: boolean;
+  /**
+   * Run this turn on a backup model (see model-fallback.ts) instead of the crew member's own;
+   * `takeover` goes before the prompt when that model's engine was not in the chat so far.
+   */
+  backup?: { model: string; takeover?: string };
 }
 
 /** Live state of one conversation: a pi session per crew member taking part. */
@@ -378,6 +392,10 @@ export class Bridge {
   #crewVersion = 0;
   /** Set while Shipmate stops (see close). */
   #closing = false;
+  /** Models at their usage or rate limit, skipped for backups until they reset. */
+  readonly limits = new ModelLimits();
+  /** Per chat, the backup model the last switch note named (see #switchNote). */
+  #switched = new Map<string, string>();
   /** How the full-access coordinator runs commands on the host (null: as Shipmate, asking). */
   readonly #limitedShell = limitedShell();
 
@@ -1608,11 +1626,164 @@ export class Bridge {
   }
 
   /**
+   * One crew member answers `prompt` in this conversation, on its own model or, when that is at
+   * a usage or rate limit, on its backup models in order (each on its own engine). A switch
+   * leaves a short note in the chat.
+   */
+  async #turn(
+    user: UserRow,
+    conv: ConversationRow,
+    run: Run,
+    slug: string,
+    prompt: string,
+    options: TurnOptions,
+  ): Promise<string> {
+    const settings = await this.deps.settings.get();
+    const own = this.deps.crew.folder(slug).manifest;
+    const chain = modelChain({
+      primary: this.#effectiveModel(slug, settings.defaultModel),
+      own: own.backupModels,
+      crewDefault: await this.deps.settings.backupModels(),
+      defaultModel: settings.defaultModel,
+    });
+    // A backup on pi must be set up (a Providers page model); one on a CLI says itself if not.
+    const available = await this.deps.providers.available();
+    for (let i = chain.length - 1; i > 0; i--) {
+      const ref = chain[i] as string;
+      const r = splitModelRef(ref);
+      if (
+        backendForModel(ref) === "pi" &&
+        !available.some((m) => m.provider === r?.provider && m.id === r?.id)
+      ) {
+        chain.splice(i, 1);
+      }
+    }
+    const [primary] = chain;
+    if (chain.length < 2 || !primary || options.backup) {
+      return this.#turnOn(user, conv, run, slug, prompt, options);
+    }
+    const name = own.name;
+    // Skip models still at their limit, unless every one is (then the first is tried again).
+    let at = chain.findIndex((ref) => !this.limits.limited(ref));
+    if (at < 0) at = 0;
+    if (at > 0) {
+      const hit = this.limits.limited(primary);
+      await this.#switchNote(
+        conv,
+        `${name}'s model ${modelLabel(primary)} is at its ${hit?.kind === "rate" ? "rate" : "usage"} limit${hit ? ` for ${waitLabel(hit.until)}` : ""}, so ${modelLabel(chain[at] as string)} is answering.`,
+        primary,
+        chain[at] as string,
+      );
+    }
+    const primaryEngine = onCrewDefault(this.deps.crew.folder(slug), settings.defaultModel).manifest
+      .backend;
+    for (;;) {
+      const ref = chain[at] as string;
+      const engine = at === 0 ? primaryEngine : backendForModel(ref);
+      try {
+        const text = await this.#turnOn(
+          user,
+          conv,
+          run,
+          slug,
+          prompt,
+          at === 0
+            ? options
+            : {
+                ...options,
+                backup: {
+                  model: ref,
+                  ...(engine !== primaryEngine
+                    ? { takeover: await this.#takeover(conv, name, primary) }
+                    : {}),
+                },
+              },
+        );
+        if (at === 0) this.#switched.delete(conv.id);
+        return text;
+      } catch (err) {
+        const hit = run.aborted ? undefined : limitHitOf(err);
+        if (!hit) throw err;
+        this.limits.mark(ref, hit);
+        let next = at + 1;
+        while (next < chain.length && this.limits.limited(chain[next] as string)) next++;
+        if (next >= chain.length) throw err;
+        await this.#switchNote(
+          conv,
+          `${modelLabel(ref)} hit its ${hit.kind} limit, so ${modelLabel(chain[next] as string)} is answering instead.`,
+          ref,
+          chain[next] as string,
+          err,
+        );
+        at = next;
+      }
+    }
+  }
+
+  /**
+   * The note that a backup model is answering. Said once per chat while the same backup stands
+   * in, so a long stretch at the limit doesn't fill the chat with notes.
+   */
+  async #switchNote(
+    conv: ConversationRow,
+    content: string,
+    from: string,
+    to: string,
+    err?: unknown,
+  ) {
+    if (!err && this.#switched.get(conv.id) === to) return;
+    this.#switched.set(conv.id, to);
+    const detail =
+      err instanceof Error ? ((err as { detail?: string }).detail ?? err.message) : undefined;
+    await this.#note(conv, content, {
+      modelSwitch: { from, to },
+      ...(detail ? { detail } : {}),
+    });
+  }
+
+  /**
+   * For a backup on another engine, which was not in this chat: the end of the chat so far, so it
+   * can pick up where the other model left off.
+   */
+  async #takeover(conv: ConversationRow, name: string, primary: string): Promise<string> {
+    const rows = await this.deps.db
+      .select({
+        role: messages.role,
+        content: messages.content,
+        person: users.displayName,
+        agent: crewMembers.name,
+      })
+      .from(messages)
+      .leftJoin(users, eq(users.id, messages.userId))
+      .leftJoin(crewMembers, eq(crewMembers.id, messages.crewMemberId))
+      .where(eq(messages.conversationId, conv.id))
+      .orderBy(desc(messages.createdAt))
+      .limit(TAKEOVER_MESSAGES + 1);
+    // The newest is the message being answered, which comes as the prompt.
+    const said = rows
+      .slice(1)
+      .reverse()
+      .filter((r) => (r.role === "user" || r.role === "assistant") && r.content.trim())
+      .map((r) => {
+        const text = r.content.length > 1500 ? `${r.content.slice(0, 1500)}…` : r.content;
+        return `${(r.role === "user" ? r.person : r.agent) ?? (r.role === "user" ? "Person" : name)}: ${text}`;
+      });
+    let recap = said.join("\n\n");
+    if (recap.length > TAKEOVER_CHARS) recap = `…${recap.slice(-TAKEOVER_CHARS)}`;
+    return [
+      `[You are answering as a stand-in: ${name}'s usual model (${primary}) is at its usage limit, and you were not part of this chat until now.${recap ? " The chat so far, newest last:" : ""}`,
+      ...(recap ? [recap] : []),
+      "End of the chat so far. Answer the next message as usual.]",
+      "",
+    ].join("\n\n");
+  }
+
+  /**
    * One crew member answers `prompt` in this conversation. Text streams into a bubble; when
    * the Captain hands off, its bubble closes, the crew member answers in its own, and the
    * Captain continues in a fresh one, so the stored transcript reads in order.
    */
-  async #turn(
+  async #turnOn(
     user: UserRow,
     conv: ConversationRow,
     run: Run,
@@ -1630,10 +1801,14 @@ export class Bridge {
       run.actingUserId = user.id;
     }
     // On the crew default, it runs where the default does (the Claude subscription included).
+    // A backup model runs on its own engine.
     const settings = await this.deps.settings.get();
     const folder = await this.#withFullAccess(
-      onCrewDefault(this.deps.crew.folder(slug), settings.defaultModel),
+      options.backup
+        ? onBackupModel(this.deps.crew.folder(slug), options.backup.model)
+        : onCrewDefault(this.deps.crew.folder(slug), settings.defaultModel),
     );
+    if (options.backup?.takeover) prompt = `${options.backup.takeover}${prompt}`;
     const crewRow = await this.deps.crew.row(slug);
     const crew = { slug, name: folder.manifest.name };
     let stream = this.#openStream(user.id, conv.id, crew);
@@ -1656,6 +1831,9 @@ export class Bridge {
         // cliModel becomes `claude-code/<model>`, and cli.model is cleared so the two can't disagree.
         if (cli?.model) clean.model ??= `claude-code/${cli.model}`;
         if (clean.visionModel) await this.#checkModel(clean.visionModel);
+        for (const ref of clean.backupModels ?? []) {
+          if (ref !== DEFAULT_MODEL) await this.#checkModel(ref);
+        }
         if (clean.model !== undefined) {
           await this.#checkModel(clean.model);
           const provider = splitModelRef(clean.model)?.provider;
@@ -2378,6 +2556,14 @@ export class Bridge {
       context,
       options.consultFor ? { consultFor: options.consultFor } : undefined,
     );
+    // The cached session runs this turn's model: a backup, or its own again after one.
+    {
+      const wanted = (await this.#model(folder)).model;
+      const current = session.session.model ?? session.model;
+      if (current.provider !== wanted.provider || current.id !== wanted.id) {
+        await session.session.setModel(wanted);
+      }
+    }
     // A crew member whose model cannot see images hands this one turn to a model that can.
     let images = options.images ?? [];
     const own = session.session.model ?? session.model;
@@ -2892,7 +3078,9 @@ export class Bridge {
       agentDir: this.deps.agentDir,
       modelRuntime: this.deps.providers.runtime,
       model,
-      assistedTurns: !mode && this.deps.providers.isSelfHosted(model.provider),
+      // A cached Pi session can switch from a cloud model to a local backup. Install the
+      // hooks up front and let #turnOn enable them only for the model answering this turn.
+      assistedTurns: !mode,
       customTools: helperId
         ? // A helper does its one task: no crew management, questions or helpers of its own,
           // and no Shipyard pushes or comments (the crew member it works for decides those).
@@ -3557,6 +3745,11 @@ export const CREW_SETUP_GUIDE = [
 ].join("\n");
 
 /** Keep what a crew member wrote before its turn failed on the error, for the Captain. */
+/** A backup model on another engine gets this many of the chat's latest messages… */
+const TAKEOVER_MESSAGES = 12;
+/** …cut to about this many characters. */
+const TAKEOVER_CHARS = 12_000;
+
 function withPartial(err: unknown, text: string): unknown {
   const partial = text.trim();
   if (!partial || !(err instanceof Error)) return err;

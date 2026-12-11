@@ -6,6 +6,18 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Backup models.** When an agent's model reaches a usage limit, the next backup model answers
+  instead. That covers a Claude or ChatGPT plan's limit, an API quota or rate limit, and used-up
+  credits. The chat gets a one-line note saying which model took over. Set backups for
+  everyone under Settings → General, or for one agent on its Settings tab. Backups can run on
+  any engine (Claude Code, Codex, Cursor, Gemini CLI or Shipmate), and a backup on a different
+  engine gets a recap of the chat so far. A model at its limit is skipped until the limit resets.
+  Guide: [docs/models-and-engines.md](docs/models-and-engines.md#backup-models).
+- **New ChatGPT models show up on their own.** The ChatGPT plan's model list came from the
+  copy built into Shipmate, so new OpenAI models (like GPT-6.2 Astra and Sol) were missing
+  until an update. Shipmate now reads the list from OpenAI for your signed-in plan, the same
+  list the official Codex CLI uses, about once an hour, and Codex crew use the list Codex itself
+  offers. If OpenAI can't be reached, the last list (or the built-in one) stays.
 - **Docker Sandboxes (experimental).** Settings → Shipyard sandbox → Isolation can now run
   each project's sandbox on Docker's own microVMs (`sbx`). Docker supports `sbx` on Ubuntu
   24.04+ only, so this is marked experimental and falls back to a normal container when it

@@ -31,6 +31,33 @@ const DEVICE_ID_KEY = "chatgpt.deviceId";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const PENDING_TTL_MS = 15 * 60 * 1000;
 const REFRESH_TIMEOUT_MS = 30_000;
+/**
+ * The model list the official Codex CLI reads for a Sign in with ChatGPT account (codex-rs
+ * `ModelsClient`: `<base>/models?client_version=…`). It answers with the models that account's
+ * plan can use right now, so a new OpenAI model shows up without a Shipmate update.
+ */
+const PLAN_MODELS_URL = "https://chatgpt.com/backend-api/codex/models";
+/**
+ * Sent as `client_version`: OpenAI leaves out models that need a newer Codex than this. Kept
+ * at a recent Codex release; SHIPMATE_CODEX_CLIENT_VERSION overrides it.
+ */
+const PLAN_MODELS_CLIENT_VERSION = "0.174.0";
+const PLAN_MODELS_KEY = "chatgpt.models";
+/** How old the stored list may get before it is read again (on start, and on the Providers page). */
+const PLAN_MODELS_MAX_AGE_MS = 60 * 60 * 1000;
+const PLAN_MODELS_TIMEOUT_MS = 15_000;
+
+/** One model a ChatGPT plan can use, as OpenAI's live list gives it. */
+export interface PlanModel {
+  id: string;
+  name: string;
+  /** Tokens; null when the list does not say. */
+  contextWindow: number | null;
+  image: boolean;
+}
+
+/** The live list last read (newest first), or null to use pi's built-in list. */
+let livePlanModels: PlanModel[] | null = null;
 
 /** Everything stored (encrypted, as one JSON value) for the signed-in ChatGPT account. */
 interface StoredCredential {
@@ -77,6 +104,9 @@ export class ChatGptService {
   #registered = false;
   #booted = false;
   #lastError: string | null = null;
+  /** When the plan's model list was last read from OpenAI (epoch ms). */
+  #modelsAt = 0;
+  #modelsReading: { generation: number; done: Promise<void> } | null = null;
   readonly #settings: SettingsService;
   readonly #oauth: OAuthAuth;
 
@@ -96,7 +126,61 @@ export class ChatGptService {
   async boot(): Promise<void> {
     if (this.#booted) return;
     this.#booted = true;
-    if (await this.#load()) this.#register();
+    const cached = await this.#settings.getJson<{ at: string; models: PlanModel[] }>(
+      PLAN_MODELS_KEY,
+    );
+    if (cached?.models?.length) {
+      livePlanModels = cached.models;
+      this.#modelsAt = Date.parse(cached.at) || 0;
+    }
+    if (await this.#load()) {
+      this.#register();
+      // In the background: a slow or failed read keeps the stored (or built-in) list.
+      void this.refreshModels().catch(() => {});
+    }
+  }
+
+  /**
+   * Read the plan's models from OpenAI again when the stored list is older than an hour (or
+   * always, with `force`). On a change the provider is registered again with the new list.
+   * Failures leave the list as it was.
+   */
+  async refreshModels(force = false): Promise<void> {
+    if (!force && Date.now() - this.#modelsAt < PLAN_MODELS_MAX_AGE_MS) return;
+    const cred = await this.#load();
+    // Like availability checks, reading the list never renews the sign-in; the next model call
+    // does, and the list is read on a later look.
+    if (!cred || Date.now() >= cred.expires) return;
+    // A read for an earlier sign-in is not this account's list: never share or keep it.
+    const generation = this.#generation;
+    if (this.#modelsReading?.generation === generation) return this.#modelsReading.done;
+    const done = (async () => {
+      try {
+        const models = await fetchPlanModels(cred.access);
+        if (generation !== this.#generation) return;
+        this.#modelsAt = Date.now();
+        if (!models.length) return;
+        await this.#settings.setJson(PLAN_MODELS_KEY, {
+          at: new Date(this.#modelsAt).toISOString(),
+          models,
+        });
+        const changed = JSON.stringify(models) !== JSON.stringify(livePlanModels);
+        livePlanModels = models;
+        if (changed && this.#registered) {
+          this.#unregister();
+          this.#register();
+        }
+      } catch {
+        // Try again on the next look rather than on every one.
+        if (generation === this.#generation) {
+          this.#modelsAt = Date.now() - PLAN_MODELS_MAX_AGE_MS + 5 * 60 * 1000;
+        }
+      } finally {
+        if (this.#modelsReading?.generation === generation) this.#modelsReading = null;
+      }
+    })();
+    this.#modelsReading = { generation, done };
+    return done;
   }
 
   /** Whether `providerId` is ChatGPT and someone is signed in (counts as configured). */
@@ -106,6 +190,8 @@ export class ChatGptService {
 
   async status(): Promise<ChatGptStatusDto> {
     const cred = await this.#load();
+    // The Providers page shows the list: a stale one is read again first (quick, or skipped).
+    if (cred) await this.refreshModels().catch(() => {});
     const pending = this.#livePending();
     return {
       signedIn: Boolean(cred),
@@ -309,6 +395,8 @@ export class ChatGptService {
     this.#cred = cred;
     this.#lastError = null;
     this.#register();
+    // A new account can be on another plan: read its models.
+    if (newSignIn) void this.refreshModels(true).catch(() => {});
   }
 
   async #load(): Promise<StoredCredential | null> {
@@ -368,10 +456,28 @@ export function chatGptProvider(
       .map((m) => [m.id, m]),
   );
   // Only the models a ChatGPT plan can run (OpenAI's API-only ones, gpt-4 and the like, are
-  // refused for these tokens), newest first so a fresh pick lands on the latest.
-  const models = planModelIds()
+  // refused for these tokens), newest first so a fresh pick lands on the latest. A model newer
+  // than pi's catalog (from OpenAI's live list) takes the settings of the newest one pi knows.
+  const known = planModelIds({ builtIn: true })
     .map((id) => byId.get(id))
-    .filter((m): m is NonNullable<typeof m> => Boolean(m))
+    .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  const template = known[0];
+  const models = planModels()
+    .map((p): Model<Api> | undefined => {
+      const m = byId.get(p.id);
+      if (m) {
+        return p.contextWindow ? { ...m, contextWindow: p.contextWindow } : m;
+      }
+      if (!template) return undefined;
+      return {
+        ...template,
+        id: p.id,
+        name: p.name,
+        contextWindow: p.contextWindow ?? template.contextWindow,
+        input: p.image ? ["text", "image"] : ["text"],
+      } as Model<Api>;
+    })
+    .filter((m): m is Model<Api> => Boolean(m))
     .map((m) => ({ ...m, provider: CHATGPT_PROVIDER_ID, cost: zero }) as Model<Api>);
   const asOpenAI = (m: Model<Api>): Model<Api> => ({
     ...m,
@@ -405,12 +511,84 @@ export function chatGptProvider(
   });
 }
 
-/** Model ids a ChatGPT plan can run, newest first (pi's catalog lists them oldest first). */
-export function planModelIds(): string[] {
+/**
+ * Model ids a ChatGPT plan can run, newest first: OpenAI's live list when it has been read,
+ * else pi's built-in one (which lists them oldest first). `builtIn` asks for pi's list only.
+ */
+export function planModelIds(options: { builtIn?: boolean } = {}): string[] {
+  if (livePlanModels && !options.builtIn) return livePlanModels.map((m) => m.id);
   return openaiCodexProvider()
     .getModels()
     .map((m) => m.id)
     .reverse();
+}
+
+/** The plan's models with their names, newest first (see planModelIds). */
+export function planModels(): PlanModel[] {
+  if (livePlanModels) return livePlanModels;
+  return openaiCodexProvider()
+    .getModels()
+    .map((m) => ({ id: m.id, name: m.name, contextWindow: null, image: m.input.includes("image") }))
+    .reverse();
+}
+
+/** For tests: set (or with null, clear) the live list. */
+export function setPlanModelsForTest(models: PlanModel[] | null) {
+  livePlanModels = models;
+}
+
+/**
+ * Read the plan's models from OpenAI's list for Sign in with ChatGPT accounts, the one the
+ * official Codex CLI reads. Only picker models (`visibility: "list"`), in OpenAI's own order
+ * (`priority`, lowest first), which puts the newest first.
+ */
+export async function fetchPlanModels(
+  accessToken: string,
+  fetchImpl: typeof fetch = globalThis.fetch,
+): Promise<PlanModel[]> {
+  const version = process.env.SHIPMATE_CODEX_CLIENT_VERSION || PLAN_MODELS_CLIENT_VERSION;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+    Accept: "application/json",
+    originator: "shipmate",
+  };
+  const auth = jwtClaims(accessToken)["https://api.openai.com/auth"] as
+    | { chatgpt_account_id?: unknown }
+    | undefined;
+  const account = str(auth?.chatgpt_account_id);
+  if (account) headers["chatgpt-account-id"] = account;
+  const res = await fetchImpl(`${PLAN_MODELS_URL}?client_version=${encodeURIComponent(version)}`, {
+    headers,
+    signal: AbortSignal.timeout(PLAN_MODELS_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`OpenAI's model list answered ${res.status}`);
+  return parsePlanModels(await res.json());
+}
+
+/** The `{ models: [...] }` answer of the plan's model list. */
+export function parsePlanModels(body: unknown): PlanModel[] {
+  const list = (body as { models?: unknown } | null)?.models;
+  if (!Array.isArray(list)) throw new Error("OpenAI's model list had no models");
+  const rows: Array<PlanModel & { priority: number; order: number }> = [];
+  list.forEach((raw, order) => {
+    if (!raw || typeof raw !== "object") return;
+    const m = raw as Record<string, unknown>;
+    const id = str(m.slug);
+    if (!id || (m.visibility !== undefined && m.visibility !== "list")) return;
+    const window =
+      typeof m.context_window === "number" && m.context_window > 0 ? m.context_window : null;
+    const modalities = Array.isArray(m.input_modalities) ? m.input_modalities : ["text", "image"];
+    rows.push({
+      id,
+      name: str(m.display_name) ?? id,
+      contextWindow: window,
+      image: modalities.includes("image"),
+      priority: typeof m.priority === "number" ? m.priority : Number.MAX_SAFE_INTEGER,
+      order,
+    });
+  });
+  rows.sort((a, b) => a.priority - b.priority || a.order - b.order);
+  return rows.map(({ priority: _p, order: _o, ...m }) => m);
 }
 
 function fromPi(credential: OAuthCredential, previous: StoredCredential | null): StoredCredential {

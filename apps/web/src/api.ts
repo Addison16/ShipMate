@@ -321,6 +321,7 @@ export const api = {
         SettingsDto,
         | "captainName"
         | "defaultModel"
+        | "backupModels"
         | "localReasoning"
         | "localReviewer"
         | "tasksAtOnce"

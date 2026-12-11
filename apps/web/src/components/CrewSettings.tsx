@@ -49,10 +49,12 @@ import {
   CURSOR_PROVIDER,
   GEMINI_PROVIDER,
   groupByProvider,
+  modelName,
   providerLabel,
   providerOf,
 } from "../lib/models.js";
 import { useResource } from "../lib/useResource.js";
+import { BackupModels } from "./BackupModels.js";
 import { ModelSelect } from "./ModelSelect.js";
 import {
   Badge,
@@ -82,6 +84,7 @@ export function CrewSettings({
   codexModels = [],
   cursorModels = [],
   geminiModels = [],
+  defaultBackups = [],
   readOnly,
   onSaved,
 }: {
@@ -89,6 +92,8 @@ export function CrewSettings({
   models: ModelOption[] | null;
   /** The crew default model from Settings, which `model: default` means. */
   crewDefault: string;
+  /** The crew default's backup models (Settings), used when it has none of its own. */
+  defaultBackups?: string[];
   /** Whether Claude Code is signed in, so its models can be offered. */
   claudeCode: boolean;
   /** Codex models to offer; empty while Codex is not signed in. */
@@ -224,6 +229,7 @@ export function CrewSettings({
           codexModels={codexModels}
           cursorModels={cursorModels}
           geminiModels={geminiModels}
+          defaultBackups={defaultBackups}
           readOnly={readOnly}
           patch={patch}
         />
@@ -346,6 +352,7 @@ function ManifestFields({
   codexModels,
   cursorModels,
   geminiModels,
+  defaultBackups,
   readOnly,
   patch,
 }: {
@@ -357,6 +364,7 @@ function ManifestFields({
   codexModels: ReadonlyArray<{ ref: string; name: string }>;
   cursorModels: ReadonlyArray<{ ref: string; name: string }>;
   geminiModels: ReadonlyArray<{ ref: string; name: string }>;
+  defaultBackups: string[];
   readOnly: boolean;
   patch: (p: Partial<ManifestForm>) => void;
 }) {
@@ -531,6 +539,22 @@ function ManifestFields({
                     : t(
                         "Crew default follows the model picked in Settings. Pick a provider and model to give this crew member its own.",
                       )
+          }
+        />
+        <BackupModels
+          value={form.backupModels}
+          onChange={(backupModels) => patch({ backupModels })}
+          models={models}
+          claudeCode={claudeCode || cli}
+          codexModels={codexModels}
+          cursorModels={cursorModels}
+          geminiModels={geminiModels}
+          disabled={readOnly}
+          hint="Used in order when its model reaches a usage limit."
+          emptyNote={
+            defaultBackups.length
+              ? `Uses the crew default's: ${defaultBackups.map((r) => modelName(r, models)).join(", ")}.`
+              : "None yet."
           }
         />
         {running === "pi" && (

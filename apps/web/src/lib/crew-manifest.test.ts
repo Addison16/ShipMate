@@ -145,6 +145,18 @@ describe("helper agents and engine", () => {
     expect(applyManifestForm(out, { ...form(out), visionModel: "" })).not.toContain("visionModel");
   });
 
+  it("sets, orders and clears backup models", () => {
+    const yaml = "name: A\nrole: r\nmodel: claude-code/opus\nbackend: claude-code-cli\n";
+    expect(form(yaml).backupModels).toEqual([]);
+    const out = applyManifestForm(yaml, {
+      ...form(yaml),
+      backupModels: ["codex/gpt-6.2-sol", "openrouter/x/y"],
+    });
+    expect(out).toContain("backupModels: [codex/gpt-6.2-sol, openrouter/x/y]");
+    expect(form(out).backupModels).toEqual(["codex/gpt-6.2-sol", "openrouter/x/y"]);
+    expect(applyManifestForm(out, { ...form(out), backupModels: [] })).not.toContain("backup");
+  });
+
   it("switches engines without leaving a model the engine cannot run", () => {
     const pi = form("name: A\nrole: r\nmodel: faux/m\n");
     expect(switchEngine(pi, "pi")).toEqual({});

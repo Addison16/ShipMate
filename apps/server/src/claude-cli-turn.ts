@@ -21,6 +21,7 @@ import { conversations, type Db } from "@shipmate/db";
 import { eq } from "drizzle-orm";
 import { HttpError, type UserRow } from "./auth.js";
 import { CLI_MCP_SERVER } from "./cli-mcp.js";
+import { isClaudeLimitReply, UsageLimitError } from "./model-fallback.js";
 import type { Billing, UsageContext } from "./services/usage.js";
 import { summarize } from "./summarize.js";
 
@@ -268,6 +269,22 @@ export class ClaudeCliTurns {
         subscription: claudeCliBilling(result) === "subscription",
         model: `claude-code/${result.model ?? model ?? "default"}`,
       });
+      // At the plan's limit: Claude Code says so as its reply (and its rate limit event says
+      // "rejected"). The words are not a reply, so they leave the bubble, and the turn fails as
+      // a usage limit so a backup model can answer.
+      const said = result.isError ? (result.error ?? result.text) : result.text;
+      if (
+        !result.aborted &&
+        (isClaudeLimitReply(said ?? "") ||
+          (result.isError && result.rateLimit?.status === "rejected"))
+      ) {
+        const stream = input.stream();
+        if (isClaudeLimitReply(stream.text) || !stream.text.trim()) stream.text = "";
+        throw new UsageLimitError(
+          (said ?? "").trim() || "Claude Code is at your plan's usage limit.",
+          result.rateLimit?.resetsAt ?? null,
+        );
+      }
       if (!result.aborted && result.isError) {
         throw new Error(result.error ?? "the Claude Code CLI returned an error");
       }

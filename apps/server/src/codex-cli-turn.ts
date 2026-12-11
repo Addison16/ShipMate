@@ -6,8 +6,10 @@ import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { CODEX_PROVIDER } from "@shipmate/core";
 import {
   type CodexCliEvent,
+  type CodexListedModel,
   codexCliStatus,
   codexHome,
+  codexModelList,
   MemoryStore,
   splitModelRef,
 } from "@shipmate/crew";
@@ -17,7 +19,7 @@ import { HttpError } from "./auth.js";
 import { CLI_WORKDIR, type CliTurnInput, shipmateToolName } from "./claude-cli-turn.js";
 import { CLI_MCP_SERVER } from "./cli-mcp.js";
 import { runCodex } from "./codex-run.js";
-import { planModelIds } from "./services/chatgpt.js";
+import { planModelIds, planModels } from "./services/chatgpt.js";
 import type { Billing } from "./services/usage.js";
 import { summarize } from "./summarize.js";
 
@@ -76,17 +78,57 @@ export async function newCodexImages(options: {
   return picked.slice(0, MAX_IMAGES).map((f) => f.path);
 }
 
-/** Models a Codex crew member can pick (`codex/<id>`), newest first: what a ChatGPT plan runs. */
+/** What the signed-in Codex CLI last said it offers (see refreshCodexModels). */
+let codexLive: { at: number; models: CodexListedModel[] } | null = null;
+let codexReading: Promise<void> | null = null;
+/** How old Codex's own list may get before it is asked again. */
+const CODEX_MODELS_MAX_AGE_MS = 60 * 60 * 1000;
+
+/**
+ * Models a Codex crew member can pick (`codex/<id>`), newest first: the list the signed-in Codex
+ * CLI gives (so new OpenAI models show up as soon as Codex offers them), else what a ChatGPT
+ * plan runs.
+ */
 export function codexModels(): Array<{ ref: string; name: string }> {
-  const names = new Map(
-    openaiProvider()
-      .getModels()
-      .map((m) => [m.id, m.name]),
-  );
+  if (codexLive?.models.length) {
+    return codexLive.models.map((m) => ({ ref: `${CODEX_PROVIDER}/${m.id}`, name: m.name }));
+  }
+  const names = new Map(planModels().map((m) => [m.id, m.name]));
+  for (const m of openaiProvider().getModels()) if (!names.has(m.id)) names.set(m.id, m.name);
   return planModelIds().map((id) => ({
     ref: `${CODEX_PROVIDER}/${id}`,
     name: names.get(id) ?? id,
   }));
+}
+
+/**
+ * Ask the signed-in Codex CLI for its model list (`model/list`) when the one kept is older than
+ * an hour. Failures keep the last list (or the ChatGPT plan list).
+ */
+export async function refreshCodexModels(
+  options: { force?: boolean; list?: () => Promise<CodexListedModel[]> } = {},
+): Promise<void> {
+  if (!options.force && codexLive && Date.now() - codexLive.at < CODEX_MODELS_MAX_AGE_MS) return;
+  codexReading ??= (options.list ?? (() => codexModelList()))()
+    .then((models) => {
+      codexLive = { at: Date.now(), models: models.length ? models : (codexLive?.models ?? []) };
+    })
+    .catch(() => {
+      // Ask again in five minutes rather than on every look.
+      codexLive = {
+        at: Date.now() - CODEX_MODELS_MAX_AGE_MS + 5 * 60 * 1000,
+        models: codexLive?.models ?? [],
+      };
+    })
+    .finally(() => {
+      codexReading = null;
+    });
+  return codexReading;
+}
+
+/** For tests: forget Codex's list. */
+export function resetCodexModels() {
+  codexLive = null;
 }
 
 /** `codex/gpt-6.1-sol` in crew.yaml → the CLI's --model; anything else → its own default. */

@@ -4,6 +4,7 @@ import { api, errorMessage } from "../api.js";
 import { useCrewName, useThemeText, useThemeWords } from "../appearance.js";
 import { useAuth, useUser } from "../auth.js";
 import { AppearanceSettings } from "../components/AppearanceSettings.js";
+import { BackupModels } from "../components/BackupModels.js";
 import { BackupSettings } from "../components/BackupSettings.js";
 import { AppSizeSetting, ChatAppSettings, SharedChatLinks } from "../components/ChatSettings.js";
 import { DeviceSettings } from "../components/DeviceSettings.js";
@@ -267,6 +268,7 @@ function InstanceSettings() {
   const [moving, setMoving] = useState(false);
   const [captainName, setCaptainName] = useState("");
   const [defaultModel, setDefaultModel] = useState("");
+  const [backupModels, setBackupModels] = useState<string[]>([]);
   const [tasksAtOnce, setTasksAtOnce] = useState(3);
   const [localReasoning, setLocalReasoning] = useState<LocalReasoning>("auto");
   const [localReviewer, setLocalReviewer] = useState("");
@@ -282,6 +284,7 @@ function InstanceSettings() {
       // The stock name shows as the style's word and saves back as the stock name.
       setCaptainName(crewName(settings.data.captainName));
       setDefaultModel(settings.data.defaultModel);
+      setBackupModels(settings.data.backupModels ?? []);
       setTasksAtOnce(settings.data.tasksAtOnce);
       setLocalReasoning(settings.data.localReasoning);
       setLocalReviewer(settings.data.localReviewer);
@@ -298,6 +301,7 @@ function InstanceSettings() {
       const next = await api.updateSettings({
         captainName: picked === words.captain ? STOCK_CAPTAIN_NAME : picked,
         defaultModel,
+        backupModels,
         localReasoning,
         ...(localReviewer !== settings.data?.localReviewer ? { localReviewer } : {}),
         tasksAtOnce,
@@ -356,6 +360,20 @@ function InstanceSettings() {
               saved={defaultModel === settings.data.defaultModel}
             />
           )}
+          <BackupModels
+            value={backupModels}
+            onChange={setBackupModels}
+            models={models.data}
+            disabled={!owner}
+            claudeCode={claudeSignedIn}
+            codexModels={codexModels}
+            cursorModels={cursorModels}
+            geminiModels={geminiModels}
+            hint={t(
+              "When an agent's model reaches a usage limit, the next one here answers instead. Agents can have their own on their Settings tab.",
+            )}
+            emptyNote={owner ? undefined : "None."}
+          />
           {owner && ownModel.length > 0 && (
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span className="text-slate-600 dark:text-slate-400">

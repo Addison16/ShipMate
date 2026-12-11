@@ -412,13 +412,13 @@ function InstanceSettings() {
           )}
           <SelectField
             label="Local reasoning"
-            hint="For text chats on Ollama and OpenAI-compatible servers. Auto skips simple questions, plans multi-step work and reviews harder answers. Extra calls take time and may cost money on hosted endpoints."
+            hint="For chats on Ollama and OpenAI-compatible servers. Auto narrows the tool list, plans multi-step work and reviews research, attachments and failed lookups. Extra calls take time and may cost money on hosted endpoints."
             disabled={!owner}
             value={localReasoning}
             onChange={(e) => setLocalReasoning(e.target.value as LocalReasoning)}
           >
             <option value="auto">Auto</option>
-            <option value="thorough">Thorough · plan and review every text request</option>
+            <option value="thorough">Thorough · plan and review every eligible request</option>
             <option value="off">Off · no extra calls</option>
           </SelectField>
           {(
@@ -452,7 +452,7 @@ function InstanceSettings() {
           ))}
           <SelectField
             label="Learn confirmed solutions"
-            hint="After a person replies “that worked” in a one-on-one local chat, save the question and fix in their crew member’s personal Memory. They can edit or delete it there. Excludes private and group chats."
+            hint="After a person replies “that worked” in a one-on-one local chat, save the question and fix in their crew member’s personal Memory. For multiple suggestions, say “That worked, I…” and name the fix. They can edit or delete it there. Excludes private and group chats."
             disabled={!owner || localReasoning === "off"}
             value={learnSolutions ? "on" : "off"}
             onChange={(e) => setLearnSolutions(e.target.value === "on")}
@@ -462,7 +462,7 @@ function InstanceSettings() {
           </SelectField>
           <SelectField
             label="Reviewer for local chats"
-            hint="A failed review can trigger one rewrite and a second check. Private chats always use the answering model."
+            hint="A failed review can trigger one rewrite and a second check. Private chats and attachments always use the answering model for review."
             disabled={!owner || localReasoning === "off"}
             value={localReviewer}
             onChange={(e) => setLocalReviewer(e.target.value)}

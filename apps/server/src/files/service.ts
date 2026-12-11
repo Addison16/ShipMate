@@ -96,6 +96,7 @@ export function cleanName(name: string): string {
 export type PdfReader = typeof readPdf;
 
 export interface PreparedFiles {
+  sources: { name: string; text: string; pages: number[] }[];
   /** Text to append to the person's message for the model (PDF and text files). */
   text: string;
   /** Images to pass as image content. */
@@ -151,7 +152,11 @@ export class AttachmentService {
       try {
         // Text layers of some PDFs carry NUL for unmapped glyphs; Postgres text refuses them.
         text = (await this.pdf(new Uint8Array(input.data)))
-          .map((s, i) => (s.trim() ? pageLabel(i + 1, s) : ""))
+          .map((s, i) =>
+            s.trim()
+              ? pageLabel(i + 1, s.replace(/^\[PDF page (\d+)\]/gm, "[printed page $1]"))
+              : "",
+          )
           .filter(Boolean)
           .join("\n\n")
           .replaceAll("\u0000", "")
@@ -223,7 +228,7 @@ export class AttachmentService {
 
   /** Turn claimed files into what the model gets: text blocks and image content. */
   async prepare(rows: Row[]): Promise<PreparedFiles> {
-    const out: PreparedFiles = { text: "", images: [], imageNames: [] };
+    const out: PreparedFiles = { text: "", images: [], imageNames: [], sources: [] };
     let budget = TEXT_PER_MESSAGE;
     const blocks: string[] = [];
     for (const r of rows) {
@@ -241,6 +246,14 @@ export class AttachmentService {
         : r.kind === "pdf"
           ? "[This PDF has no text layer; it is probably a scan. Ask for a photo of the pages instead.]"
           : "[empty file]";
+      if (raw && take) {
+        if (r.kind === "pdf") {
+          for (const page of raw.slice(0, take).split(/\n\n(?=\[PDF page \d+\]\n)/)) {
+            const n = Number(/^\[PDF page (\d+)\]\n/.exec(page)?.[1]);
+            if (n) out.sources.push({ name: r.name, text: page, pages: [n] });
+          }
+        } else out.sources.push({ name: r.name, text: raw.slice(0, take), pages: [] });
+      }
       blocks.push(`<attached-file name="${r.name}" type="${r.kind}">\n${body}\n</attached-file>`);
     }
     out.text = blocks.join("\n\n");

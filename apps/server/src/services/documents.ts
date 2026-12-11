@@ -8,6 +8,7 @@ import { z } from "zod";
 import { atLeast, HttpError, type UserRow } from "../auth.js";
 import { pageLabel, readPdf } from "../files/pdf.js";
 import { cleanName, detectFile, FILE_LIMITS, type PdfReader } from "../files/service.js";
+import { identifiers, idPattern } from "../identifiers.js";
 
 type Row = typeof documents.$inferSelect;
 
@@ -198,10 +199,10 @@ export class DocumentService {
   }
 
   /** The passages that best match the words of a question, best first. */
-  async search(user: UserRow, query: string, limit = 5): Promise<DocumentHitDto[]> {
+  async search(user: UserRow, query: string, limit = 5, exact = false): Promise<DocumentHitDto[]> {
     const q = searchQuery(query);
     if (!q) return [];
-    return this.#search(user, q, limit, true);
+    return this.#search(user, q, limit, true, exact ? query : "");
   }
 
   async #search(
@@ -209,7 +210,20 @@ export class DocumentService {
     q: string,
     limit: number,
     upgrade: boolean,
+    exact: string,
   ): Promise<DocumentHitDto[]> {
+    // Restrict automatic research *before* LIMIT so a frequently repeated object
+    // on the wrong model cannot crowd the right equipment out of the top hits.
+    const { models, revision, points } = identifiers(exact);
+    const body = sql`${documentChunks.text} || ' ' || ${documents.name}`;
+    const constraints = [];
+    if (models.length === 1) constraints.push(sql`${body} ~* ${idPattern(models[0] ?? "")}`);
+    if (points.length === 1) constraints.push(sql`${body} ~* ${idPattern(points[0] ?? "")}`);
+    if (revision)
+      constraints.push(
+        sql`${body} ~* ${`(^|[^a-z0-9])rev(ision)?[. #:=-]*${revision}([^a-z0-9]|$)`}`,
+      );
+
     const rows = await this.db
       .select({
         documentId: documents.id,
@@ -227,6 +241,7 @@ export class DocumentService {
       .where(
         and(
           visibleTo(user),
+          ...constraints,
           sql`to_tsvector('english', ${documentChunks.text} || ' ' || ${documents.name}) @@ to_tsquery('english', ${q})`,
         ),
       )
@@ -240,7 +255,7 @@ export class DocumentService {
       );
       // Avoid parsing multiple large manuals in parallel. Re-run the ranked search just once.
       for (const id of old) await this.#upgradePdf(user, id);
-      if (old.size) return this.#search(user, q, limit, false);
+      if (old.size) return this.#search(user, q, limit, false, exact);
     }
     return rows.map((r) => ({
       documentId: r.documentId,
@@ -267,6 +282,7 @@ export class DocumentService {
     parts: number;
     text: string;
     pages: number[];
+    passages: { text: string; page: number }[];
   }> {
     const all = await this.db.select().from(documents).where(visibleTo(user));
     const want = ref.trim().toLowerCase();
@@ -314,6 +330,10 @@ export class DocumentService {
       to: from + chunks.length - 1,
       parts: doc.parts,
       text: chunks.map((c) => c.text).join("\n\n"),
+      passages: chunks.map((c) => ({
+        text: c.text,
+        page: doc.kind === "pdf" ? pdfPage(c.text) : 0,
+      })),
       pages: doc.kind === "pdf" ? chunks.map((c) => pdfPage(c.text)).filter(Boolean) : [],
     };
   }

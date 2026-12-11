@@ -5,6 +5,7 @@ import { type Db, providers, secrets } from "@shipmate/db";
 import {
   DEFAULT_LOCAL_CONTEXT,
   defaultBaseUrl,
+  type LocalCapabilities,
   localContextWindow,
   localMaxTokens,
   PROVIDER_KINDS,
@@ -30,6 +31,10 @@ const secretRef = (providerId: string) => `provider:${providerId}`;
  */
 export class ProviderService {
   readonly #binder: ProviderBinder;
+  private readonly capabilities = new Map<string, Record<string, LocalCapabilities>>();
+  localCapabilities(model: Model<Api>): LocalCapabilities {
+    return this.capabilities.get(model.provider)?.[model.id] ?? {};
+  }
   #selfHosted = new Set<string>();
   #configured = new Set<string>();
   /** OpenRouter models the owner picked to show in model pickers; empty shows them all. */
@@ -142,14 +147,16 @@ export class ProviderService {
     }
     await this.sync();
     if (values.baseUrl !== undefined || values.models !== undefined || patch.apiKey !== undefined) {
+      this.capabilities.delete(piProviderId(row) ?? "");
       if (SELF_HOSTED_KINDS.includes(row.kind)) void this.refreshContexts(id);
     }
     return this.#dto(id);
   }
 
   async remove(id: string): Promise<void> {
-    await this.#row(id);
+    const row = await this.#row(id);
     await this.#clearKey(id);
+    this.capabilities.delete(piProviderId(row) ?? "");
     await this.db.delete(providers).where(eq(providers.id, id));
     await this.sync();
   }
@@ -170,6 +177,7 @@ export class ProviderService {
       .set({ models: found.models, modelContexts: found.contexts, modelVision: found.vision })
       .where(eq(providers.id, id));
     await this.sync();
+    this.capabilities.set(piProviderId(row) ?? "", found.capabilities ?? {});
     return found.models;
   }
 
@@ -189,10 +197,11 @@ export class ProviderService {
     let changed = false;
     for (const row of rows) {
       try {
-        const { contexts, vision } = await probeServer(
+        const { contexts, vision, capabilities } = await probeServer(
           row.baseUrl ?? defaultBaseUrl(row.kind),
           await this.#key(row),
         );
+        this.capabilities.set(piProviderId(row) ?? "", capabilities ?? {});
         const merged = { ...row.modelContexts, ...contexts };
         const sees = { ...row.modelVision, ...vision };
         if (

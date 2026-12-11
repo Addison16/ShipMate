@@ -4,6 +4,7 @@ import { cx, focusRing } from "./ui.js";
 
 const passLabels = new Map([
   ["local_plan", "Plan"],
+  ["expand_tools", "More tools"],
   ["answer_review", "Review"],
   ["answer_correction", "Revision"],
 ]);

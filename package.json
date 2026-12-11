@@ -13,11 +13,13 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "bench:local": "node apps/server/bench/local.mjs",
+    "bench:model": "node apps/server/bench/model.mjs",
     "lint": "biome check .",
     "format": "biome format --write .",
     "db:generate": "pnpm --filter @shipmate/db generate",
     "db:migrate": "pnpm --filter @shipmate/db migrate",
-    "check": "pnpm build && pnpm lint && pnpm test"
+    "check": "pnpm build && pnpm bench:local && pnpm lint && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",

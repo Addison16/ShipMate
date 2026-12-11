@@ -99,6 +99,8 @@ function metaTools(message: MessageDto): ToolChip[] {
   const tools = message.meta?.tools;
   if (!Array.isArray(tools)) return [];
   return tools.flatMap((t, i): ToolChip[] => {
+    if (typeof t === "string" && t)
+      return [{ id: String(i), name: t, summary: "", running: false, isError: false }];
     if (!t || typeof t !== "object") return [];
     const o = t as Record<string, unknown>;
     const name = o.toolName ?? o.name;

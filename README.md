@@ -86,7 +86,7 @@ answered. The router can choose a different one for the next message.
 | Feature | How to use it |
 | --- | --- |
 | [Chat and files](docs/chat.md) | Attach photos and PDFs, queue follow-ups, edit or retry messages, save prompts, import chats, or share a read-only snapshot. |
-| [Local reasoning](docs/local-models.md#planning-and-checking-answers) | Start with one model. Auto can break down complex tasks, check a draft, and try one correction. Choose a second reviewer or a free OpenRouter route if you want one. |
+| [Local reasoning](docs/local-models.md#planning-and-checking-answers) | Start with one model. Auto narrows tools by task, tracks steps, checks manual readings and reviews supported photos and files. Choose a second reviewer or a free OpenRouter route if you want one. |
 | [Memory](docs/local-models.md#learning-from-confirmed-fixes) | Reply **That worked** directly after an eligible local answer to save a confirmed fix. Inspect or delete it in the agent's Memory. |
 | [Research](docs/documents-and-web-search.md) | Search saved manuals and public pages, read searchable PDFs, and ask for page references. |
 | [Agents](docs/agents.md) and [background tasks](docs/background-tasks.md) | Add a starter agent, give it a model, skills, and tools, then hand it a job. Follow its task card while you keep chatting. |
@@ -99,6 +99,9 @@ answered. The router can choose a different one for the next message.
 | [Customization](docs/custom-themes.md) | Change themes, add [agent pets](docs/pets.md), or switch from Assistant, Agents, and Chat to Captain, Crew, and Bridge. |
 
 ### Running just one local model?
+
+[Compare Auto and Off with your own model](docs/local-models.md#benchmarking-a-local-model) using synthetic manuals and arithmetic tasks.
+
 
 Leave **Local reasoning** on **Auto** and **Reviewer for local chats** on **Same model · fresh
 context**. Eligible text chats on Ollama or OpenAI-compatible servers can plan, answer, and

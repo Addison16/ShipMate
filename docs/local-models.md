@@ -47,8 +47,8 @@ scheduled watch) the local one by setting `model: ollama/qwen3:4b` in their crew
 
 ## Planning and checking answers
 
-An owner can change **Settings → General → Local reasoning**. This applies to text messages
-without attachments in Pi chats on Ollama and custom OpenAI-compatible servers. Those servers
+An owner can change **Settings → General → Local reasoning**. This applies to messages and
+attachments in Pi chats on Ollama and custom OpenAI-compatible servers. Those servers
 can include hosted endpoints that charge per request. Routines, delegated jobs, CLI engines and
 chats using built-in cloud providers keep their normal behavior.
 
@@ -58,11 +58,35 @@ chats using built-in cloud providers keep their normal behavior.
 | Thorough | Plan and review each eligible request, with one correction and recheck if needed. | Up to 4 |
 | Off | Use the normal agent loop. | 0 |
 
-Auto uses the wording, length and structure of the request. It also reviews planned tasks after
-a tool failure or three tool results. The planner suggests two to five steps with a check for
-each. Only the main agent can issue tool calls. The checklist drops out of context at the end
-of the turn. Extra model calls run sequentially, each with a 60-second timeout, and count
-toward usage. A missing or malformed plan leaves the agent free to answer.
+Auto starts with a small set of tools for recognizable tasks. For example, a manual
+question starts with document and web lookups. The model can call `expand_tools` to
+see the other tools available to that crew member for the rest of the turn. The same
+approval rules apply. The provider can report tool support and thinking capability
+during model discovery. Shipmate hides tools when the server reports no tool support
+and reserves extra output space for reasoning models. Unknown models keep the normal
+defaults. Older tool output is shortened in the request sent to the model.
+
+Auto reviews a turn after a failed tool call or three results, even if it started as
+a simple question. Shipmate blocks identical failed calls and limits repeated reads.
+After three blocked repeats or 32 lookups it asks the model to finish with the available
+evidence. It never retries a write or command automatically. Extra model calls run
+sequentially, each with a 60-second timeout, and count toward usage.
+
+### Continuing a task
+
+A local plan has two to five steps with a check for each. Shipmate records whether it
+observed a matching action, whether it failed or whether it is still pending. A tool
+returning successfully cannot establish that the whole job is complete. The reviewer
+can check the result against the request. A missing or malformed plan leaves the
+agent free to answer.
+
+In a personal chat, try **Continue** to revisit open checks from the last planned reply.
+Shipmate stores short task descriptions, checks and status in the reply's metadata.
+Follow-ups such as **What about AV7?** can use recent equipment IDs, measurements,
+corrections and reported failures. The assistant reads up to five relevant user reports
+from the last 18 messages. Say **New job** to start a new troubleshooting case. This
+resets the extra case context. Start a new chat for a completely separate history.
+Private chats, groups and attachment turns skip this carryover.
 
 ### Choosing models by task
 
@@ -72,8 +96,8 @@ No second model needs to stay in memory.
 
 If you already run several models, an owner can select a fast model for short questions and
 a stronger one for research or diagnosis. Multi-step work in between stays on the assigned
-model. The selection uses the wording and structure of each new message, even in Thorough
-mode. Short follow-ups can be misclassified. Use models with tool support.
+model. Routing uses the current message and relevant follow-up context, even in Thorough mode.
+Private chats and file uploads skip this optional routing.
 
 These options are off by default and limited to configured Ollama and OpenAI-compatible
 servers. A custom server can be remote. It receives the normal chat history and tools for
@@ -84,8 +108,8 @@ backup list, which may include cloud models.
 ### Choosing a reviewer
 
 Under **Reviewer for local chats**, keep **Same model · fresh context** to run everything on one
-model. The reviewer gets the request, answer and selected evidence from this turn. It gets no
-prior conversation, internal reasoning, plan or tools. A second look can catch a missing step or
+model. The reviewer gets the request, answer and selected evidence. On the answering
+provider it can also see relevant user reports and step checks. Review calls have no tools. A second look can catch a missing step or
 an incorrect unit, but the same model can repeat its own mistakes.
 
 To use a small second model, add it to a configured server and select it here. A text chat
@@ -102,7 +126,7 @@ Shipmate never retries it on a paid route.
 **Data sharing applies to everyone on this instance.** A different provider receives the current
 request, answer, tool names, success or failure and short public web excerpts. The request and
 answer may themselves contain sensitive information. Raw command output and saved document
-excerpts stay with the original provider. Private chats always review with the answering model.
+excerpts stay with the original provider. Private chats and file uploads always use the answering model for review.
 
 ### Correction and research
 
@@ -113,12 +137,23 @@ must pass review and the applicable citation checks. Otherwise Shipmate flags th
 draft. If the reviewer itself is unavailable, it shows a notice. A small context window or
 a usage cap can prevent a pass. Model agreement does not prove a claim.
 
-For manual lookups, diagnostics and sourced comparisons, the agent gets a task-specific
-checklist. In one-on-one, non-private chats, Shipmate can retrieve two relevant passages
-from documents the person can already access. It treats search snippets as leads. If a
-research answer cites a search result without opening any pages, Shipmate can open one
-matching result before review. This requires the page tool and follows its permissions,
-public-address checks and redirect limits. The model still decides which searches to run.
+For a lookup, include the full model, revision and fault code or object ID. In eligible
+personal chats, Shipmate can retrieve two passages from accessible saved documents.
+It preserves hyphenated IDs and revision letters and checks for matches before ranking.
+Strict matching can miss tables that identify the model only on a separate cover sheet.
+In that case name the document and ask the model to open it directly.
+
+For research, Shipmate can open a cited search result or try another returned result
+when evidence is missing or conflicting. Recovery is limited to two reads from existing
+search hits. It honors the tool policy and network checks. The reviewer cannot trigger
+a new search or supply an arbitrary URL. Cited excerpts take priority over recent tool
+output when space is limited.
+
+Shipmate checks explicit two-operand equations, some success claims, source IDs and
+supported BACnet point readings against citations. For example, `AV7 is 99 volts` can
+be challenged even if the reviewer says YES when the cited row says `AV7 is 1 volt`.
+These checks cover common formats. They can miss prose, unusual units, conditions and
+complex tables. Check the original page before acting on a technical answer.
 
 The **read_web_page** tool accepts public text-layer PDFs up to 20 MB. Use `find` for
 a short literal phrase or code, `page` for a physical page, and `from` for a character
@@ -130,8 +165,10 @@ Cite a web manual with its exact returned URL, including `#page=N`. Cite a saved
 as `Service guide.pdf (PDF page 3)`. Page numbers count physical sheets starting at 1,
 including blank pages and covers. Printed numbering can differ. Saved PDFs are indexed by
 page. Older indexes are rebuilt from the original on a matching search or read when possible.
-Part numbers can change during reindexing. New PDF attachments also carry page labels,
-although attachments skip the extra local reasoning passes.
+Part numbers can change during reindexing. Attached PDFs use page labels too. Long
+attachments can be reduced to selected excerpts. A local vision model can review the
+photo it answered about. If a configured cloud model answers a photo instead, the
+local passes do not run. Attachments are excluded from automatic solution memory.
 
 ### Learning from confirmed fixes
 
@@ -139,8 +176,10 @@ although attachments skip the extra local reasoning passes.
 **Settings → General**. Updates preserve a previously saved **Off** setting.
 
 With local reasoning enabled, reply **That worked** or **That fixed it** directly after a
-successful local answer. Shipmate saves the question and answer as a personal reference for
-that person and crew member. A reviewer’s YES, a generic thanks or a partial success cannot
+successful local answer. For multiple suggestions, specify what worked, for example
+**That worked, I reset the dashboard layout.** Shipmate can then save only that action
+with the question. It skips ambiguous multi-item lists. A past fix is a lead for that
+person and crew member. A reviewer’s YES, a generic thanks or a partial success cannot
 trigger saving. Private chats, groups, attachments and unresolved reviews are excluded.
 
 Keep sensitive material out of saved fixes. The filter skips common credentials, addresses
@@ -149,6 +188,37 @@ bring one matching fix into the answering model's temporary context. The agent m
 it against current evidence. This changes memory without training the model. You can edit
 or delete entries named `solution-…` in the crew member's **Memory**. Turning learning off
 stops automatic saving and suggestions while retaining existing entries.
+
+## Benchmarking a local model
+
+From a source checkout, run `pnpm build` and `pnpm bench:local`. The latter runs 50
+offline checks for routing, identifiers, citations, point values and arithmetic.
+It needs no model, database or API key. `pnpm check` includes it.
+
+For a separate evaluation with real inference, point the following commands at your
+own OpenAI-compatible server. Replace the example model ID with the exact ID it serves.
+
+```bash
+export BENCH_BASE_URL=http://localhost:11434/v1
+export BENCH_MODEL=your-model-id
+export BENCH_WINDOW=16384
+BENCH_MODE=off pnpm --silent bench:model > off.jsonl
+BENCH_MODE=auto pnpm --silent bench:model > auto.jsonl
+```
+
+Use `BENCH_KEY` only if required. The runner sends 50 synthetic questions and fixed
+manual excerpts to the selected endpoint. Hosted endpoints can charge for all calls.
+It exercises the local planner, draft, review and correction with one simulated
+document tool. It has no access to your chats, documents, shell or app database.
+It does not measure the full app, live retrieval, vision or GPU memory.
+
+Compare the last JSON line for correct answers, unsupported numeric answers, flagged
+drafts, errors, tokens, tool calls, duplicates and elapsed milliseconds. Inspect
+individual outputs for formatting misses. The cases include wrong revisions, a
+misleading premise, missing data, follow-ups and arithmetic. Hold model, quantization,
+context window and server settings constant. To compare a previous Auto implementation,
+copy the same `apps/server/bench/model.mjs` into a separate checkout of the earlier
+revision, build it and run with `BENCH_MODE=auto`. Repeat runs to check variability.
 
 ## GPU
 

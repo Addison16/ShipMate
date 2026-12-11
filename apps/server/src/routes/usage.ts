@@ -67,6 +67,9 @@ export async function settingsDto(s: Services): Promise<SettingsDto> {
     visionModel: settings.visionModel,
     localReasoning: settings.localReasoning,
     localReviewer: settings.localReviewer,
+    localSimpleModel: settings.localSimpleModel,
+    localComplexModel: settings.localComplexModel,
+    learnSolutions: settings.learnSolutions,
     tasksAtOnce: await s.tasks.atOnce(),
     appSizeMb: await s.bridge.publishedApps.sizeLimitMb(),
   };
@@ -93,6 +96,9 @@ export async function settingsRoutes(app: FastifyInstance, s: Services) {
         backupModels: z.array(ModelRef).max(MAX_BACKUP_MODELS).optional(),
         localReasoning: z.enum(["off", "auto", "thorough"]).optional(),
         localReviewer: z.string().trim().max(512).optional(),
+        localSimpleModel: z.string().trim().max(512).optional(),
+        localComplexModel: z.string().trim().max(512).optional(),
+        learnSolutions: z.boolean().optional(),
         tasksAtOnce: z.number().int().min(1).max(MAX_TASKS_AT_ONCE).optional(),
         appSizeMb: z.number().int().min(1).max(MAX_APP_SIZE_MB).optional(),
       })
@@ -100,6 +106,12 @@ export async function settingsRoutes(app: FastifyInstance, s: Services) {
     const { tasksAtOnce, appSizeMb, backupModels, ...rest } = body;
     if (body.localReviewer && !(await s.providers.localReviewer(body.localReviewer))) {
       throw new HttpError(400, "Choose an available local model or a free OpenRouter reviewer.");
+    }
+    for (const ref of [body.localSimpleModel, body.localComplexModel]) {
+      if (!ref) continue;
+      const model = await s.providers.localReviewer(ref);
+      if (!model || !s.providers.isSelfHosted(model.provider))
+        throw new HttpError(400, "Choose an available model from one of your own servers.");
     }
     await s.settings.set(rest);
     if (backupModels !== undefined) {

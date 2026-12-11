@@ -10,6 +10,9 @@ export interface InstanceSettings {
   visionModel: string;
   localReasoning: LocalReasoning;
   localReviewer: string;
+  localSimpleModel: string;
+  localComplexModel: string;
+  learnSolutions: boolean;
 }
 
 export const DEFAULT_SETTINGS: InstanceSettings = {
@@ -18,6 +21,9 @@ export const DEFAULT_SETTINGS: InstanceSettings = {
   visionModel: "",
   localReasoning: "auto",
   localReviewer: "",
+  localSimpleModel: "",
+  localComplexModel: "",
+  learnSolutions: false,
 };
 
 const BACKUP_MODELS_KEY = "backupModels";
@@ -30,6 +36,7 @@ export class SettingsService {
     const rows = await this.db.select().from(settings);
     const out = { ...DEFAULT_SETTINGS };
     for (const row of rows) {
+      if (row.key === "learnSolutions") out.learnSolutions = row.value === true;
       if (typeof row.value !== "string") continue;
       if (row.key === "localReasoning") {
         if (row.value === "auto" || row.value === "off" || row.value === "thorough") {
@@ -39,7 +46,9 @@ export class SettingsService {
         row.key === "captainName" ||
         row.key === "defaultModel" ||
         row.key === "visionModel" ||
-        row.key === "localReviewer"
+        row.key === "localReviewer" ||
+        row.key === "localSimpleModel" ||
+        row.key === "localComplexModel"
       ) {
         out[row.key] = row.value;
       }

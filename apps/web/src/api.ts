@@ -324,6 +324,9 @@ export const api = {
         | "backupModels"
         | "localReasoning"
         | "localReviewer"
+        | "localSimpleModel"
+        | "localComplexModel"
+        | "learnSolutions"
         | "tasksAtOnce"
         | "appSizeMb"
       >

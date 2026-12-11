@@ -5,6 +5,8 @@ import { isIP, type LookupFunction } from "node:net";
 import { Readable } from "node:stream";
 import type { WebSearchSettingsDto, WebSearchSource } from "@shipmate/core";
 import { HttpError } from "../auth.js";
+import { pdfPages } from "../files/pdf.js";
+import { FILE_LIMITS } from "../files/service.js";
 import type { SettingsService } from "./settings.js";
 
 const KEY = "webSearch";
@@ -387,20 +389,37 @@ export class WebService {
 
   /**
    * A public web page as text, `PAGE_CHARS` at a time from character `from`. Only http(s), only
-   * public addresses (checked again after every redirect), only text.
+   * public addresses (checked again after every redirect), only text or a PDF text layer.
    */
   async read(
     address: string,
     from = 0,
-  ): Promise<{ url: string; title: string; text: string; from: number; total: number }> {
+    page?: number,
+    find?: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    url: string;
+    title: string;
+    text: string;
+    from: number;
+    total: number;
+    page?: number;
+    pages?: number;
+  }> {
     if (!(await this.getSettings()).readPages) throw new Error("Reading web pages is turned off.");
     let { url, addresses } = await this.#publicUrl(address);
+    const fragment = new URLSearchParams(url.hash.slice(1)).get("page");
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let res: Response | null = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       try {
         res = await this.#fetchPage(url, addresses, {
-          headers: { accept: "text/html,text/plain;q=0.9,*/*;q=0.1", "user-agent": USER_AGENT },
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          headers: {
+            accept: "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.1",
+            "user-agent": USER_AGENT,
+          },
+          signal: deadline,
         });
       } catch {
         throw new Error(`Could not load ${url.host}.`);
@@ -414,7 +433,42 @@ export class WebService {
     if (!res) throw new Error("Could not load that page.");
     if (!res.ok) throw new Error(`${url.host} answered with an error (${res.status}).`);
     const type = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (
+      /^application\/pdf(?:\s*;|$)/.test(type) ||
+      ((!type || type.startsWith("application/octet-stream")) && /\.pdf$/i.test(url.pathname))
+    ) {
+      const data = await readPdfBytes(res);
+      const first =
+        page ?? Number(fragment ?? new URLSearchParams(url.hash.slice(1)).get("page") ?? 1);
+      const term = find?.trim().toLowerCase();
+      for await (const item of pdfPages(data, first)) {
+        deadline.throwIfAborted();
+        const match = term ? item.text.toLowerCase().indexOf(term) : 0;
+        if (match < 0) continue;
+        url.hash = `page=${item.page}`;
+        const start = term
+          ? Math.max(0, match - 500)
+          : Math.min(Math.max(0, Math.floor(from) || 0), item.text.length);
+        return {
+          url: url.href,
+          title: `PDF page ${item.page} of ${item.pages}`,
+          page: item.page,
+          pages: item.pages,
+          text: item.text.slice(start, start + PAGE_CHARS),
+          from: start,
+          total: item.text.length,
+        };
+      }
+      throw new Error(
+        "No matching text in the PDF pages searched. Check the term or use a copy with a text layer.",
+      );
+    }
+    if (page !== undefined || find) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error("The page and find options require a PDF.");
+    }
     if (type && !/^(text\/|application\/(json|xml|xhtml\+xml))/.test(type)) {
+      await res.body?.cancel().catch(() => {});
       throw new Error(`That address is not a page of text (${type.split(";")[0]}).`);
     }
     const raw = await readCapped(res, MAX_PAGE_BYTES);
@@ -502,6 +556,30 @@ export function parseDuckDuckGo(html: string): WebResult[] {
     });
   });
   return out;
+}
+
+/** A truncated PDF can be misread. Enforce the upload limit even without Content-Length. */
+async function readPdfBytes(res: Response): Promise<Uint8Array> {
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("Empty PDF.");
+  const chunks: Uint8Array[] = [];
+  const tooLarge = "That PDF exceeds the 20 MB limit.";
+  let bytes = 0;
+  try {
+    if (Number(res.headers.get("content-length")) > FILE_LIMITS.pdf) throw new Error(tooLarge);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      if (bytes > FILE_LIMITS.pdf) throw new Error(tooLarge);
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const data = Buffer.concat(chunks);
+  if (!data.subarray(0, 1024).includes("%PDF-")) throw new Error("Invalid PDF.");
+  return new Uint8Array(data);
 }
 
 async function readCapped(res: Response, max: number): Promise<string> {

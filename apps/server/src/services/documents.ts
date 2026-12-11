@@ -1,11 +1,12 @@
 import { createReadStream, mkdirSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DocumentDto, DocumentHitDto } from "@shipmate/core";
 import { type Db, documentChunks, documents } from "@shipmate/db";
 import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { atLeast, HttpError, type UserRow } from "../auth.js";
+import { pageLabel, readPdf } from "../files/pdf.js";
 import { cleanName, detectFile, FILE_LIMITS, type PdfReader } from "../files/service.js";
 
 type Row = typeof documents.$inferSelect;
@@ -18,11 +19,15 @@ const MAX_DOCUMENTS = 2000;
 /** Passages returned by one `read` call. */
 export const PARTS_PER_READ = 6;
 
-const readPdf: PdfReader = async (data) => {
-  const { extractText } = await import("unpdf");
-  const { text } = await extractText(data, { mergePages: true });
-  return text;
-};
+// Read only the service-added prefix of an indexed PDF passage. Lines in the
+// document body resembling page markers must not become citation metadata.
+function pdfPage(text: string) {
+  return Number(/^\[PDF page (\d+)\]\n/.exec(text)?.[1]);
+}
+
+function pdfPassages(pages: string[]) {
+  return pages.flatMap((page, i) => splitPassages(page).map((text) => pageLabel(i + 1, text)));
+}
 
 /** Split text into passages of about CHUNK_CHARS, breaking at paragraphs, then at spaces. */
 export function splitPassages(text: string, size = CHUNK_CHARS): string[] {
@@ -50,6 +55,14 @@ export function splitPassages(text: string, size = CHUNK_CHARS): string[] {
   }
   push();
   return out;
+}
+
+async function insertPassages(tx: Pick<Db, "insert">, documentId: string, passages: string[]) {
+  for (let i = 0; i < passages.length; i += 200) {
+    await tx
+      .insert(documentChunks)
+      .values(passages.slice(i, i + 200).map((text, j) => ({ documentId, position: i + j, text })));
+  }
 }
 
 /** The words of a question as an "any of these" full-text query, or null when it has none. */
@@ -95,10 +108,13 @@ export class DocumentService {
     if (input.data.length > limit) {
       throw new HttpError(413, `That file is over ${limit / 1024 / 1024} MB.`);
     }
-    let text: string;
+    let passages: string[];
+    let chars: number;
     if (found.kind === "pdf") {
       try {
-        text = (await this.pdf(new Uint8Array(input.data))).replaceAll("\u0000", "");
+        const pages = await this.pdf(new Uint8Array(input.data));
+        chars = pages.reduce((n, page) => n + page.length, 0);
+        passages = pdfPassages(pages);
       } catch {
         throw new HttpError(
           422,
@@ -106,10 +122,11 @@ export class DocumentService {
         );
       }
     } else {
-      text = input.data.toString("utf8");
+      const text = input.data.toString("utf8").trim().slice(0, MAX_CHARS);
+      chars = text.length;
+      passages = splitPassages(text);
     }
-    text = text.trim().slice(0, MAX_CHARS);
-    if (!text) {
+    if (!passages.length) {
       throw new HttpError(
         422,
         "There is no text in that file to read. A scanned PDF needs a version with text.",
@@ -120,7 +137,6 @@ export class DocumentService {
       .from(documents);
     if (n >= MAX_DOCUMENTS) throw new HttpError(400, "The library is full. Delete some first.");
 
-    const passages = splitPassages(text);
     const stored = await this.#freeName(name);
     const row = await this.db.transaction(async (tx) => {
       const [doc] = await tx
@@ -131,20 +147,12 @@ export class DocumentService {
           name: stored,
           kind: found.kind,
           size: input.data.length,
-          chars: text.length,
+          chars,
           parts: passages.length,
         })
         .returning();
       if (!doc) throw new Error("insert failed");
-      for (let i = 0; i < passages.length; i += 200) {
-        await tx.insert(documentChunks).values(
-          passages.slice(i, i + 200).map((t, j) => ({
-            documentId: doc.id,
-            position: i + j,
-            text: t,
-          })),
-        );
-      }
+      await insertPassages(tx, doc.id, passages);
       return doc;
     });
     try {
@@ -193,10 +201,20 @@ export class DocumentService {
   async search(user: UserRow, query: string, limit = 5): Promise<DocumentHitDto[]> {
     const q = searchQuery(query);
     if (!q) return [];
+    return this.#search(user, q, limit, true);
+  }
+
+  async #search(
+    user: UserRow,
+    q: string,
+    limit: number,
+    upgrade: boolean,
+  ): Promise<DocumentHitDto[]> {
     const rows = await this.db
       .select({
         documentId: documents.id,
         name: documents.name,
+        kind: documents.kind,
         parts: documents.parts,
         position: documentChunks.position,
         text: documentChunks.text,
@@ -214,9 +232,20 @@ export class DocumentService {
       )
       .orderBy(sql`rank desc`, asc(documentChunks.position))
       .limit(Math.min(20, Math.max(1, limit)));
+    if (upgrade) {
+      const old = new Set(
+        rows
+          .filter((r) => r.kind === "pdf" && !r.text.startsWith("[PDF page "))
+          .map((r) => r.documentId),
+      );
+      // Avoid parsing multiple large manuals in parallel. Re-run the ranked search just once.
+      for (const id of old) await this.#upgradePdf(user, id);
+      if (old.size) return this.#search(user, q, limit, false);
+    }
     return rows.map((r) => ({
       documentId: r.documentId,
       name: r.name,
+      ...(r.kind === "pdf" && pdfPage(r.text) ? { page: pdfPage(r.text) } : {}),
       part: r.position + 1,
       parts: r.parts,
       text: r.text,
@@ -231,7 +260,14 @@ export class DocumentService {
     user: UserRow,
     ref: string,
     part = 1,
-  ): Promise<{ document: DocumentDto; from: number; to: number; parts: number; text: string }> {
+  ): Promise<{
+    document: DocumentDto;
+    from: number;
+    to: number;
+    parts: number;
+    text: string;
+    pages: number[];
+  }> {
     const all = await this.db.select().from(documents).where(visibleTo(user));
     const want = ref.trim().toLowerCase();
     const exact = all.filter((d) => d.id === want || d.name.toLowerCase() === want);
@@ -249,7 +285,17 @@ export class DocumentService {
       );
     }
     // Two documents with the same name: a private one wins over a shared one.
-    const doc = loose.find((d) => d.ownerId) ?? (loose[0] as Row);
+    let doc = loose.find((d) => d.ownerId) ?? (loose[0] as Row);
+    if (doc.kind === "pdf") {
+      const [first] = await this.db
+        .select({ text: documentChunks.text })
+        .from(documentChunks)
+        .where(and(eq(documentChunks.documentId, doc.id), eq(documentChunks.position, 0)));
+      if (!first?.text.startsWith("[PDF page ")) {
+        await this.#upgradePdf(user, doc.id);
+        doc = await this.#visible(user, doc.id);
+      }
+    }
     const from = Math.min(Math.max(1, Math.floor(part) || 1), Math.max(1, doc.parts));
     const chunks = await this.db
       .select({ text: documentChunks.text })
@@ -268,6 +314,7 @@ export class DocumentService {
       to: from + chunks.length - 1,
       parts: doc.parts,
       text: chunks.map((c) => c.text).join("\n\n"),
+      pages: doc.kind === "pdf" ? chunks.map((c) => pdfPage(c.text)).filter(Boolean) : [],
     };
   }
 
@@ -284,6 +331,30 @@ export class DocumentService {
     for (let n = 2; ; n++) {
       const next = `${base} (${n})${ext}`;
       if (!taken.has(next.toLowerCase())) return next;
+    }
+  }
+
+  /** Older indexes combined all pages. Recover page boundaries only from the original,
+   * keeping the old index usable if the file is missing or cannot be parsed. */
+  async #upgradePdf(user: UserRow, id: string) {
+    try {
+      const doc = await this.#visible(user, id);
+      if (doc.kind !== "pdf") return;
+      const pages = await this.pdf(new Uint8Array(await readFile(this.#path(id))));
+      const passages = pdfPassages(pages);
+      if (!passages.length) return;
+      await this.db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(documents)
+          .set({ parts: passages.length, chars: pages.reduce((n, p) => n + p.length, 0) })
+          .where(and(eq(documents.id, id), visibleTo(user)))
+          .returning({ id: documents.id });
+        if (!row) return;
+        await tx.delete(documentChunks).where(eq(documentChunks.documentId, id));
+        await insertPassages(tx, id, passages);
+      });
+    } catch {
+      // A legacy passage with no page label is still citeable by part.
     }
   }
 

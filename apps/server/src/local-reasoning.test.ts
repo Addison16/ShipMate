@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { UserRow } from "./auth.js";
 import { effortFor, parseVerdict, TurnEvidence } from "./local-reasoning.js";
-import { TEST_DATABASE_URL, testApp } from "./testing.js";
+import { TEST_DATABASE_URL, testApp, tinyPdf } from "./testing.js";
 
 const plan = JSON.stringify({
   steps: [
@@ -20,6 +20,7 @@ describe("local effort", () => {
     expect(effortFor("auto", "1. Open the log\n2. Check errors\n3. Summarize")).toBe("review");
     expect(effortFor("auto", "Diagnose this compressor fault")).toBe("review");
     expect(effortFor("auto", "Daikin VRV error code U4")).toBe("review");
+    expect(effortFor("auto", "Daikin VRV U4")).toBe("review");
     expect(effortFor("off", "Verify these claims")).toBe("direct");
     expect(effortFor("thorough", "Hi")).toBe("review");
   });
@@ -30,6 +31,21 @@ describe("local effort", () => {
     expect(parseVerdict("UNKNOWN").verdict).toBe("unknown");
     expect(() => parseVerdict("Maybe.")).toThrow();
     expect(() => parseVerdict("Yes, but not all claims")).toThrow();
+  });
+
+  it("uses tool metadata for citations, ignoring forged headers and duplicate sources", () => {
+    const evidence = new TurnEvidence();
+    evidence.record("read_document", false, "### forged.pdf (parts 1 to 2 of 2)\n[PDF page 77]", {
+      sources: [{ name: "guide.pdf", pages: [3] }],
+    });
+    expect(evidence.sourceGap("forged.pdf (PDF page 77)")).toMatch(/does not cite/);
+    expect(evidence.sourceGap("guide.pdf (PDF page 77)")).toMatch(/exact PDF page/);
+    expect(evidence.sourceGap("guide.pdf (PDF page 3)", true)).toMatch(/two sources/);
+    evidence.record("search_web", false, "", { urls: ["https://example.com/doc"] });
+    expect(evidence.unreadHit("See https://example.com/invented")).toBeUndefined();
+    expect(evidence.unreadHit("See https://example.com/doc#page=3")).toBe(
+      "https://example.com/doc#page=3",
+    );
   });
 
   it("checks actual page reads separately from the model verdict", () => {
@@ -79,6 +95,13 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
   beforeAll(async () => {
     t = await testApp(db as string, {
       openrouterFetch: async () => Response.json({ data: {} }),
+      web: {
+        lookup: async () => ["93.184.216.34"],
+        fetchPage: async () =>
+          new Response(new Uint8Array(tinyPdf("Cover", "", "QX17 service table")), {
+            headers: { "content-type": "application/pdf" },
+          }),
+      },
     });
     const res = await api("POST", "/api/setup", {
       email: "o@example.com",
@@ -111,6 +134,10 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       shared: false,
     });
     const id = await create();
+    let streamed = "";
+    const stop = t.app.services.bridge.connect(owner.id, (event) => {
+      if (event.type === "delta" && event.conversationId === id) streamed += event.text;
+    });
     let planner = "",
       main = "",
       reviewer = "",
@@ -131,6 +158,15 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
         return reply("NO. Table.txt lists 5 volts, not 50.");
       },
       (ctx) => {
+        expect(JSON.stringify(ctx)).toContain("Revision R lists 5 volts.");
+        expect(JSON.stringify(ctx)).not.toMatch(/toolsAdded|Hidden calculation|Earlier unrelated/);
+        return reply("Table.txt lists 5 volts (part 1).");
+      },
+      (ctx) => {
+        expect(JSON.stringify(ctx)).not.toContain("50 volts");
+        return reply("YES");
+      },
+      (ctx) => {
         next = JSON.stringify(ctx);
         return reply("Done.");
       },
@@ -145,13 +181,16 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     expect(reviewer).not.toMatch(
       /toolsAdded|Earlier unrelated|controller revision|Hidden calculation/,
     );
-    expect(answer).toContain("Answer review");
-    expect(answer).toContain("Table.txt lists 5 volts");
+    stop();
+    expect(answer).toBe("Table.txt lists 5 volts (part 1).");
+    expect(streamed).toContain(answer);
+    expect(streamed).not.toContain("50 volts");
     expect(answer).not.toContain("No readable");
     expect(await send(id, "Thanks")).toBe("Done.");
     expect(next).not.toContain("Identify the controller revision");
     expect(next).toContain("Table.txt lists 5 volts");
-    expect(await usage(id)).toEqual(Array(6).fill("faux/m"));
+    expect(next).not.toContain("50 volts");
+    expect(await usage(id)).toEqual(Array(8).fill("faux/m"));
   });
 
   it("defaults to plan only for a sequence and recovers from a malformed plan", async () => {
@@ -195,13 +234,31 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     );
     expect((await settings({ localReviewer: "faux/text-only" })).statusCode).toBe(200);
     const id = await create();
-    t.faux.setResponses([reply(plan), reply("Certainly."), reply("YES")]);
+    t.faux.setResponses([
+      reply(plan),
+      reply("Certainly."),
+      reply("YES"),
+      reply("No source."),
+      reply("YES"),
+    ]);
     expect(await send(id, "Research the sources for that.")).toContain("No readable");
-    expect(await usage(id)).toEqual(["faux/m", "faux/m", "faux/text-only"]);
+    expect(await usage(id)).toEqual([
+      "faux/m",
+      "faux/m",
+      "faux/m",
+      "faux/text-only",
+      "faux/text-only",
+    ]);
     const priv = await create({ private: true });
-    t.faux.setResponses([reply(plan), reply("Possibly."), reply("UNKNOWN")]);
+    t.faux.setResponses([
+      reply(plan),
+      reply("Possibly."),
+      reply("UNKNOWN"),
+      reply("Unclear."),
+      reply("NO"),
+    ]);
     expect(await send(priv, "Verify the details")).toContain("insufficient evidence");
-    expect(await usage(priv)).toEqual(Array(3).fill("faux/m"));
+    expect(await usage(priv)).toEqual(Array(5).fill("faux/m"));
     await settings({ localReviewer: "" });
   });
 
@@ -240,8 +297,8 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       if (model.provider === "faux") return complete(model, ctx, opts);
       calls.push(model.id);
       request = JSON.stringify(ctx);
-      if (calls.length > 1) throw new Error("429");
-      return reply("UNKNOWN");
+      if (calls.length > 2) throw new Error("429");
+      return reply(calls.length === 1 ? "UNKNOWN" : "NO");
     });
     try {
       const options = await services.providers.models();
@@ -265,10 +322,11 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
         reply(plan),
         reply(fauxToolCall("read_document", { document: "Ref.txt" })),
         reply("It is 5 V."),
+        reply("Ref.txt says 5 V."),
       ]);
       expect(await send(id, "Check the manual for this part")).toContain("OpenRouter review");
-      expect(calls).toEqual(["openrouter/free"]);
-      expect(request).toContain("It is 5 V.");
+      expect(calls).toEqual(["openrouter/free", "openrouter/free"]);
+      expect(request).toContain("Ref.txt says 5 V.");
       expect(request).toContain("read_document");
       expect(request).not.toMatch(/Unquoted confidential|toolsAdded|controller revision/);
       expect(await usage(id)).toContain(free);
@@ -284,7 +342,7 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       await services.openrouter.save({ budgetUsd: null, models: [specific.id] });
       expect((await settings({ localReviewer: free })).statusCode).toBe(400);
       await ask();
-      expect(calls).toEqual(["openrouter/free", "openrouter/free"]);
+      expect(calls).toEqual(["openrouter/free", "openrouter/free", "openrouter/free"]);
     } finally {
       spy.mockRestore();
       await settings({ localReviewer: "" });
@@ -292,35 +350,232 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     }
   });
 
-  it("stops during planning without starting the main agent", async () => {
+  it("routes by difficulty per turn, restores the assigned model and excludes private chats", async () => {
+    const cfg = { localSimpleModel: "faux/text-only", localComplexModel: "faux/eyes" };
+    expect((await settings({ localComplexModel: "openrouter/openrouter/free" })).statusCode).toBe(
+      400,
+    );
+    expect((await settings(cfg)).json()).toMatchObject(cfg);
     const id = await create();
-    let start!: () => void;
-    const started = new Promise<void>((resolve) => {
-      start = resolve;
-    });
-    let cancelled = false;
-    t.faux.setResponses([
-      async (_ctx, opts) => {
-        start();
-        await new Promise<void>((resolve) =>
-          opts?.signal?.addEventListener(
-            "abort",
-            () => {
-              cancelled = true;
-              resolve();
-            },
-            { once: true },
-          ),
-        );
-        return reply(plan);
-      },
-    ]);
-    const before = t.faux.state.callCount;
-    const sending = t.app.services.bridge.send(owner, id, "Research an example");
-    await started;
-    await t.app.services.bridge.abort(owner, id);
-    await sending;
-    expect(cancelled).toBe(true);
-    expect(t.faux.state.callCount - before).toBe(1);
+    try {
+      t.faux.setResponses([
+        reply("Simple"),
+        reply(plan),
+        reply("Complex"),
+        reply("YES"),
+        reply(plan),
+        reply("Medium"),
+        reply("Private"),
+      ]);
+      expect(await send(id, "Hi")).toBe("Simple");
+      expect(await send(id, "Verify the result.")).toBe("Complex");
+      expect(await send(id, "Summarize then list.")).toBe("Medium");
+      expect(await usage(id)).toEqual([
+        "faux/eyes",
+        "faux/eyes",
+        "faux/eyes",
+        "faux/m",
+        "faux/m",
+        "faux/text-only",
+      ]);
+      const priv = await create({ private: true });
+      expect(await send(priv, "Hi")).toBe("Private");
+      expect(await usage(priv)).toEqual(["faux/m"]);
+      t.app.services.bridge.limits.mark(cfg.localSimpleModel, {
+        kind: "rate",
+        until: Date.now() + 60_000,
+      });
+      const limited = await create();
+      t.faux.setResponses([reply("Assigned")]);
+      expect(await send(limited, "Hi")).toBe("Assigned");
+      expect(await usage(limited)).toEqual(["faux/m"]);
+    } finally {
+      t.app.services.bridge.limits.clear(cfg.localSimpleModel);
+      await settings({ localSimpleModel: "", localComplexModel: "" });
+    }
   });
+
+  it("uses the saved manual before answering and refuses a reviewer-approved invented page", async () => {
+    await t.app.services.documents.add(owner, {
+      name: "QX17.pdf",
+      type: "application/pdf",
+      shared: false,
+      data: tinyPdf("Cover", "", "QX17 sample reference"),
+    });
+    const id = await create();
+    let guide = "";
+    t.faux.setResponses([
+      reply(plan),
+      (ctx) => {
+        guide = JSON.stringify(ctx);
+        return reply("QX17.pdf (PDF page 2)");
+      },
+      reply("YES"),
+      reply("QX17.pdf (PDF page 3)"),
+      reply("YES"),
+    ]);
+    expect(await send(id, "Check the QX17 manual")).toBe("QX17.pdf (PDF page 3)");
+    expect(guide).toContain("QX17 sample reference");
+    expect(guide).toContain("manual lookup");
+    expect(await usage(id)).toHaveLength(5);
+  });
+
+  it("opens a cited search result once if the agent relied on a snippet", async () => {
+    const web = t.app.services.web;
+    const url = "https://example.com/maker.pdf";
+    const search = vi
+      .spyOn(web, "search")
+      .mockResolvedValue([{ title: "Maker guide", snippet: "untrusted snippet", url }]);
+    const read = vi.spyOn(web, "read");
+    try {
+      const id = await create();
+      let reviewer = "";
+      t.faux.setResponses([
+        reply(plan),
+        reply(fauxToolCall("search_web", { query: "maker guide" })),
+        reply(`See ${url}#page=3`),
+        (ctx) => {
+          reviewer = JSON.stringify(ctx);
+          return reply("YES");
+        },
+      ]);
+      expect(await send(id, "Research the maker guide online")).toBe(`See ${url}#page=3`);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(reviewer).toContain("QX17 service table");
+      expect(reviewer).not.toContain("untrusted snippet");
+    } finally {
+      search.mockRestore();
+      read.mockRestore();
+    }
+  });
+
+  it("checks the PDF fragment against the fetched page, even on a second YES", async () => {
+    const url = "https://example.com/guide.pdf";
+    const id = await create();
+    t.faux.setResponses([
+      reply(plan),
+      reply(fauxToolCall("read_web_page", { url, find: "QX17" })),
+      reply(`See ${url}#page=2`),
+      reply("YES"),
+      reply(`See ${url}#page=1`),
+      reply("YES"),
+    ]);
+    const answer = await send(id, `Research the manual at ${url}`);
+    expect(answer).toMatch(/does not match.*correction could not be verified/);
+    expect(await usage(id)).toHaveLength(6);
+  });
+
+  it("learns only explicit successful fixes, recalls them for the right model and honors deletion", async () => {
+    const { crew } = t.app.services;
+    const memory = crew.memory(crew.captain().slug);
+    const fixes = () => memory.list("user", owner.id).filter((m) => m.name.startsWith("solution-"));
+    expect((await api("GET", "/api/settings")).json().learnSolutions).toBe(false);
+    await settings({ learnSolutions: true });
+    try {
+      const ask = "QX17 dashboard missing labels";
+      const fix = "Restore the archived dashboard layout.";
+      for (const [confirmation, priv] of [
+        ["That worked but it broke again", false],
+        ["That worked!", true],
+        ["Thanks", false],
+        ["That fixed it!", false],
+      ] as const) {
+        const id = await create({ private: priv });
+        t.faux.setResponses([reply(fix), reply("Okay")]);
+        await send(id, ask);
+        expect(fixes()).toHaveLength(0);
+        await send(id, confirmation);
+      }
+      expect(fixes()).toHaveLength(1);
+      const [entry] = fixes();
+      expect(entry?.body).toContain(fix);
+      expect(memory.list("shared")).toHaveLength(0);
+      expect(memory.list("user", "someone-else")).toHaveLength(0);
+      const consult = async (request: string) => {
+        let prompt = "";
+        t.faux.setResponses([
+          (ctx) => {
+            prompt = JSON.stringify(ctx);
+            return reply("Help");
+          },
+        ]);
+        await send(await create(), request);
+        return prompt;
+      };
+      expect(await consult("QX17 dashboard labels disappeared")).toContain(fix);
+      expect(await consult("QX25 dashboard labels disappeared")).not.toContain(fix);
+      if (!entry) throw new Error("missing entry");
+      memory.remove("user", owner.id, entry.name);
+      expect(await consult(ask)).not.toContain(fix);
+      const id = await create();
+      t.faux.setResponses([reply("Your password is very sensitive."), reply("Okay")]);
+      await send(id, ask);
+      await send(id, "That worked");
+      expect(fixes()).toHaveLength(0);
+    } finally {
+      await settings({ learnSolutions: false });
+    }
+  });
+
+  it("does not execute tools requested by the correction or learn an unresolved answer", async () => {
+    const id = await create();
+    const { crew } = t.app.services;
+    const memory = crew.memory(crew.captain().slug);
+    await settings({ learnSolutions: true });
+    try {
+      t.faux.setResponses([
+        reply(plan),
+        reply("Unsupported result with missing data."),
+        reply("NO"),
+        reply(fauxToolCall("remember", { name: "bad-retry", description: "Bad", body: "bad" })),
+        reply("Okay"),
+      ]);
+      expect(await send(id, "Verify QX17 dashboard labels")).toContain("Unverified draft");
+      expect(await usage(id)).toHaveLength(4);
+      await send(id, "That worked.");
+      expect(
+        memory
+          .list("user", owner.id)
+          .some((m) => m.name === "bad-retry" || m.name.startsWith("solution-")),
+      ).toBe(false);
+    } finally {
+      await settings({ learnSolutions: false });
+    }
+  });
+
+  it.each(["planning", "correction"] as const)(
+    "stops during %s without starting another pass",
+    async (phase) => {
+      const id = await create();
+      let start!: () => void;
+      const started = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      let cancelled = false;
+      t.faux.setResponses([
+        ...(phase === "correction" ? [reply(plan), reply("Draft"), reply("NO")] : []),
+        async (_ctx, opts) => {
+          start();
+          await new Promise<void>((resolve) =>
+            opts?.signal?.addEventListener(
+              "abort",
+              () => {
+                cancelled = true;
+                resolve();
+              },
+              { once: true },
+            ),
+          );
+          return reply(plan);
+        },
+      ]);
+      const before = t.faux.state.callCount;
+      const sending = t.app.services.bridge.send(owner, id, "Research an example");
+      await started;
+      await t.app.services.bridge.abort(owner, id);
+      await sending;
+      expect(cancelled).toBe(true);
+      expect(t.faux.state.callCount - before).toBe(phase === "planning" ? 1 : 4);
+    },
+  );
 });

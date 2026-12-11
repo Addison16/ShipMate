@@ -272,6 +272,9 @@ function InstanceSettings() {
   const [tasksAtOnce, setTasksAtOnce] = useState(3);
   const [localReasoning, setLocalReasoning] = useState<LocalReasoning>("auto");
   const [localReviewer, setLocalReviewer] = useState("");
+  const [localSimpleModel, setLocalSimpleModel] = useState("");
+  const [localComplexModel, setLocalComplexModel] = useState("");
+  const [learnSolutions, setLearnSolutions] = useState(false);
   const reviewers = (models.data ?? []).filter((m) => m.available && m.reviewerKind);
   const local = reviewers.filter((m) => m.reviewerKind === "local");
   const free = reviewers.filter((m) => m.reviewerKind === "openrouter-free");
@@ -288,6 +291,9 @@ function InstanceSettings() {
       setTasksAtOnce(settings.data.tasksAtOnce);
       setLocalReasoning(settings.data.localReasoning);
       setLocalReviewer(settings.data.localReviewer);
+      setLocalSimpleModel(settings.data.localSimpleModel);
+      setLocalComplexModel(settings.data.localComplexModel);
+      setLearnSolutions(settings.data.learnSolutions);
     }
   }, [settings.data, crewName]);
 
@@ -303,6 +309,9 @@ function InstanceSettings() {
         defaultModel,
         backupModels,
         localReasoning,
+        learnSolutions,
+        ...(localSimpleModel !== settings.data?.localSimpleModel ? { localSimpleModel } : {}),
+        ...(localComplexModel !== settings.data?.localComplexModel ? { localComplexModel } : {}),
         ...(localReviewer !== settings.data?.localReviewer ? { localReviewer } : {}),
         tasksAtOnce,
       });
@@ -412,9 +421,48 @@ function InstanceSettings() {
             <option value="thorough">Thorough · plan and review every text request</option>
             <option value="off">Off · no extra calls</option>
           </SelectField>
+          {(
+            [
+              ["Simple questions", localSimpleModel, setLocalSimpleModel],
+              ["Complex questions and research", localComplexModel, setLocalComplexModel],
+            ] as const
+          ).map(([label, value, setValue]) => (
+            <SelectField
+              key={label}
+              label={label}
+              hint={
+                label === "Simple questions"
+                  ? "Optional for local chats. The chosen server receives the chat history and can run tools. Private chats keep their assigned model."
+                  : "Use a stronger model for diagnostics and research. Multi-step tasks in between keep the assigned model."
+              }
+              disabled={!owner || localReasoning === "off"}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            >
+              <option value="">Assigned model</option>
+              {value && !local.some((m) => m.ref === value) && (
+                <option value={value}>{value} (unavailable)</option>
+              )}
+              {local.map((m) => (
+                <option key={m.ref} value={m.ref}>
+                  {m.ref}
+                </option>
+              ))}
+            </SelectField>
+          ))}
+          <SelectField
+            label="Learn confirmed solutions"
+            hint="After a person replies “that worked” in a one-on-one local chat, save the question and fix in their crew member’s personal Memory. They can edit or delete it there. Excludes private and group chats."
+            disabled={!owner || localReasoning === "off"}
+            value={learnSolutions ? "on" : "off"}
+            onChange={(e) => setLearnSolutions(e.target.value === "on")}
+          >
+            <option value="off">Off</option>
+            <option value="on">Save and suggest confirmed fixes</option>
+          </SelectField>
           <SelectField
             label="Reviewer for local chats"
-            hint="A reviewer can flag conflicts or missing evidence. Private chats always use the answering model."
+            hint="A failed review can trigger one rewrite and a second check. Private chats always use the answering model."
             disabled={!owner || localReasoning === "off"}
             value={localReviewer}
             onChange={(e) => setLocalReviewer(e.target.value)}

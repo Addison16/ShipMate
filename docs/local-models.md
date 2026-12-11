@@ -51,15 +51,32 @@ chats using built-in cloud providers keep their normal behavior.
 
 | Setting | What happens | Extra calls per message |
 | --- | --- | --- |
-| Auto (default) | Simple requests go straight to the agent. Multi-step requests get a checklist. Research, troubleshooting and complex work also get a review. | 0–2 |
-| Thorough | Try both passes on each eligible request. | Up to 2 |
+| Auto (default) | Simple requests go straight to the agent. Multi-step requests get a checklist. Research, troubleshooting and complex work also get a review. | 0–4 |
+| Thorough | Plan and review each eligible request, with one correction and recheck if needed. | Up to 4 |
 | Off | Use the normal agent loop. | 0 |
 
 Auto uses the wording, length and structure of the request. It also reviews planned tasks after
 a tool failure or three tool results. The planner suggests two to five steps with a check for
-each. Only the main agent can use tools, with its usual permissions. The checklist drops out
-of context at the end of the turn. Both extra calls are sequential, have a 60-second timeout
-each and count toward usage. A missing or malformed plan leaves the agent free to answer.
+each. Only the main agent can issue tool calls. The checklist drops out of context at the end
+of the turn. Extra model calls run sequentially, each with a 60-second timeout, and count
+toward usage. A missing or malformed plan leaves the agent free to answer.
+
+### Choosing models by task
+
+For a single GPU and one model, leave **Simple questions** and **Complex questions and research**
+on **Assigned model**. The same model can plan, answer, review and correct in separate calls.
+No second model needs to stay in memory.
+
+If you already run several models, an owner can select a fast model for short questions and
+a stronger one for research or diagnosis. Multi-step work in between stays on the assigned
+model. The selection uses the wording and structure of each new message, even in Thorough
+mode. Short follow-ups can be misclassified. Use models with tool support.
+
+These options are off by default and limited to configured Ollama and OpenAI-compatible
+servers. A custom server can be remote. It receives the normal chat history and tools for
+the selected turn. Private chats skip difficulty routing. If a selection is missing, Shipmate
+keeps the assigned model. On a usage limit it tries the assigned model and then the existing
+backup list, which may include cloud models.
 
 ### Choosing a reviewer
 
@@ -84,10 +101,49 @@ request, answer, tool names, success or failure and short public web excerpts. T
 answer may themselves contain sensitive information. Raw command output and saved document
 excerpts stay with the original provider. Private chats always review with the answering model.
 
-If a reviewer spots a mismatch or lacks evidence, its caveat appears below the answer. For
-research requests Shipmate also checks whether a page or saved document was retrieved and
-whether links in the answer match pages read that turn. These checks establish what was
-retrieved. Only the source itself can establish what it says.
+### Correction and research
+
+Shipmate holds the final draft during review. A NO, UNKNOWN or failed citation check can
+trigger one rewrite by the answering model, followed by one fresh review. Neither pass has
+tools, so a correction cannot repeat a purchase, file edit or other action. A replacement
+must pass review and the applicable citation checks. Otherwise Shipmate flags the original
+draft. If the reviewer itself is unavailable, it shows a notice. A small context window or
+a usage cap can prevent a pass. Model agreement does not prove a claim.
+
+For manual lookups, diagnostics and sourced comparisons, the agent gets a task-specific
+checklist. In one-on-one, non-private chats, Shipmate can retrieve two relevant passages
+from documents the person can already access. It treats search snippets as leads. If a
+research answer cites a search result without opening any pages, Shipmate can open one
+matching result before review. This requires the page tool and follows its permissions,
+public-address checks and redirect limits. The model still decides which searches to run.
+
+The **read_web_page** tool accepts public text-layer PDFs up to 20 MB. Use `find` for
+a short literal phrase or code, `page` for a physical page, and `from` for a character
+offset on that page. A URL ending in `#page=3` also selects page 3. For long manuals,
+searches inspect up to 2,500 pages or two million characters per read, subject to timeouts.
+Image-only scans need a searchable copy. No OCR is included.
+
+Cite a web manual with its exact returned URL, including `#page=N`. Cite a saved manual
+as `Service guide.pdf (PDF page 3)`. Page numbers count physical sheets starting at 1,
+including blank pages and covers. Printed numbering can differ. Saved PDFs are indexed by
+page. Older indexes are rebuilt from the original on a matching search or read when possible.
+Part numbers can change during reindexing. New PDF attachments also carry page labels,
+although attachments skip the extra local reasoning passes.
+
+### Learning from confirmed fixes
+
+An owner can enable **Settings → General → Learn confirmed solutions**. This is off by default.
+With local reasoning enabled, reply **That worked** or **That fixed it** directly after a
+successful local answer. Shipmate saves the question and answer as a personal reference for
+that person and crew member. A reviewer’s YES, a generic thanks or a partial success cannot
+trigger saving. Private chats, groups, attachments and unresolved reviews are excluded.
+
+Keep sensitive material out of saved fixes. The filter skips common credentials, addresses
+and very long exchanges, but it cannot catch every secret. A later related question can
+bring one matching fix into the answering model's temporary context. The agent must check
+it against current evidence. This changes memory without training the model. You can edit
+or delete entries named `solution-…` in the crew member's **Memory**. Turning learning off
+stops automatic saving and suggestions while retaining existing entries.
 
 ## GPU
 

@@ -1,8 +1,10 @@
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
+import { documentChunks, users } from "@shipmate/db";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { searchQuery, splitPassages } from "./services/documents.js";
-import { TEST_DATABASE_URL, testApp } from "./testing.js";
+import { TEST_DATABASE_URL, testApp, tinyPdf } from "./testing.js";
 
 const db = TEST_DATABASE_URL;
 
@@ -197,6 +199,29 @@ describe.skipIf(!db)("Document library", () => {
     expect((await upload("photo.png", png)).statusCode).toBe(415);
     expect((await upload("thing.bin", Buffer.from([0, 1, 2, 3]))).statusCode).toBe(415);
     expect((await upload("blank.txt", "   \n ")).statusCode).toBe(422);
+  });
+
+  it("keeps PDF page numbers across blank pages, chunk splits and legacy indexes", async () => {
+    const [owner] = await t.app.db.select().from(users).limit(1);
+    if (!owner) throw new Error("missing owner");
+    const doc = (
+      await upload("QX manual.pdf", tinyPdf("Cover", "", `QX17 ${"step ".repeat(310)}R726`))
+    ).json().document;
+    const docs = t.app.services.documents;
+    expect((await docs.read(owner, doc.id)).parts).toBe(3);
+    const hits = await docs.search(owner, "R726");
+    expect(hits[0]?.text).toMatch(/^\[PDF page 3\][\s\S]*R726/);
+    const read = await docs.read(owner, doc.id);
+    expect(read.text.match(/\[PDF page \d+\]/g)).toEqual([
+      "[PDF page 1]",
+      "[PDF page 3]",
+      "[PDF page 3]",
+    ]);
+    await t.app.db
+      .update(documentChunks)
+      .set({ text: "R726" })
+      .where(eq(documentChunks.documentId, doc.id));
+    expect((await docs.search(owner, "R726"))[0]?.text).toContain("[PDF page 3]");
   });
 
   it("lets agents search and read the documents with tools", async () => {

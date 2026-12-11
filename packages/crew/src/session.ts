@@ -71,8 +71,8 @@ export interface CreateCrewSessionOptions {
 
 export interface TurnAssistance {
   /** Advisory checklist, only in this turn's provider requests. */
-  guide: string;
-  /** Optional user-visible qualification on the completed answer. */
+  guide: string | (() => string);
+  /** Optional replacement for the completed answer, including any caveat. */
   review: (answer: AssistantMessage) => Promise<string | undefined>;
 }
 
@@ -155,7 +155,10 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
           const i = messages.findLastIndex((m) => m.role === "user");
           const user = messages[i];
           if (user?.role !== "user") return;
-          const note = `\n\n${assistance.guide}`;
+          const guide =
+            typeof assistance.guide === "function" ? assistance.guide() : assistance.guide;
+          if (!guide) return;
+          const note = `\n\n${guide}`;
           const content =
             typeof user.content === "string"
               ? user.content + note
@@ -170,11 +173,11 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
             message.content.some((c) => c.type === "toolCall")
           )
             return;
-          // Pi persists this finalized assistant message. A caveat must survive reopening
-          // the chat, without queuing another user turn or allowing a second tool execution.
+          // Finalize the same message before Pi persists it. Do not queue another user
+          // turn, retain the discarded draft or allow a second tool execution.
           const text = await assistance.review(message);
           if (!text) return;
-          return { message: { ...message, content: [...message.content, { type: "text", text }] } };
+          return { message: { ...message, content: [{ type: "text", text }] } };
         });
       },
     });

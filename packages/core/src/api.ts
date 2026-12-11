@@ -809,6 +809,9 @@ export interface SettingsDto {
   localReasoning: LocalReasoning;
   /** Optional provider/model for evidence checks. Empty uses the answering model. */
   localReviewer: string;
+  localSimpleModel: string;
+  localComplexModel: string;
+  learnSolutions: boolean;
   /** How many background tasks run at the same time (1 to 8); more wait their turn. */
   tasksAtOnce: number;
   /** Largest app an agent may publish from files, in MB (1 to 200; 50 unless changed). */
@@ -817,7 +820,7 @@ export interface SettingsDto {
 /**
  * GET /api/settings → SettingsDto.
  * PUT /api/settings (owner) Partial<captainName, defaultModel, backupModels, visionModel,
- *   localReasoning, localReviewer, tasksAtOnce, appSizeMb>
+ *   localReasoning, localReviewer, localSimpleModel, localComplexModel, learnSolutions, tasksAtOnce, appSizeMb>
  *   → SettingsDto
  */
 
@@ -1931,6 +1934,8 @@ export interface DocumentDto {
 export interface DocumentHitDto {
   documentId: string;
   name: string;
+  /** Physical page in an indexed PDF, including covers and blank pages. */
+  page?: number;
   /** Which passage of the document (1-based) and how many it has. */
   part: number;
   parts: number;

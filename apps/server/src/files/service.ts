@@ -6,6 +6,7 @@ import { attachments, conversations, type Db } from "@shipmate/db";
 import { and, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { HttpError } from "../auth.js";
 import { chatIdOpenTo, chatOpenTo } from "../chat-access.js";
+import { pageLabel, readPdf } from "./pdf.js";
 
 type Row = typeof attachments.$inferSelect;
 
@@ -92,13 +93,7 @@ export function cleanName(name: string): string {
 }
 
 /** Reads a PDF's text layer (injectable for tests). */
-export type PdfReader = (data: Uint8Array) => Promise<string>;
-
-const readPdf: PdfReader = async (data) => {
-  const { extractText } = await import("unpdf");
-  const { text } = await extractText(data, { mergePages: true });
-  return text;
-};
+export type PdfReader = typeof readPdf;
 
 export interface PreparedFiles {
   /** Text to append to the person's message for the model (PDF and text files). */
@@ -155,7 +150,12 @@ export class AttachmentService {
     if (found.kind === "pdf") {
       try {
         // Text layers of some PDFs carry NUL for unmapped glyphs; Postgres text refuses them.
-        text = (await this.pdf(new Uint8Array(input.data))).replaceAll("\u0000", "").trim();
+        text = (await this.pdf(new Uint8Array(input.data)))
+          .map((s, i) => (s.trim() ? pageLabel(i + 1, s) : ""))
+          .filter(Boolean)
+          .join("\n\n")
+          .replaceAll("\u0000", "")
+          .trim();
       } catch {
         throw new HttpError(
           422,

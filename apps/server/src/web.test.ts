@@ -4,7 +4,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { htmlToText, isPrivateAddress, parseDuckDuckGo, pinnedFetch } from "./services/web.js";
-import { TEST_DATABASE_URL, testApp } from "./testing.js";
+import { TEST_DATABASE_URL, testApp, tinyPdf } from "./testing.js";
 
 const db = TEST_DATABASE_URL;
 
@@ -171,6 +171,17 @@ describe.skipIf(!db)("Built-in web search", () => {
         : page(DDG_PAGE);
     }
     if (url.startsWith("http://locked.lan/search")) return new Response("no", { status: 403 });
+    if (url.startsWith("https://town.example/service.pdf")) {
+      return new Response(new Uint8Array(tinyPdf("Cover", "", "Test table QX17")), {
+        headers: { "content-type": "application/pdf; charset=binary" },
+      });
+    }
+    if (url === "https://town.example/huge.pdf")
+      return new Response("ignored", {
+        headers: { "content-type": "application/pdf", "content-length": "20971521" },
+      });
+    if (url === "https://town.example/bad.pdf")
+      return new Response("ignored", { headers: { "content-type": "application/pdf" } });
     if (url === "https://town.example/bins") {
       return page(
         `<html><title>Bin days</title><body><p>Bins go out on Tuesday.</p>${"<p>More text here.</p>".repeat(1500)}</body></html>`,
@@ -315,6 +326,29 @@ describe.skipIf(!db)("Built-in web search", () => {
     expect(out[7]).toContain("not a page of text");
     // The private addresses were never fetched, not even after the redirect.
     expect(asked.some((u) => u.includes("192.168.1.1") || u.includes("router.lan"))).toBe(false);
+  });
+
+  it("finds and cites one physical PDF page and enforces the same web restrictions", async () => {
+    const web = t.app.services.web;
+    const url = "https://town.example/service.pdf";
+    expect(await web.read(url, 0, undefined, "qx17")).toMatchObject({
+      url: `${url}#page=3`,
+      text: "Test table QX17",
+      page: 3,
+      pages: 3,
+    });
+    expect((await web.read(`${url}#page=2`)).text).toBe("");
+    expect((await web.read(`${url}#page=3`, 5)).text).toBe("table QX17");
+    await expect(web.read(url, 0, 4)).rejects.toThrow(/1 to 3/);
+    await expect(web.read("http://router.lan/x.pdf")).rejects.toThrow(/home network/);
+    await expect(web.read("https://town.example/huge.pdf")).rejects.toThrow(/20 MB/);
+    await expect(web.read("https://town.example/bad.pdf")).rejects.toThrow(/Invalid PDF/);
+    t.faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("read_web_page", { url, find: "QX17" })),
+      fauxAssistantMessage("Done"),
+    ]);
+    const [result] = await turn("Find QX17");
+    expect(result?.type === "tool" && result.summary).toContain("service.pdf#page=3");
   });
 
   it("drops the page tool when reading is turned off", async () => {

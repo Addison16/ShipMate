@@ -7,32 +7,9 @@ import { attachments } from "@shipmate/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AttachmentService, detectFile } from "./files/service.js";
-import { TEST_DATABASE_URL, testApp } from "./testing.js";
+import { TEST_DATABASE_URL, testApp, tinyPdf } from "./testing.js";
 
 const db = TEST_DATABASE_URL;
-
-/** A one-page PDF whose text layer says `text`. */
-function tinyPdf(text: string): Buffer {
-  const stream = `BT /F1 18 Tf 20 100 Td (${text}) Tj ET`;
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
-  let out = "%PDF-1.4\n";
-  const offsets: number[] = [];
-  objects.forEach((o, i) => {
-    offsets.push(out.length);
-    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
-  });
-  const xref = out.length;
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  out += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
-  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, "latin1");
-}
 
 /** A real 1×1 PNG (pi decodes and resizes images before sending them). */
 const PNG = Buffer.from(
@@ -224,6 +201,7 @@ describe.skipIf(!db)("files in chat", () => {
     expect(seen[0]).toMatchObject({ model: "m", images: 1 });
     expect(seen[0]?.text).toContain("What do I owe?");
     expect(seen[0]?.text).toContain('<attached-file name="bill.pdf" type="pdf">');
+    expect(seen[0]?.text).toContain("[PDF page 1]");
     expect(seen[0]?.text).toContain("Total due 12.50 EUR");
 
     const messages = (await api("GET", `/api/conversations/${conv.id}/messages`)).json().messages;
@@ -299,7 +277,7 @@ describe.skipIf(!db)("files in chat", () => {
     const files = new AttachmentService(
       t.app.db,
       mkdtempSync(join(tmpdir(), "shipmate-files-")),
-      async () => "Total\u0000 due: 12",
+      async () => ["", "Total\u0000 due: 12"],
     );
     const a = await files.upload(me.id, conv.id, {
       name: "bill.pdf",
@@ -307,14 +285,14 @@ describe.skipIf(!db)("files in chat", () => {
       data: tinyPdf("x"),
     });
     const [row] = await files.claim(me.id, conv.id, [a.id]);
-    expect(row?.text).toBe("Total due: 12");
+    expect(row?.text).toBe("[PDF page 2]\nTotal due: 12");
   });
 
   it("sweeps anyone's upload that was never sent within a day", async () => {
     const conv = (await api("POST", "/api/conversations", {})).json().conversation;
     const me = (await api("GET", "/api/auth/me")).json().user;
     const dir = mkdtempSync(join(tmpdir(), "shipmate-files-"));
-    const files = new AttachmentService(t.app.db, dir, async () => "");
+    const files = new AttachmentService(t.app.db, dir, async () => []);
     const stale = await files.upload(me.id, conv.id, {
       name: "old.txt",
       type: "text/plain",

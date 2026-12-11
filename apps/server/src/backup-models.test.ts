@@ -283,16 +283,24 @@ describe.skipIf(!db)("backup models", () => {
           calls.push(model.id);
           return fauxAssistantMessage("NO. The reference says 5 V.");
         },
+        (_ctx, _opts, _state, model) => {
+          calls.push(model.id);
+          return fauxAssistantMessage("The reference says 5 V.");
+        },
+        (_ctx, _opts, _state, model) => {
+          calls.push(model.id);
+          return fauxAssistantMessage("YES");
+        },
       ]);
       await turn(conv.id, "Verify the reading against the 5 V reference.");
       expect(prompt).toContain("Locate the manual");
-      expect(calls).toEqual(["small", "judge"]);
+      expect(calls).toEqual(["small", "judge", "small", "judge"]);
       expect((await chat(conv.id)).at(-1)?.content).toContain("The reference says 5 V.");
 
       bridge.limits.clear("faux/m");
       await turn(conv.id, "Verify again");
       expect((await chat(conv.id)).at(-1)?.content).toBe("Primary restored");
-      expect(local.state.callCount).toBe(3);
+      expect(local.state.callCount).toBe(5);
     } finally {
       bridge.limits.clear("faux/m");
       await api("PUT", "/api/settings", {

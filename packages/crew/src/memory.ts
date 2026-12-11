@@ -93,7 +93,9 @@ export class MemoryStore {
       lines(this.list("shared")),
       "",
       "Private to the person you are talking with (never reveal it to anyone else):",
-      lines(this.list("user", userId)),
+      // Confirmed fixes are matched to the current request separately. Keep their
+      // keywords out of the permanent system prompt, including on shared chats.
+      lines(this.list("user", userId).filter((e) => !/^solution-[0-9a-f]{16}$/.test(e.name))),
     ].join("\n");
   }
 

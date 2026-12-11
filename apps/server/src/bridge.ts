@@ -146,6 +146,7 @@ import { ThemeProblems, type ThemeService } from "./services/themes.js";
 import type { UsageService } from "./services/usage.js";
 import type { WatchService } from "./services/watches.js";
 import { SANDBOX_WORKDIR } from "./shipyard/docker.js";
+import { confirmedSolution, confirmsFix, solutionHint } from "./solutions.js";
 import { summarize } from "./summarize.js";
 
 type ConversationRow = typeof conversations.$inferSelect;
@@ -314,6 +315,7 @@ export interface RunTurnOptions {
 interface TurnOptions extends RunTurnOptions {
   /** Only a person's own text. Excludes files, task status, group notes and automated turns. */
   request?: string;
+  requestId?: string;
   /**
    * Set when a crew member asks the Captain with `ask_captain`: the Captain answers in a
    * separate session (its main one may be busy delegating), without crew-management tools.
@@ -1250,7 +1252,7 @@ export class Bridge {
           : "";
       const prompt = open ? `${said}\n\n${open}` : said;
       await this.#turn(user, conv, run, slug, (await this.#groupNote(conv, user)) + prompt, {
-        ...(!files.length ? { request: content } : {}),
+        ...(!files.length ? { request: content, requestId: userMessage.id } : {}),
         ...(prepared.images.length
           ? { images: prepared.images, imageNames: prepared.imageNames }
           : {}),
@@ -1658,6 +1660,37 @@ export class Bridge {
         chain.splice(i, 1);
       }
     }
+    const assigned = chain[0];
+    const provider = assigned && splitModelRef(assigned)?.provider;
+    // Classify the request independently of Thorough. A route is a per-turn preference,
+    // with the assigned model and the normal limit backups still available in order.
+    if (
+      options.request &&
+      !options.backup &&
+      !conv.privateChat &&
+      provider &&
+      settings.localReasoning !== "off" &&
+      this.deps.providers.isSelfHosted(provider)
+    ) {
+      const difficulty = effortFor("auto", options.request);
+      const route =
+        difficulty === "direct"
+          ? settings.localSimpleModel
+          : difficulty === "review"
+            ? settings.localComplexModel
+            : "";
+      if (
+        route &&
+        route !== assigned &&
+        available.some(
+          (m) => this.deps.providers.isSelfHosted(m.provider) && `${m.provider}/${m.id}` === route,
+        )
+      ) {
+        const duplicate = chain.indexOf(route);
+        if (duplicate !== -1) chain.splice(duplicate, 1);
+        chain.unshift(route);
+      }
+    }
     const [primary] = chain;
     if (chain.length < 2 || !primary || options.backup) {
       return this.#turnOn(user, conv, run, slug, prompt, options);
@@ -1687,7 +1720,7 @@ export class Bridge {
           run,
           slug,
           prompt,
-          at === 0
+          ref === assigned
             ? options
             : {
                 ...options,
@@ -2605,15 +2638,63 @@ export class Bridge {
         );
       }
     }
+    const eligible =
+      options.request &&
+      settings.localReasoning !== "off" &&
+      this.deps.providers.isSelfHosted(own.provider);
     const effort =
-      options.request && this.deps.providers.isSelfHosted(own.provider)
-        ? effortFor(settings.localReasoning, options.request)
-        : "direct";
+      eligible && options.request ? effortFor(settings.localReasoning, options.request) : "direct";
+    const personal = !conv.privateChat && !this.#groups.has(conv.id) && conv.userId === user.id;
+    const learn = eligible && personal && settings.learnSolutions;
+    // Automatic reads and writes go through the same tool policy and audit log as Pi.
+    const allowed = async (toolName: string, input: Record<string, unknown>) =>
+      !run.aborted &&
+      session.session.getActiveToolNames().includes(toolName) &&
+      !(await gateToolCall(
+        { approval: folder.manifest.approval, allowed: new Set(folder.manifest.allow) },
+        approvals,
+        { toolName, input },
+      ));
+    let hint: string | undefined;
+    if (learn && options.request && options.requestId) {
+      const memory = new MemoryStore(folder.dir);
+      try {
+        if (confirmsFix(options.request)) {
+          const entry = await confirmedSolution(
+            this.deps.db,
+            conv.id,
+            user.id,
+            crewRow.id,
+            options.requestId,
+          );
+          if (
+            entry &&
+            (await allowed("remember", { scope: "user", name: entry.name })) &&
+            !this.#groups.has(conv.id)
+          ) {
+            memory.write("user", user.id, entry);
+            await this.#note(
+              conv,
+              `Saved this confirmed fix in your Memory for ${crew.name}. You can edit or delete it there.`,
+            );
+          }
+        } else if (await allowed("recall", { scope: "user", type: "confirmed solutions" })) {
+          const lead = solutionHint(memory, user.id, options.request);
+          if (lead && Buffer.byteLength(lead) <= own.contextWindow / 5) hint = lead;
+        }
+      } catch {
+        // A missing or read-only memory directory must not prevent an answer.
+      }
+    }
     let local: LocalTurn | undefined;
     let reviewAt: number | undefined;
     if (effort !== "direct" && options.request) {
       run.assistance = new AbortController();
-      const ids = { local_plan: randomUUID(), answer_review: randomUUID() };
+      let passId = randomUUID();
+      const checkCap = async () => {
+        await Promise.all(run.writes);
+        await this.#checkCap(user, slug);
+      };
       local = new LocalTurn(options.request, effort, {
         runtime: this.deps.providers.runtime,
         model: own,
@@ -2626,14 +2707,15 @@ export class Bridge {
             reply.usage,
             ms,
           ),
+        checkCap,
         reviewer: async () => {
-          await Promise.all(run.writes);
-          await this.#checkCap(user, slug);
+          await checkCap();
           if (conv.privateChat || !settings.localReviewer) return own;
           await this.deps.openrouter?.checkBudget(settings.localReviewer);
           return this.deps.providers.localReviewer(settings.localReviewer);
         },
         progress: (toolName, model, phase, ok) => {
+          if (phase === "start") passId = randomUUID();
           const summary = `${model.provider}/${model.id}`;
           if (phase === "end") {
             stream.passes ??= [];
@@ -2644,7 +2726,7 @@ export class Bridge {
             conversationId: conv.id,
             streamId: stream.id,
             toolName,
-            toolCallId: ids[toolName],
+            toolCallId: passId,
             phase,
             summary,
             isError: ok === false,
@@ -2675,6 +2757,24 @@ export class Bridge {
       if (event.type === "turn_start" || (event.type === "message_end" && !assistantEnd)) {
         requestedAt = now;
       }
+      // Reviewed answers are finalized by the Pi extension before message_end. Do
+      // not briefly show a rejected draft or store it alongside its replacement.
+      if (local?.needsReview()) {
+        if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta")
+          return;
+        if (event.type === "message_end" && event.message.role === "assistant") {
+          const text = textOf(event.message);
+          if (text && !run.aborted && !this.#closing) {
+            stream.text += text;
+            this.emit(user.id, {
+              type: "delta",
+              conversationId: conv.id,
+              streamId: stream.id,
+              text,
+            });
+          }
+        }
+      }
       this.#onEvent(
         user,
         conv,
@@ -2685,8 +2785,10 @@ export class Bridge {
         event,
         options.watchId ?? null,
         answeredInMs,
+        reviewAt !== undefined,
       );
       if (event.type === "message_end" && event.message.role === "assistant") {
+        reviewAt = undefined;
         const t = textOf(event.message);
         if (t) final = t;
       }
@@ -2696,31 +2798,72 @@ export class Bridge {
       if (local) {
         if (run.aborted) return "";
         const turn = local;
-        const guide = await turn.plan();
+        const query = turn.research?.restricted ? undefined : turn.research?.query;
+        if (query && personal && this.#everyday && (await allowed("search_documents", { query }))) {
+          const passages = await this.#everyday
+            .researchDocuments(user, query)
+            .catch(() => undefined);
+          if (passages && !this.#groups.has(conv.id)) turn.addPassages(passages);
+        }
+        const plan = await turn.plan();
         await Promise.all(run.writes);
         if (run.aborted || this.#closing) return "";
         await this.#checkCap(user, slug);
         if (run.aborted || this.#closing) return "";
         requestedAt = performance.now();
         await session.prompt(prompt, images, {
-          guide,
+          guide: () => [turn.guide(plan), hint].filter(Boolean).join("\n"),
           review: async (message) => {
+            if (!turn.needsReview()) return;
             reviewAt = performance.now();
-            const text = await turn.review(textOf(message));
-            if (!text || run.aborted || this.#closing) return;
-            // The normal answer has already streamed. Mirror Pi's persisted caveat live.
-            stream.text += text;
-            this.emit(user.id, {
-              type: "delta",
-              conversationId: conv.id,
-              streamId: stream.id,
-              text,
-            });
-            return text;
+            // Charge the draft before checking whether another pass fits the cap.
+            this.#recordUsage(
+              run,
+              { userId: user.id, crewMemberId: crewRow.id, conversationId: conv.id },
+              own,
+              message.usage,
+              reviewAt - requestedAt,
+            );
+            const draft = textOf(message);
+            const url =
+              turn.research?.requireSource && !turn.research.restricted
+                ? turn.evidence.unreadHit(draft)
+                : undefined;
+            if (
+              url &&
+              personal &&
+              this.#everyday &&
+              !this.#groups.has(conv.id) &&
+              (await allowed("read_web_page", { url }))
+            ) {
+              const toolCallId = randomUUID();
+              const event = {
+                type: "tool",
+                conversationId: conv.id,
+                streamId: stream.id,
+                toolName: "read_web_page",
+                toolCallId,
+                summary: url,
+              } as const;
+              this.emit(user.id, { ...event, phase: "start" });
+              const page = await this.#everyday
+                .readSource(url, run.assistance?.signal)
+                .catch(() => "");
+              turn.evidence.record("read_web_page", !page, page);
+              this.emit(user.id, { ...event, phase: "end", isError: !page });
+              stream.tools.push(event.toolName);
+            }
+            const text = await turn.review(draft);
+            if (!run.aborted && !this.#closing) return text;
           },
         });
       } else {
-        await session.prompt(prompt, images);
+        if (run.aborted || this.#closing) return "";
+        await session.prompt(
+          prompt,
+          images,
+          hint ? { guide: hint, review: async () => undefined } : undefined,
+        );
       }
       const full = contextFull(session);
       if (full && !run.aborted) throw full;
@@ -2733,6 +2876,18 @@ export class Bridge {
           serviceName((session.session.model ?? own).provider),
         );
       }
+      if (
+        learn &&
+        options.requestId &&
+        !run.aborted &&
+        !cut &&
+        !local?.unresolved &&
+        !this.#groups.has(conv.id) &&
+        final &&
+        !stream.files.length &&
+        !stream.apps.length
+      )
+        stream.solutionFor = options.requestId;
     } catch (err) {
       throw withPartial(err, stream.text || final);
     } finally {
@@ -2872,6 +3027,7 @@ export class Bridge {
     event: AgentSessionEvent,
     watchId: string | null,
     answeredInMs: number | null,
+    metered: boolean,
   ) {
     switch (event.type) {
       case "message_update":
@@ -2888,13 +3044,14 @@ export class Bridge {
       case "message_end":
         if (event.message.role === "assistant") {
           if (stream.text && !stream.text.endsWith("\n\n")) stream.text += "\n\n";
-          this.#recordUsage(
-            run,
-            { userId: user.id, crewMemberId, conversationId: conv.id, routineId: watchId },
-            model,
-            event.message.usage,
-            answeredInMs,
-          );
+          if (!metered)
+            this.#recordUsage(
+              run,
+              { userId: user.id, crewMemberId, conversationId: conv.id, routineId: watchId },
+              model,
+              event.message.usage,
+              answeredInMs,
+            );
         }
         break;
       case "tool_execution_start":
@@ -2949,6 +3106,7 @@ export class Bridge {
     const content = stream.text.trim();
     if (!content && !stream.files.length && !stream.apps.length) return;
     const meta = {
+      ...(stream.solutionFor ? { solutionFor: stream.solutionFor } : {}),
       ...(stream.tools.length || stream.passes
         ? { tools: [...stream.tools, ...(stream.passes ?? [])] }
         : {}),
@@ -3793,6 +3951,7 @@ interface Stream {
   tools: string[];
   /** Persist which model performed each pass, never its plan or the review payload. */
   passes?: { toolName: string; summary: string; isError: boolean }[];
+  solutionFor?: string;
   /** Pictures shown on the reply (Codex's or Cursor's image tool). */
   files: AttachmentDto[];
   /** Apps published to the reply with `publish_app`. */

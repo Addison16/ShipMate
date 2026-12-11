@@ -81,6 +81,7 @@ export {
   type BriefingHost,
   briefingTools,
   type DocumentHost,
+  type DocumentResult,
   documentTools,
   formatItems,
   type ListHost,

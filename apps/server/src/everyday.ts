@@ -4,6 +4,7 @@ import {
   briefingTools,
   type CrewFolder,
   type DocumentHost,
+  type DocumentResult,
   documentTools,
   type ListHost,
   type ListSummary,
@@ -138,22 +139,45 @@ export class EverydayTools {
     return out.join("\n");
   }
 
+  readSource(url: string, signal?: AbortSignal) {
+    return this.#webHost().read(url, 0, undefined, undefined, signal);
+  }
+
   #webHost(): WebHost {
     const web = this.deps.web;
     return {
       search: async (query) => {
         const results = await web.search(query);
         if (!results.length) return `No results for "${query}". Try other words.`;
-        return results
-          .map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ""}`)
-          .join("\n");
+        return {
+          urls: results.map((r) => r.url),
+          text: results
+            .map(
+              (r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ""}`,
+            )
+            .join("\n"),
+        };
       },
-      read: async (url, from) => {
-        const page = await web.read(url, from);
+      read: async (url, from, number, find, signal) => {
+        const page = await web.read(url, from, number, find, signal);
         const end = page.from + page.text.length;
-        const more = end < page.total ? `\n\n[More follows. Read on with from: ${end}.]` : "";
+        const more =
+          end < page.total
+            ? `\n\n[More follows. Read ${page.url} with from: ${end} and omit find.]`
+            : page.page && page.pages && page.page < page.pages
+              ? `\n\n[Next PDF page: ${page.page + 1}. Cite only the #page= URL you read.]`
+              : "";
         return `<web-page url="${page.url}"${page.title ? ` title="${page.title.replaceAll('"', "'")}"` : ""}>\n${page.text || "(no readable text on this page)"}\n</web-page>${more}`;
       },
+    };
+  }
+
+  /** Small, permission-checked starting set for local research. No external searches. */
+  async researchDocuments(user: UserRow, query: string, limit = 2): Promise<DocumentResult> {
+    const hits = await this.deps.documents.search(user, query, limit);
+    return {
+      text: hits.map((h) => `### ${h.name} (part ${h.part} of ${h.parts})\n${h.text}`).join("\n\n"),
+      sources: hits.map((h) => ({ name: h.name, pages: h.page ? [h.page] : [] })),
     };
   }
 
@@ -168,17 +192,18 @@ export class EverydayTools {
     return {
       list: names,
       search: async (query) => {
-        const hits = await docs.search(user, query);
-        if (!hits.length)
+        const result = await this.researchDocuments(user, query, 5);
+        if (!result.text)
           return `No passage matches "${query}". Saved documents:\n${await names()}`;
-        return hits
-          .map((h) => `### ${h.name} (part ${h.part} of ${h.parts})\n${h.text}`)
-          .join("\n\n");
+        return result;
       },
       read: async (ref, part) => {
         const r = await docs.read(user, ref, part);
         const more = r.to < r.parts ? `\n\n[More follows. Read on with part ${r.to + 1}.]` : "";
-        return `### ${r.document.name} (parts ${r.from} to ${r.to} of ${r.parts})\n${r.text || "(nothing there)"}${more}`;
+        return {
+          text: `### ${r.document.name} (parts ${r.from} to ${r.to} of ${r.parts})\n${r.text || "(nothing there)"}${more}`,
+          sources: r.text ? [{ name: r.document.name, pages: r.pages }] : [],
+        };
       },
     };
   }

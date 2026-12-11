@@ -6,6 +6,9 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Apache License 2.0.** Shipmate now permits personal and commercial use under the
+  [Apache License, Version 2.0](LICENSE). Docker images include `/app/LICENSE` and
+  `/app/NOTICE`. Earlier releases retain their original licensing information.
 - **Backup models.** When an agent's model reaches a usage limit, the next backup model answers
   instead. That covers a Claude or ChatGPT plan's limit, an API quota or rate limit, and used-up
   credits. The chat gets a one-line note saying which model took over. Set backups for

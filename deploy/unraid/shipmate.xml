@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/Addison16/ShipMate/issues</Support>
   <Project>https://github.com/Addison16/ShipMate</Project>
-  <Overview>A self-hosted crew of AI bots for everyday life and for work. One Captain coordinates, recruits and delegates to crew members you shape yourself; chat in the web app or on Discord, run scheduled Watches, and let the Shipyard work on GitHub projects in sandboxed containers. Several logins per instance with usage and cost tracked per person.[br][br]One container: the database is built in and kept in the Data folder. To use your own PostgreSQL instead, set DATABASE_URL.[br][br]Source-available under the PolyForm Noncommercial 1.0.0 license: free for noncommercial use. It is not open source; commercial use needs a separate license.</Overview>
+  <Overview>A self-hosted crew of AI bots for everyday life and for work. One Captain coordinates, recruits and delegates to crew members you shape yourself; chat in the web app or on Discord, run scheduled Watches, and let the Shipyard work on GitHub projects in sandboxed containers. Several logins per instance with usage and cost tracked per person.[br][br]One container: the database is built in and kept in the Data folder. To use your own PostgreSQL instead, set DATABASE_URL.[br][br]Shipmate is open source under the Apache License, Version 2.0. Commercial use is permitted.</Overview>
   <Category>Productivity: Tools:Utilities</Category>
   <WebUI>http://[IP]:[PORT:3000]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/Addison16/ShipMate/main/deploy/unraid/shipmate.xml</TemplateURL>

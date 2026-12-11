@@ -14,7 +14,7 @@ RUN pnpm -r build
 RUN pnpm --filter @shipmate/server --prod deploy --legacy /out/server
 
 FROM base AS runtime
-LABEL org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 # git for the Shipyard, python3/pipx for uvx-based MCP servers, docker CLI (no daemon) for sandboxes,
 # Chromium for the browser MCP server, and Postgres for installs that don't point DATABASE_URL
 # elsewhere (docker/entrypoint.sh).
@@ -66,6 +66,7 @@ COPY --from=build /app/packages/cli/dist /app/cli
 # Inside a running container (docker exec) it finds the bundled database by its socket.
 RUN printf '#!/bin/sh\nif [ -z "$DATABASE_URL" ] && [ -S /run/postgresql/.s.PGSQL.5432 ]; then\n  export DATABASE_URL="postgres://shipmate@%%2Frun%%2Fpostgresql/shipmate"\nfi\nexec node /app/cli/index.js "$@"\n' > /usr/local/bin/shipmate && chmod +x /usr/local/bin/shipmate
 COPY templates /app/templates
+COPY LICENSE NOTICE /app/
 ENV NODE_ENV=production PORT=3000 SHIPMATE_DATA_DIR=/data WEB_DIST=/app/web TEMPLATES_DIR=/app/templates CLAUDE_CONFIG_DIR=/data/claude CODEX_HOME=/data/codex SHIPMATE_CURSOR_HOME=/data/cursor SHIPMATE_SBX_HOME=/data/sbx GEMINI_CLI_HOME=/data/gemini SHIPMATE_GEMINI_HOME=/data/gemini \
     SHIPMATE_BROWSER_PATH=/usr/bin/chromium
 VOLUME /data

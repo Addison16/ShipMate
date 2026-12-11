@@ -18,9 +18,9 @@ Thanks for helping. A few ground rules keep the project healthy.
 
 ## Contributor License Agreement
 
-Shipmate is licensed under the PolyForm Noncommercial License 1.0.0. So that the project can
-keep that license, grant commercial licenses, or move to a different license later, every
-contributor agrees to the [CLA](CLA.md) by adding this line to each commit:
+Shipmate is licensed under the [Apache License, Version 2.0](LICENSE). Contributors retain
+ownership of their work and grant the rights described in the [CLA](CLA.md). To agree to
+the CLA for a contribution, add the following line to each commit.
 
 ```
 Signed-off-by: Your Name <you@example.com>

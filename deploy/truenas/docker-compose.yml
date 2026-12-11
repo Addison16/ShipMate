@@ -1,5 +1,5 @@
 # Shipmate for TrueNAS SCALE (Apps → Discover Apps → Custom App → Install via YAML).
-# Shipmate is source-available (PolyForm Noncommercial 1.0.0): free for noncommercial use.
+# Shipmate is licensed under the Apache License, Version 2.0 (Apache-2.0).
 #
 # Before installing, create two datasets (e.g. tank/apps/shipmate/data and
 # tank/apps/shipmate/db) and change the host paths and passwords below.

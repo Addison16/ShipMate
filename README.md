@@ -8,8 +8,8 @@ Discord, Telegram and Slack.
 
 It runs on the AI you already have: an API key, a model on your own hardware, or your ChatGPT,
 Claude, Cursor or Gemini plan through each company's official app. Built on the
-[pi agent harness](https://pi.dev). **Source-available** and free for noncommercial use
-([license](#license)).
+[pi agent harness](https://pi.dev). Shipmate is open source under the
+[Apache License, Version 2.0](LICENSE).
 
 Current release: **0.5.0** (see [what's new](CHANGELOG.md)).
 
@@ -132,11 +132,12 @@ in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md).
 
 ## License
 
-Shipmate is **source-available, not open source**. It is licensed under
-[PolyForm Noncommercial 1.0.0](LICENSE): use it, change it, self-host it and share it for any
-noncommercial purpose (personal, hobby, nonprofit, education). Commercial use, including
-running it inside a business, needs a separate license; open an issue to ask. See
+You can use, modify, self-host and distribute Shipmate for personal or commercial purposes
+under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and
 [CONTRIBUTING.md](CONTRIBUTING.md) for the contributor agreement.
+
+For earlier releases, check the license included with that version. Third-party software
+and services remain subject to their own terms.
 
 Shipmate runs the official, unmodified Claude Code, Codex, Cursor and Gemini command-line apps
 for subscription plans, signed in by you. It never copies or reuses their logins.

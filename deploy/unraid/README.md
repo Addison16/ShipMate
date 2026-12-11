@@ -168,6 +168,15 @@ Applications: search "ollama", or Repository `ollama/ollama`, with a path such a
 **Providers → Local model (Ollama)**, download a model (progress shows on the page) and press
 **Use this model**. See [docs/local-models.md](../../docs/local-models.md) for which to pick.
 
+## Sandboxes in their own VM (optional, experimental)
+
+Docker Sandboxes can run each project's code sandbox in its own microVM. Docker supports it on
+Ubuntu 24.04+ only, so on Unraid it is **experimental**, and normal containers take over if it
+fails. To try it: turn on VMs (Settings → VM Manager), edit the Shipmate container, turn on
+**Advanced View**, add ` --device /dev/kvm` to **Extra Parameters**, apply, then run
+`docker exec -it shipmate install-sbx` and finish in **Settings → Shipyard sandbox →
+Isolation**. Details: [docs/vm-sandboxes.md](../../docs/vm-sandboxes.md#docker-sandboxes-sbx-experimental).
+
 ## Backups
 
 Owners find **Settings → Backups** in the web app: back up now, download, delete, and a nightly

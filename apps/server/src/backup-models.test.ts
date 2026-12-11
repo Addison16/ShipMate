@@ -1,9 +1,9 @@
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
 import type { MessageDto, ServerEvent } from "@shipmate/core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ModelError } from "./model-errors.js";
 import {
   isClaudeLimitReply,
@@ -236,6 +236,74 @@ describe.skipIf(!db)("backup models", () => {
     const conv = (await api("POST", "/api/conversations", { kind: "bridge" })).json().conversation;
     await turn(conv.id, "Hi");
     expect((await chat(conv.id)).at(-1)?.content).toBe("Back on m");
+  });
+
+  it("plans and reviews on a local backup in a Pi session opened on a cloud model", async () => {
+    const { providers, bridge } = t.app.services;
+    const local = fauxProvider({ provider: "local", models: [{ id: "small" }, { id: "judge" }] });
+    const available = await providers.available();
+    providers.runtime.registerNativeProvider(local.provider);
+    const models = vi
+      .spyOn(providers, "available")
+      .mockResolvedValue([...available, ...local.models]);
+    const hosted = vi.spyOn(providers, "isSelfHosted").mockImplementation((p) => p === "local");
+    bridge.limits.clear("faux/m");
+    try {
+      const settings = {
+        backupModels: ["local/small"],
+        localReasoning: "thorough",
+        localReviewer: "local/judge",
+      };
+      expect((await api("PUT", "/api/settings", settings)).json()).toMatchObject(settings);
+      const conv = (await api("POST", "/api/conversations", {})).json().conversation;
+      t.faux.setResponses([
+        fauxAssistantMessage([], {
+          stopReason: "error",
+          errorMessage: "You have hit your usage limit.",
+        }),
+        fauxAssistantMessage("Primary restored"),
+      ]);
+      let prompt = "";
+      const calls: string[] = [];
+      local.setResponses([
+        fauxAssistantMessage(
+          JSON.stringify({
+            steps: [
+              { task: "Locate the manual", check: "Correct revision" },
+              { task: "Check the table", check: "Correct units" },
+            ],
+          }),
+        ),
+        (ctx, _opts, _state, model) => {
+          prompt = JSON.stringify(ctx);
+          calls.push(model.id);
+          return fauxAssistantMessage("The result is 50 V.");
+        },
+        (_ctx, _opts, _state, model) => {
+          calls.push(model.id);
+          return fauxAssistantMessage("NO. The reference says 5 V.");
+        },
+      ]);
+      await turn(conv.id, "Verify the reading against the 5 V reference.");
+      expect(prompt).toContain("Locate the manual");
+      expect(calls).toEqual(["small", "judge"]);
+      expect((await chat(conv.id)).at(-1)?.content).toContain("The reference says 5 V.");
+
+      bridge.limits.clear("faux/m");
+      await turn(conv.id, "Verify again");
+      expect((await chat(conv.id)).at(-1)?.content).toBe("Primary restored");
+      expect(local.state.callCount).toBe(3);
+    } finally {
+      bridge.limits.clear("faux/m");
+      await api("PUT", "/api/settings", {
+        backupModels: [],
+        localReasoning: "auto",
+        localReviewer: "",
+      });
+      hosted.mockRestore();
+      models.mockRestore();
+      providers.runtime.unregisterProvider("local");
+    }
   });
 
   it("fails as before when every model is at its limit", async () => {

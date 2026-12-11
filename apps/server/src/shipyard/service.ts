@@ -1,28 +1,29 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { hostname } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { Type } from "@earendil-works/pi-ai";
 import {
   type BashOperations,
   defineTool,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type {
-  ConversationDto,
-  CreateProjectRequest,
-  IssueDto,
-  ProjectDto,
-  ProjectEventDto,
-  PullRequestDto,
-  SandboxIsolationCheckDto,
-  SandboxIsolationDto,
-  ShipyardFlow,
-  ShipyardStatusDto,
-  StartFlowRequest,
-  UpdateProjectRequest,
-  UpdateSandboxEndpointRequest,
-  UpdateSandboxIsolationRequest,
+import {
+  type ConversationDto,
+  type CreateProjectRequest,
+  DOCKER_SANDBOXES,
+  type IssueDto,
+  type ProjectDto,
+  type ProjectEventDto,
+  type PullRequestDto,
+  type SandboxIsolationCheckDto,
+  type SandboxIsolationDto,
+  type ShipyardFlow,
+  type ShipyardStatusDto,
+  type StartFlowRequest,
+  type UpdateProjectRequest,
+  type UpdateSandboxEndpointRequest,
+  type UpdateSandboxIsolationRequest,
 } from "@shipmate/core";
 import type { CrewFolder } from "@shipmate/crew";
 import { conversations, type Db, projectEvents, projects, secrets, users } from "@shipmate/db";
@@ -57,6 +58,18 @@ import { GITHUB_API, GITHUB_WEB, GitHubClient, GitHubError } from "./github.js";
 import { IsolationStore, probeRuntime, runtimeError, validRuntime } from "./isolation.js";
 import { ShipyardJobs } from "./jobs.js";
 import {
+  defaultSbxOptions,
+  linkWorkspace,
+  NO_KVM,
+  probeSbx,
+  SBX_NOT_INSTALLED,
+  SbxCli,
+  SbxError,
+  type SbxOptions,
+  SbxSandbox,
+  sbxName,
+} from "./sbx.js";
+import {
   type Any,
   ATTRIBUTION,
   compactPayload,
@@ -75,6 +88,8 @@ export const DOCKER_UNAVAILABLE =
 const PR_OPENED = "shipmate.pr_opened";
 const PR_FOLLOWED = "shipmate.pr_followed";
 const LABEL = "shipmate.project";
+/** The Docker access token Docker Sandboxes signs in with, kept in the vault. */
+const SBX_TOKEN = "shipyard:sbx:token";
 /** The runtime the sandbox was asked for ("" = normal), and whether it fell back to normal. */
 const RUNTIME_LABEL = "shipmate.runtime";
 const FALLBACK_LABEL = "shipmate.runtime-fallback";
@@ -96,6 +111,8 @@ export interface ShipyardOptions {
   sandboxImage?: string | undefined;
   /** Container runtime for sandboxes from the environment (SHIPMATE_SANDBOX_RUNTIME), e.g. kata. */
   sandboxRuntime?: string | undefined;
+  /** Where the Docker Sandboxes (sbx) CLI and its state live; default <data>/sbx. */
+  sbx?: SbxOptions | undefined;
   /** Public base URL, for webhook URLs. */
   publicUrl: string;
   githubApi?: string | undefined;
@@ -121,6 +138,9 @@ export class ShipyardService implements WorkspaceProvider {
   #sandboxWorkspaces: string | null;
   readonly endpoints: SandboxEndpointStore;
   readonly isolation: IsolationStore;
+  readonly sbx: SbxCli;
+  /** Signed in to Docker and network policy set, since this process started. */
+  #sbxReady: Promise<void> | null = null;
   readonly jobs: ShipyardJobs;
   readonly sandboxImage: string;
   #locks = new Map<string, Promise<unknown>>();
@@ -133,6 +153,7 @@ export class ShipyardService implements WorkspaceProvider {
     this.#sandboxWorkspaces = o.sandboxWorkspaces || null;
     this.sandboxImage = o.sandboxImage || DEFAULT_SANDBOX_IMAGE;
     this.isolation = new IsolationStore(o.settings, o.sandboxRuntime);
+    this.sbx = new SbxCli(o.sbx ?? defaultSbxOptions(dirname(o.workspacesDir)));
     this.endpoints = new SandboxEndpointStore(o.db, o.settings, o.vault, {
       endpoint: o.dockerEndpoint,
       workspacesPath: o.sandboxWorkspaces || null,
@@ -177,19 +198,170 @@ export class ShipyardService implements WorkspaceProvider {
   }
 
   async getIsolation(): Promise<SandboxIsolationDto> {
-    return this.isolation.dto(this.#docker);
+    const choice = await this.isolation.resolve();
+    const installed = this.sbx.installed;
+    return this.isolation.dto(this.#docker, {
+      installed,
+      version: installed ? await this.sbx.version().catch(() => null) : null,
+      kvm: this.sbx.kvm,
+      username: choice.sbxUsername,
+      hasToken: Boolean(await this.#secret(SBX_TOKEN)),
+      policy: choice.sbxPolicy,
+    });
   }
 
   async setIsolation(req: UpdateSandboxIsolationRequest): Promise<SandboxIsolationDto> {
+    const before = await this.isolation.resolve();
+    const username = req.sbxUsername !== undefined ? req.sbxUsername.trim() : before.sbxUsername;
+    const token = req.sbxToken !== undefined ? req.sbxToken.trim() : null;
+    // A new token is checked by signing in before anything is saved.
+    if (token && validRuntime(req.runtime) === DOCKER_SANDBOXES) {
+      if (!this.sbx.installed) throw new HttpError(400, SBX_NOT_INSTALLED);
+      if (!username) throw new HttpError(400, "sbxUsername: enter your Docker account name");
+      try {
+        await this.sbx.login(username, token);
+        await this.sbx.policy(req.sbxPolicy ?? before.sbxPolicy);
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+      this.#sbxReady = Promise.resolve();
+    } else if (req.sbxPolicy && req.sbxPolicy !== before.sbxPolicy) {
+      this.#sbxReady = null;
+    }
     await this.isolation.save(req);
+    if (token) await this.#setSecret(SBX_TOKEN, token);
+    else if (req.sbxToken === "") {
+      await this.o.db.delete(secrets).where(eq(secrets.ref, SBX_TOKEN));
+      if (this.sbx.installed) await this.sbx.logout().catch(() => {});
+      this.#sbxReady = null;
+    }
     return this.getIsolation();
   }
 
   /** Start a throwaway sandbox with the runtime to see whether it works and has its own kernel. */
   async testIsolation(runtime: string | null | undefined): Promise<SandboxIsolationCheckDto> {
     const name = validRuntime(runtime);
+    if (name === DOCKER_SANDBOXES) {
+      try {
+        await this.#sbxPrepare();
+      } catch (err) {
+        return {
+          ok: false,
+          runtime: name,
+          sandboxKernel: null,
+          hostKernel: null,
+          ownKernel: false,
+          error: (err as Error).message,
+        };
+      }
+      const r = await probeSbx(this.sbx, join(dirname(this.o.workspacesDir), "sbx", "scratch"));
+      return {
+        ok: r.ok,
+        runtime: name,
+        sandboxKernel: r.sandboxKernel,
+        hostKernel: r.hostKernel,
+        ownKernel: Boolean(r.sandboxKernel && r.sandboxKernel !== r.hostKernel),
+        error: r.error,
+      };
+    }
     await this.#assertDocker();
     return probeRuntime(this.#docker, name, this.sandboxImage);
+  }
+
+  // ---------- Docker Sandboxes (sbx) ----------
+
+  /** Installed, KVM there, signed in and policy set (once per process). */
+  async #sbxPrepare(): Promise<void> {
+    if (!this.sbx.installed) throw new SbxError(SBX_NOT_INSTALLED);
+    if (!this.sbx.kvm) throw new SbxError(NO_KVM);
+    this.#sbxReady ??= (async () => {
+      const { sbxUsername, sbxPolicy } = await this.isolation.resolve();
+      const token = await this.#secret(SBX_TOKEN);
+      if (sbxUsername && token) await this.sbx.login(sbxUsername, token);
+      await this.sbx.policy(sbxPolicy);
+    })();
+    try {
+      await this.#sbxReady;
+    } catch (err) {
+      this.#sbxReady = null;
+      throw err;
+    }
+  }
+
+  /** The project's Docker Sandbox, created on first use; returns its name. */
+  async #ensureSbx(row: ProjectRow): Promise<string> {
+    return this.#locked(`sbx:${row.id}`, async () => {
+      await this.#sbxPrepare();
+      const name = sbxName(row.slug);
+      const known = await this.sbx.list();
+      if (known.some((s) => s.name === name)) return name;
+      const dir = this.workspace(row);
+      mkdirSync(dir, { recursive: true });
+      await this.sbx.create(name, dir);
+      await linkWorkspace(this.sbx, name, dir).catch(() => {});
+      return name;
+    });
+  }
+
+  /**
+   * The shell for a project's crew: a Docker Sandbox when picked, else the Docker sandbox.
+   * Chosen per command, so a settings change applies straight away.
+   */
+  #bashFor(projectId: string, dir: string): BashOperations {
+    const docker = new Sandbox(
+      () => this.docker,
+      dir,
+      async () => {
+        // Re-read the project so an image change or reset since the session began applies.
+        return this.ensureSandbox(await this.row(projectId));
+      },
+    );
+    const sbx = new SbxSandbox(this.sbx, dir, async () =>
+      this.#ensureSbx(await this.row(projectId)),
+    );
+    return {
+      exec: async (command, cwd, options) => {
+        const choice = await this.isolation.resolve();
+        if (choice.runtime !== DOCKER_SANDBOXES) return docker.exec(command, cwd, options);
+        const row = await this.row(projectId);
+        let prepared = false;
+        try {
+          await this.#ensureSbx(row);
+          prepared = true;
+          return await sbx.exec(command, cwd, options);
+        } catch (err) {
+          // Falls back when the VM couldn't start, or sbx itself failed (SbxError, e.g. exit
+          // 125). A command that ran and failed, timed out or was cancelled is not retried.
+          const sbxFailed = !prepared || err instanceof SbxError;
+          if (!choice.fallback || !sbxFailed || options.signal?.aborted) throw err;
+          this.#sbxFellBack(row, err);
+          return docker.exec(command, cwd, options);
+        }
+      },
+    };
+  }
+
+  #sbxListCache: {
+    at: number;
+    list: Promise<Array<{ name: string; status: string }> | null>;
+  } | null = null;
+
+  /** sbx's sandboxes for project pages, cached briefly so a list of projects runs it once. */
+  #sbxList(): Promise<Array<{ name: string; status: string }> | null> {
+    if (!this.sbx.installed) return Promise.resolve(null);
+    const now = Date.now();
+    if (!this.#sbxListCache || now - this.#sbxListCache.at > 5000) {
+      this.#sbxListCache = { at: now, list: this.sbx.list().catch(() => null) };
+    }
+    return this.#sbxListCache.list;
+  }
+
+  #sbxFellBack(row: ProjectRow, err: unknown) {
+    const reason = (err as Error).message;
+    console.warn(
+      `[shipyard] ${row.slug}: Docker Sandboxes failed (${reason}). Using a normal container instead.`,
+    );
+    this.isolation.noteFallback(row.slug, reason);
   }
 
   /** Is the sandbox engine reachable? Never throws (the health page calls this). */
@@ -409,18 +581,43 @@ export class ShipyardService implements WorkspaceProvider {
     action: "start" | "stop" | "reset",
   ): Promise<ProjectDto> {
     const row = await this.row(id);
+    if (await this.isolation.usesSbx()) {
+      const name = sbxName(row.slug);
+      try {
+        if (action === "stop") {
+          await this.sbx.stop(name);
+          // A project that fell back may also have a normal container running: stop that too.
+          await this.#stopDockerSandbox(row).catch(() => {});
+        } else {
+          if (action === "reset") await this.sbx.remove(name);
+          await this.#ensureSbx(row);
+        }
+        return this.get(user, id);
+      } catch (err) {
+        if (!(await this.isolation.resolve()).fallback)
+          throw new HttpError(502, (err as Error).message);
+        this.#sbxFellBack(row, err);
+      }
+    }
     await this.#assertDocker();
     await this.#locked(`sandbox:${row.id}`, async () => {
       if (action === "start") await this.#ensureSandboxUnlocked(row);
-      else if (action === "stop") {
-        const c = await this.docker.inspectContainer(containerName(row));
-        if (c && c.labels[LABEL] === row.id) await this.docker.stopContainer(c.id);
-      } else {
+      else if (action === "stop") await this.#stopDockerSandboxUnlocked(row);
+      else {
         await this.#removeSandbox(row);
         await this.#ensureSandboxUnlocked(row);
       }
     });
     return this.get(user, id);
+  }
+
+  #stopDockerSandbox(row: ProjectRow): Promise<void> {
+    return this.#locked(`sandbox:${row.id}`, () => this.#stopDockerSandboxUnlocked(row));
+  }
+
+  async #stopDockerSandboxUnlocked(row: ProjectRow): Promise<void> {
+    const c = await this.docker.inspectContainer(containerName(row));
+    if (c && c.labels[LABEL] === row.id) await this.docker.stopContainer(c.id);
   }
 
   /** Start (creating if needed) the project's sandbox; returns the container id. */
@@ -431,7 +628,9 @@ export class ShipyardService implements WorkspaceProvider {
   async #ensureSandboxUnlocked(row: ProjectRow): Promise<string> {
     await this.#assertDocker();
     const name = containerName(row);
-    const { runtime, fallback } = await this.isolation.resolve();
+    const choice = await this.isolation.resolve();
+    const runtime = choice.runtime === DOCKER_SANDBOXES ? null : choice.runtime;
+    const fallback = choice.fallback;
     const existing = await this.docker.inspectContainer(name);
     if (existing) {
       if (existing.labels[LABEL] !== row.id) {
@@ -499,6 +698,7 @@ export class ShipyardService implements WorkspaceProvider {
   }
 
   async #removeSandbox(row: Pick<ProjectRow, "id" | "slug">) {
+    if (this.sbx.installed) await this.sbx.remove(sbxName(row.slug)).catch(() => {});
     const c = await this.docker.inspectContainer(containerName(row));
     if (c && c.labels[LABEL] === row.id) await this.docker.removeContainer(c.id);
   }
@@ -710,14 +910,7 @@ I'm following this PR: later CI failures and review comments on #${n} will come 
     const row = await this.row(projectId);
     const dir = this.workspace(row);
     mkdirSync(dir, { recursive: true });
-    const bash = new Sandbox(
-      () => this.docker,
-      dir,
-      async () => {
-        // Re-read the project so an image change or reset since the session began applies.
-        return this.ensureSandbox(await this.row(projectId));
-      },
-    );
+    const bash = this.#bashFor(projectId, dir);
     // The project's reviewer reads and reviews; only the crew member who owns the work pushes.
     const reviewer = row.reviewerSlug === crew.slug && row.crewSlug !== crew.slug;
     const tools =
@@ -1076,7 +1269,11 @@ I'm following this PR: later CI failures and review comments on #${n} will come 
     const dir = this.workspace(row);
     const cloned = isCloned(dir);
     let sandbox: ProjectDto["sandbox"]["status"] = "unavailable";
-    if (dockerAvailable) {
+    const sbx = (await this.isolation.usesSbx()) ? await this.#sbxList() : null;
+    if (sbx) {
+      const s = sbx.find((x) => x.name === sbxName(row.slug));
+      sandbox = !s ? "none" : /run|up/i.test(s.status) ? "running" : "stopped";
+    } else if (dockerAvailable) {
       const c = await this.docker.inspectContainer(containerName(row)).catch(() => null);
       sandbox = !c || c.labels[LABEL] !== row.id ? "none" : c.running ? "running" : "stopped";
     }
@@ -1158,6 +1355,19 @@ I'm following this PR: later CI failures and review comments on #${n} will come 
       if (err instanceof HttpError) throw err;
       throw new HttpError(502, `could not reach GitHub: ${(err as Error).message}`);
     }
+  }
+
+  async #secret(ref: string): Promise<string | null> {
+    const [s] = await this.o.db.select().from(secrets).where(eq(secrets.ref, ref)).limit(1);
+    return s ? this.o.vault.decrypt(s.ciphertext) : null;
+  }
+
+  async #setSecret(ref: string, value: string) {
+    const ciphertext = this.o.vault.encrypt(value);
+    await this.o.db
+      .insert(secrets)
+      .values({ ref, ciphertext })
+      .onConflictDoUpdate({ target: secrets.ref, set: { ciphertext, updatedAt: new Date() } });
   }
 
   async #token(row: Pick<ProjectRow, "tokenRef">): Promise<string | null> {

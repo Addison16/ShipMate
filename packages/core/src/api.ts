@@ -330,6 +330,8 @@ export interface ModelOption {
   name: string;
   /** Credentials are configured so this model can actually be called. */
   available: boolean;
+  /** Eligible for the optional review pass on local chat turns. */
+  reviewerKind?: "local" | "openrouter-free";
   /** The model can look at images (photos in chat). */
   images: boolean;
 }
@@ -784,6 +786,8 @@ export interface LimitsResponse {
 
 // ---------- settings ----------
 
+export type LocalReasoning = "off" | "auto" | "thorough";
+
 export interface SettingsDto {
   captainName: string;
   captainSlug: string;
@@ -801,6 +805,10 @@ export interface SettingsDto {
    * automatically (a vision-capable model from the same provider if there is one).
    */
   visionModel: string;
+  /** Extra planning and review for chats on the owner's model servers. */
+  localReasoning: LocalReasoning;
+  /** Optional provider/model for evidence checks. Empty uses the answering model. */
+  localReviewer: string;
   /** How many background tasks run at the same time (1 to 8); more wait their turn. */
   tasksAtOnce: number;
   /** Largest app an agent may publish from files, in MB (1 to 200; 50 unless changed). */
@@ -808,7 +816,8 @@ export interface SettingsDto {
 }
 /**
  * GET /api/settings → SettingsDto.
- * PUT /api/settings (owner) Partial<captainName, defaultModel, backupModels, visionModel, tasksAtOnce, appSizeMb>
+ * PUT /api/settings (owner) Partial<captainName, defaultModel, backupModels, visionModel,
+ *   localReasoning, localReviewer, tasksAtOnce, appSizeMb>
  *   → SettingsDto
  */
 
@@ -1189,11 +1198,29 @@ export interface SandboxIsolationDto {
   available: SandboxRuntimeDto[];
   /** Set when a sandbox recently had to fall back to a normal container. */
   lastFallback: { at: string; project: string; reason: string } | null;
+  /** Docker Sandboxes (`sbx`): picked with runtime "docker-sandboxes". Experimental. */
+  sbx: SbxStatusDto;
+}
+export interface SbxStatusDto {
+  /** `install-sbx` has put the CLI in the data folder. */
+  installed: boolean;
+  version: string | null;
+  /** /dev/kvm is passed into the Shipmate container and usable. */
+  kvm: boolean;
+  /** Docker account name stored for sign-in (the token is never returned). */
+  username: string | null;
+  hasToken: boolean;
+  /** Network rule set inside the sandboxes. */
+  policy: "balanced" | "allow-all";
 }
 /** PUT /api/shipyard/sandbox/isolation. runtime "" or null: normal containers. */
 export interface UpdateSandboxIsolationRequest {
   runtime: string | null;
   fallback?: boolean;
+  /** Docker Sandboxes sign-in: account name and a personal access token ("" clears it). */
+  sbxUsername?: string;
+  sbxToken?: string;
+  sbxPolicy?: "balanced" | "allow-all";
 }
 /** POST /api/shipyard/sandbox/isolation/test: starts a throwaway sandbox with the runtime. */
 export interface SandboxIsolationCheckDto {

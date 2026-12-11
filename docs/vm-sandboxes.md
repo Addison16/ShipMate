@@ -4,11 +4,16 @@ By default each Shipyard project's sandbox is a normal container: quick to start
 shares the server's Linux kernel. If you want a stronger wall around the code your agents run,
 Shipmate can start each sandbox in its own small virtual machine instead, with its own kernel.
 
-Pick it under **Settings → Shipyard sandbox → Isolation**. The choices are the runtimes your
-Docker host has installed. **Test** starts a throwaway sandbox and tells you whether it really
-got its own kernel.
+Pick it under **Settings → Shipyard sandbox → Isolation**. There are two ways:
 
-## How it works
+- **A VM runtime on your Docker host**, such as [Kata Containers](#installing-kata-containers).
+  Any runtime your Docker host has installed shows up as a choice.
+- **[Docker Sandboxes](#docker-sandboxes-sbx-experimental)** (`sbx`), Docker's own microVMs.
+  Experimental: Docker supports it on Ubuntu only.
+
+**Test** starts a throwaway sandbox and tells you whether it really got its own kernel.
+
+## How VM runtimes work
 
 Shipmate keeps talking to Docker through the same socket. It only asks Docker to start the
 sandbox with another [container runtime](https://docs.docker.com/engine/daemon/alternative-runtimes/),
@@ -24,21 +29,70 @@ lightweight VM. Nothing else about projects changes: the workspace is still moun
 - **`SHIPMATE_SANDBOX_RUNTIME`** sets the runtime from the environment (for example `kata`).
   A choice saved in Settings wins over it.
 
-## What about Docker Sandboxes (`sbx`)?
+## Docker Sandboxes (`sbx`): experimental
 
-Docker's newer [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) also give each
-sandbox its own microVM, but they don't fit Shipmate on Unraid today:
+[Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) are Docker's own microVMs: each
+sandbox gets its own kernel and its own private Docker daemon
+([why microVMs](https://www.docker.com/blog/why-microvms-the-architecture-behind-docker-sandboxes/)).
+Shipmate can run each project's sandbox on one: pick **Docker Sandboxes (microVM)** under
+**Isolation**.
 
-- On Linux, Docker [supports only Ubuntu 24.04 or later](https://docs.docker.com/ai/sandboxes/install/)
-  with KVM. Unraid is not Ubuntu.
-- `sbx` is built to run coding agents from its own CLI and needs a Docker account sign-in
-  (a personal access token for servers, per the [CI guide](https://docs.docker.com/ai/sandboxes/workflows/automation/)).
-  It has no documented API for another app to drive local sandboxes.
-- Its helper programs need a newer system library (glibc 2.39) than Shipmate's image has.
+> **Not supported by Docker on Unraid (yet).** Docker supports `sbx` on Linux only on
+> [Ubuntu 24.04 or later](https://docs.docker.com/ai/sandboxes/install/). Shipmate runs it inside
+> its own container (Debian 13), which Docker doesn't test. Treat it as an experiment until
+> Docker supports more systems. Keep **If the VM can't start, use a normal container** ticked,
+> so the Docker-socket sandbox takes over whenever it fails.
 
-[Docker VMM](https://www.docker.com/blog/announcing-docker-vmm-ga/) is the VM under Docker
-Desktop, not a per-container VM, and Docker Desktop isn't used on Unraid. If Docker brings
-Sandboxes to more Linux systems, Shipmate can add it as another choice here.
+What it needs:
+
+1. **Virtualization on the server.** On Unraid, VMs must work (Settings → VM Manager), so that
+   `/dev/kvm` exists. A server that is itself a VM needs nested virtualization.
+2. **`/dev/kvm` passed into Shipmate.** Add `--device /dev/kvm` to the container. On Unraid:
+   edit the Shipmate container, turn on **Advanced View**, and add it to **Extra Parameters**
+   (keep `--restart=unless-stopped`). Keep the Docker socket mounted too: it is the fallback.
+3. **The `sbx` tool.** It isn't in the image (it's about 350 MB). Install it once; it lives in
+   `/data/sbx`, so updates keep it:
+
+   ```sh
+   docker exec -it shipmate install-sbx
+   ```
+
+   It downloads the `docker-sbx` package from Docker's own apt repository and checks it against
+   Docker's checksum. Run it again to update.
+4. **A Docker account.** `sbx` won't run without one (a free account works). Make a personal
+   access token in any web browser, on any computer or phone:
+   1. Sign in at [app.docker.com](https://app.docker.com/) (verify your email first if asked).
+   2. Select your picture (top right) → **Account settings** → **Personal access tokens**.
+   3. **Generate new token**. Name it "Shipmate", keep the read-only default, and tick
+      Sandboxes access if it's offered.
+   4. Copy the token (it starts with `dckr_pat_`). Docker shows it only once.
+
+   Then enter your Docker ID and the token under **Isolation** and press **Save**. Shipmate
+   signs in straight away and stores the token encrypted. Sources: Docker's
+   [Personal access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/)
+   and [`sbx login`](https://docs.docker.com/reference/cli/sbx/login/) docs.
+5. Press **Test**. It starts a throwaway microVM and checks that it reports its own kernel.
+
+How it behaves:
+
+- Each project gets a sandbox named `shipmate-<project>`. Its folder is mounted at the same
+  path as in Shipmate, and `/workspace` points to it.
+- **Internet from sandboxes** is Docker's network policy: "Common sites only" is Docker's
+  Balanced preset (package managers, code hosts, AI services), or "Allow everything".
+- Docker's usage data (telemetry) is turned off.
+- The first command in a project starts its microVM, which can take a few minutes while the
+  image downloads.
+- If anything fails (no KVM, not signed in, `sbx` errors), the command runs in a normal
+  container and Settings and Health say why, unless you untick the fallback.
+- Run `sbx` yourself with `docker exec -it shipmate sbx ls`, for example. It uses the same
+  folders as Shipmate.
+
+Not tried yet: a real Unraid server. If it doesn't work there, the reason will be in
+**Settings → Shipyard sandbox → Isolation** and on the Health page. `docker exec -it shipmate sbx
+diagnose` prints Docker's own checks.
+
+[Docker VMM](https://www.docker.com/blog/announcing-docker-vmm-ga/) is a different thing: the
+single VM under Docker Desktop, which Unraid doesn't use.
 
 ## Installing Kata Containers
 

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, ImageContent, Model } from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -32,6 +32,8 @@ export interface CreateCrewSessionOptions {
   modelRuntime?: ModelRuntime;
   /** Use this model instead of resolving crew.yaml's (e.g. a fallback when that has no key). */
   model?: Model<Api>;
+  /** Install the optional per-turn context and answer hooks on this session. */
+  assistedTurns?: boolean;
   /** Continue the most recent session in this crew member's folder instead of starting fresh. */
   continueRecent?: boolean;
   /** Reopen this pi session file (a conversation resuming). Takes precedence over continueRecent. */
@@ -67,6 +69,13 @@ export interface CreateCrewSessionOptions {
   shell?: BashOperations;
 }
 
+export interface TurnAssistance {
+  /** Advisory checklist, only in this turn's provider requests. */
+  guide: string;
+  /** Optional user-visible qualification on the completed answer. */
+  review: (answer: AssistantMessage) => Promise<string | undefined>;
+}
+
 export interface CrewSession {
   session: AgentSession;
   crew: CrewFolder;
@@ -74,7 +83,7 @@ export interface CrewSession {
   /** Stream events (text deltas, tool calls, settled) to a UI or bridge. */
   subscribe: (listener: (event: AgentSessionEvent) => void) => () => void;
   /** `images` go with the text as image content (the model must accept images). */
-  prompt: (text: string, images?: ImageContent[]) => Promise<void>;
+  prompt: (text: string, images?: ImageContent[], assistance?: TurnAssistance) => Promise<void>;
   abort: () => Promise<void>;
   sessionFile: string | undefined;
   dispose: () => void;
@@ -134,6 +143,42 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
   if (!model) throw new Error(`crew ${crew.slug}: model ${crew.manifest.model} is not configured`);
 
   const extensionFactories: InlineExtension[] = [];
+  let assistance: TurnAssistance | undefined;
+  if (options.assistedTurns) {
+    extensionFactories.push({
+      name: "shipmate-turn-assistance",
+      factory(pi) {
+        pi.on("context", ({ messages }) => {
+          if (!assistance?.guide) return;
+          // Copy the request Pi sends. Keep the stored user text intact and never give a
+          // model-generated checklist system privileges.
+          const i = messages.findLastIndex((m) => m.role === "user");
+          const user = messages[i];
+          if (user?.role !== "user") return;
+          const note = `\n\n${assistance.guide}`;
+          const content =
+            typeof user.content === "string"
+              ? user.content + note
+              : [...user.content, { type: "text" as const, text: note }];
+          return { messages: messages.with(i, { ...user, content }) };
+        });
+        pi.on("message_end", async ({ message }) => {
+          if (
+            !assistance ||
+            message.role !== "assistant" ||
+            message.stopReason !== "stop" ||
+            message.content.some((c) => c.type === "toolCall")
+          )
+            return;
+          // Pi persists this finalized assistant message. A caveat must survive reopening
+          // the chat, without queuing another user turn or allowing a second tool execution.
+          const text = await assistance.review(message);
+          if (!text) return;
+          return { message: { ...message, content: [...message.content, { type: "text", text }] } };
+        });
+      },
+    });
+  }
   const skillPaths = options.skillPaths ?? [];
   const workspace = options.workspace;
   const cwd = workspace?.dir ?? crew.dir;
@@ -246,7 +291,14 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
     crew,
     model,
     subscribe: (listener) => session.subscribe(listener),
-    prompt: (text, images) => session.prompt(text, images?.length ? { images } : undefined),
+    async prompt(text, images, turn) {
+      assistance = turn;
+      try {
+        await session.prompt(text, images?.length ? { images } : undefined);
+      } finally {
+        assistance = undefined;
+      }
+    },
     abort: () => session.abort(),
     get sessionFile() {
       return sessionManager.getSessionFile();

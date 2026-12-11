@@ -319,7 +319,13 @@ export const api = {
     body: Partial<
       Pick<
         SettingsDto,
-        "captainName" | "defaultModel" | "backupModels" | "tasksAtOnce" | "appSizeMb"
+        | "captainName"
+        | "defaultModel"
+        | "backupModels"
+        | "localReasoning"
+        | "localReviewer"
+        | "tasksAtOnce"
+        | "appSizeMb"
       >
     >,
   ) => request<SettingsDto>("PUT", "/api/settings", body),

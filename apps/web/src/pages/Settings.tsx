@@ -1,4 +1,4 @@
-import { STOCK_CAPTAIN_NAME } from "@shipmate/core";
+import { type LocalReasoning, STOCK_CAPTAIN_NAME } from "@shipmate/core";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api, errorMessage } from "../api.js";
 import { useCrewName, useThemeText, useThemeWords } from "../appearance.js";
@@ -268,6 +268,11 @@ function InstanceSettings() {
   const [captainName, setCaptainName] = useState("");
   const [defaultModel, setDefaultModel] = useState("");
   const [tasksAtOnce, setTasksAtOnce] = useState(3);
+  const [localReasoning, setLocalReasoning] = useState<LocalReasoning>("auto");
+  const [localReviewer, setLocalReviewer] = useState("");
+  const reviewers = (models.data ?? []).filter((m) => m.available && m.reviewerKind);
+  const local = reviewers.filter((m) => m.reviewerKind === "local");
+  const free = reviewers.filter((m) => m.reviewerKind === "openrouter-free");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -278,6 +283,8 @@ function InstanceSettings() {
       setCaptainName(crewName(settings.data.captainName));
       setDefaultModel(settings.data.defaultModel);
       setTasksAtOnce(settings.data.tasksAtOnce);
+      setLocalReasoning(settings.data.localReasoning);
+      setLocalReviewer(settings.data.localReviewer);
     }
   }, [settings.data, crewName]);
 
@@ -291,6 +298,8 @@ function InstanceSettings() {
       const next = await api.updateSettings({
         captainName: picked === words.captain ? STOCK_CAPTAIN_NAME : picked,
         defaultModel,
+        localReasoning,
+        ...(localReviewer !== settings.data?.localReviewer ? { localReviewer } : {}),
         tasksAtOnce,
       });
       settings.setData(next);
@@ -373,6 +382,65 @@ function InstanceSettings() {
                 {moving ? "Switching…" : "Put everyone on the crew default"}
               </Button>
             </div>
+          )}
+          <SelectField
+            label="Local reasoning"
+            hint="For text chats on Ollama and OpenAI-compatible servers. Auto skips simple questions, plans multi-step work and reviews harder answers. Extra calls take time and may cost money on hosted endpoints."
+            disabled={!owner}
+            value={localReasoning}
+            onChange={(e) => setLocalReasoning(e.target.value as LocalReasoning)}
+          >
+            <option value="auto">Auto</option>
+            <option value="thorough">Thorough · plan and review every text request</option>
+            <option value="off">Off · no extra calls</option>
+          </SelectField>
+          <SelectField
+            label="Reviewer for local chats"
+            hint="A reviewer can flag conflicts or missing evidence. Private chats always use the answering model."
+            disabled={!owner || localReasoning === "off"}
+            value={localReviewer}
+            onChange={(e) => setLocalReviewer(e.target.value)}
+          >
+            <option value="">Same model · fresh context</option>
+            {localReviewer && !reviewers.some((m) => m.ref === localReviewer) && (
+              <option value={localReviewer}>{localReviewer} (unavailable)</option>
+            )}
+            {local.length > 0 && (
+              <optgroup label="Your model servers">
+                {local.map((m) => (
+                  <option key={m.ref} value={m.ref}>
+                    {m.ref}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {free.length > 0 && (
+              <optgroup label="OpenRouter · free only">
+                {free.map((m) => (
+                  <option key={m.ref} value={m.ref}>
+                    {m.id === "openrouter/free" ? "Free Models Router (automatic)" : m.id}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </SelectField>
+          {localReviewer && localReasoning !== "off" && (
+            <p className="text-sm text-amber-800 dark:text-amber-300">
+              {localReviewer.startsWith("openrouter/")
+                ? "OpenRouter and its selected provider"
+                : "The selected server"}{" "}
+              will receive each reviewed request, answer, tool names and public web excerpts for
+              everyone on this instance. Answers can include private information.
+            </p>
+          )}
+          {owner && !free.length && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              To offer free cloud reviewers,{" "}
+              <a className="underline" href={href("/openrouter")}>
+                connect OpenRouter and allow a free model
+              </a>
+              .
+            </p>
           )}
           <SelectField
             label="Tasks at once"

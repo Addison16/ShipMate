@@ -1,3 +1,4 @@
+import type { LocalReasoning } from "@shipmate/core";
 import type { Db } from "@shipmate/db";
 import { settings } from "@shipmate/db";
 import { eq } from "drizzle-orm";
@@ -7,12 +8,16 @@ export interface InstanceSettings {
   defaultModel: string;
   /** Model for photos when a crew member's cannot see images; "" = pick automatically. */
   visionModel: string;
+  localReasoning: LocalReasoning;
+  localReviewer: string;
 }
 
 export const DEFAULT_SETTINGS: InstanceSettings = {
   captainName: "Captain",
   defaultModel: "anthropic/claude-sonnet-5-5",
   visionModel: "",
+  localReasoning: "auto",
+  localReviewer: "",
 };
 
 /** Instance settings stored one key per row; unknown keys fall back to defaults. */
@@ -23,8 +28,18 @@ export class SettingsService {
     const rows = await this.db.select().from(settings);
     const out = { ...DEFAULT_SETTINGS };
     for (const row of rows) {
-      if (row.key in out && typeof row.value === "string") {
-        out[row.key as keyof InstanceSettings] = row.value;
+      if (typeof row.value !== "string") continue;
+      if (row.key === "localReasoning") {
+        if (row.value === "auto" || row.value === "off" || row.value === "thorough") {
+          out.localReasoning = row.value;
+        }
+      } else if (
+        row.key === "captainName" ||
+        row.key === "defaultModel" ||
+        row.key === "visionModel" ||
+        row.key === "localReviewer"
+      ) {
+        out[row.key] = row.value;
       }
     }
     return out;

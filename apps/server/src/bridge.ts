@@ -109,6 +109,7 @@ import { toDto as toAttachmentDto } from "./files/service.js";
 import { GeminiCliTurns, geminiModels } from "./gemini-cli-turn.js";
 import type { LastStop } from "./lifecycle.js";
 import { limitedShell } from "./limited-shell.js";
+import { effortFor, LocalTurn } from "./local-reasoning.js";
 import {
   contextFullError,
   cutOffNote,
@@ -302,6 +303,8 @@ export interface RunTurnOptions {
 
 /** Options of a single turn inside a run. */
 interface TurnOptions extends RunTurnOptions {
+  /** Only a person's own text. Excludes files, task status, group notes and automated turns. */
+  request?: string;
   /**
    * Set when a crew member asks the Captain with `ask_captain`: the Captain answers in a
    * separate session (its main one may be busy delegating), without crew-management tools.
@@ -321,6 +324,8 @@ interface Run {
   hosts: Map<string, TurnContext>;
   busy: boolean;
   aborted: boolean;
+  /** Side calls run outside Pi's normal session abort controller. */
+  assistance?: AbortController;
   /** Usage rows being written; a turn is not over until they are stored. */
   writes: Set<Promise<void>>;
   idleTimer?: NodeJS.Timeout;
@@ -1015,6 +1020,7 @@ export class Bridge {
     const run = this.#runs.get(conv.id);
     if (run?.busy) {
       run.aborted = true;
+      run.assistance?.abort();
       this.deps.approvals.cancelConversation(conv.id);
       await Promise.all([...run.sessions.values()].map((s) => s.abort().catch(() => {})));
     }
@@ -1226,6 +1232,7 @@ export class Bridge {
           : "";
       const prompt = open ? `${said}\n\n${open}` : said;
       await this.#turn(user, conv, run, slug, (await this.#groupNote(conv, user)) + prompt, {
+        ...(!files.length ? { request: content } : {}),
         ...(prepared.images.length
           ? { images: prepared.images, imageNames: prepared.imageNames }
           : {}),
@@ -1534,6 +1541,7 @@ export class Bridge {
     const run = this.#runs.get(conversationId);
     if (!run?.busy) return;
     run.aborted = true;
+    run.assistance?.abort();
     this.deps.approvals.cancelConversation(conversationId);
     this.#cli.abort(conversationId);
     this.#codex.abort(conversationId);
@@ -1622,8 +1630,9 @@ export class Bridge {
       run.actingUserId = user.id;
     }
     // On the crew default, it runs where the default does (the Claude subscription included).
+    const settings = await this.deps.settings.get();
     const folder = await this.#withFullAccess(
-      onCrewDefault(this.deps.crew.folder(slug), (await this.deps.settings.get()).defaultModel),
+      onCrewDefault(this.deps.crew.folder(slug), settings.defaultModel),
     );
     const crewRow = await this.deps.crew.row(slug);
     const crew = { slug, name: folder.manifest.name };
@@ -2410,12 +2419,62 @@ export class Bridge {
         );
       }
     }
+    const effort =
+      options.request && this.deps.providers.isSelfHosted(own.provider)
+        ? effortFor(settings.localReasoning, options.request)
+        : "direct";
+    let local: LocalTurn | undefined;
+    let reviewAt: number | undefined;
+    if (effort !== "direct" && options.request) {
+      run.assistance = new AbortController();
+      const ids = { local_plan: randomUUID(), answer_review: randomUUID() };
+      local = new LocalTurn(options.request, effort, {
+        runtime: this.deps.providers.runtime,
+        model: own,
+        signal: run.assistance.signal,
+        record: (model, reply, ms) =>
+          this.#recordUsage(
+            run,
+            { userId: user.id, crewMemberId: crewRow.id, conversationId: conv.id },
+            model,
+            reply.usage,
+            ms,
+          ),
+        reviewer: async () => {
+          await Promise.all(run.writes);
+          await this.#checkCap(user, slug);
+          if (conv.privateChat || !settings.localReviewer) return own;
+          await this.deps.openrouter?.checkBudget(settings.localReviewer);
+          return this.deps.providers.localReviewer(settings.localReviewer);
+        },
+        progress: (toolName, model, phase, ok) => {
+          const summary = `${model.provider}/${model.id}`;
+          if (phase === "end") {
+            stream.passes ??= [];
+            stream.passes.push({ toolName, summary, isError: !ok });
+          }
+          this.emit(user.id, {
+            type: "tool",
+            conversationId: conv.id,
+            streamId: stream.id,
+            toolName,
+            toolCallId: ids[toolName],
+            phase,
+            summary,
+            isError: ok === false,
+          });
+        },
+      });
+    }
     // Response time of each model call: from the request (a new turn, or the last user or tool
     // result message) to the end of the assistant's message.
     let requestedAt = performance.now();
     const speed = new ReplySpeed();
     const unsubscribe = session.subscribe((event) => {
-      const now = performance.now();
+      const now = reviewAt ?? performance.now();
+      if (local && event.type === "message_end" && event.message.role === "toolResult") {
+        local.evidence.add(event.message);
+      }
       if (event.type === "message_update" && event.message.role === "assistant") {
         const kind = event.assistantMessageEvent.type;
         if (kind === "text_delta" || kind === "thinking_delta" || kind === "toolcall_delta") {
@@ -2448,7 +2507,35 @@ export class Bridge {
     });
     let cut: { content: string; detail: string } | undefined;
     try {
-      await session.prompt(prompt, images);
+      if (local) {
+        if (run.aborted) return "";
+        const turn = local;
+        const guide = await turn.plan();
+        await Promise.all(run.writes);
+        if (run.aborted || this.#closing) return "";
+        await this.#checkCap(user, slug);
+        if (run.aborted || this.#closing) return "";
+        requestedAt = performance.now();
+        await session.prompt(prompt, images, {
+          guide,
+          review: async (message) => {
+            reviewAt = performance.now();
+            const text = await turn.review(textOf(message));
+            if (!text || run.aborted || this.#closing) return;
+            // The normal answer has already streamed. Mirror Pi's persisted caveat live.
+            stream.text += text;
+            this.emit(user.id, {
+              type: "delta",
+              conversationId: conv.id,
+              streamId: stream.id,
+              text,
+            });
+            return text;
+          },
+        });
+      } else {
+        await session.prompt(prompt, images);
+      }
       const full = contextFull(session);
       if (full && !run.aborted) throw full;
       cut = run.aborted || options.consultFor ? undefined : this.#cutOff(session);
@@ -2463,6 +2550,7 @@ export class Bridge {
     } catch (err) {
       throw withPartial(err, stream.text || final);
     } finally {
+      if (local) delete run.assistance;
       unsubscribe();
       if (!options.consultFor) {
         const used = contextUsage(session.session);
@@ -2675,7 +2763,9 @@ export class Bridge {
     const content = stream.text.trim();
     if (!content && !stream.files.length && !stream.apps.length) return;
     const meta = {
-      ...(stream.tools.length ? { tools: stream.tools } : {}),
+      ...(stream.tools.length || stream.passes
+        ? { tools: [...stream.tools, ...(stream.passes ?? [])] }
+        : {}),
       ...(stream.files.length ? { attachments: stream.files } : {}),
       ...(stream.apps.length ? { apps: stream.apps } : {}),
     };
@@ -2802,6 +2892,7 @@ export class Bridge {
       agentDir: this.deps.agentDir,
       modelRuntime: this.deps.providers.runtime,
       model,
+      assistedTurns: !mode && this.deps.providers.isSelfHosted(model.provider),
       customTools: helperId
         ? // A helper does its one task: no crew management, questions or helpers of its own,
           // and no Shipyard pushes or comments (the crew member it works for decides those).
@@ -3440,6 +3531,7 @@ export class Bridge {
   #dispose(conversationId: string) {
     const run = this.#runs.get(conversationId);
     if (!run) return;
+    run.assistance?.abort();
     this.#cli.abort(conversationId);
     this.#codex.abort(conversationId);
     this.#cursor.abort(conversationId);
@@ -3506,6 +3598,8 @@ interface Stream {
   crew: { slug: string; name: string };
   text: string;
   tools: string[];
+  /** Persist which model performed each pass, never its plan or the review payload. */
+  passes?: { toolName: string; summary: string; isError: boolean }[];
   /** Pictures shown on the reply (Codex's or Cursor's image tool). */
   files: AttachmentDto[];
   /** Apps published to the reply with `publish_app`. */

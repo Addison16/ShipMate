@@ -151,7 +151,8 @@ function ChatGptCardInner({ onChanged }: { onChanged: () => Promise<void> }) {
               <Muted>
                 After signing in, the browser goes to {s.pending.redirectUri}, which usually shows
                 "can't be reached". That is expected: copy the whole address from the address bar
-                and paste it here.
+                and paste it here. Copy all of it, including code, state and client_id. Keep this
+                address private and use the link from this sign-in attempt.
               </Muted>
               <TextField
                 label="Address after sign-in"

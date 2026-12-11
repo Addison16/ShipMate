@@ -14,7 +14,12 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { ChatGptStatusDto } from "@shipmate/core";
+import {
+  CHATGPT_REDIRECT_URI,
+  type ChatGptStatusDto,
+  chatGptCallbackProblem,
+  parseChatGptCallback,
+} from "@shipmate/core";
 import { type Db, secrets } from "@shipmate/db";
 import type { SecretVault } from "@shipmate/providers";
 import { eq } from "drizzle-orm";
@@ -24,7 +29,7 @@ import { SettingsService } from "./settings.js";
 /** The pi provider id ChatGPT-plan models are registered under: refs read `chatgpt/<model>`. */
 export const CHATGPT_PROVIDER_ID = "chatgpt";
 /** pi's Sign in with ChatGPT flow redirects here; on a server the browser cannot reach it. */
-export const CHATGPT_REDIRECT_URI = "http://127.0.0.1:1455/auth/callback";
+export { CHATGPT_REDIRECT_URI } from "@shipmate/core";
 
 const SECRET_REF = "chatgpt:oauth";
 const DEVICE_ID_KEY = "chatgpt.deviceId";
@@ -297,15 +302,10 @@ export class ChatGptService {
       throw new HttpError(409, "No sign-in is in progress (or it expired). Start again.");
     }
     const url = normalizeCallback(callbackUrl);
-    const error = url.searchParams.get("error");
-    if (error) {
-      this.#cancelPending();
-      throw new HttpError(400, `ChatGPT sign-in was not completed: ${error}`);
-    }
-    if (!url.searchParams.get("code") || !url.searchParams.get("client_id")) {
+    if (!url.searchParams.get("state")) {
       throw new HttpError(
         400,
-        "That address has no sign-in code. Copy the whole address from the browser's address bar after signing in.",
+        "That address is missing state. Copy the complete address from the latest sign-in attempt.",
       );
     }
     if (url.searchParams.get("state") !== pending.state) {
@@ -314,6 +314,13 @@ export class ChatGptService {
         "That address belongs to a different sign-in attempt. Use the latest link.",
       );
     }
+    const error = url.searchParams.get("error");
+    if (error) {
+      this.#cancelPending();
+      throw new HttpError(400, "ChatGPT did not approve this sign-in. Cancel it and start again.");
+    }
+    const problem = chatGptCallbackProblem(url);
+    if (problem) throw new HttpError(400, problem);
     pending.submit(url.toString());
     try {
       await pending.done;
@@ -632,22 +639,9 @@ const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
  * query string, and returns it on pi's exact redirect URI.
  */
 export function normalizeCallback(input: string): URL {
-  const text = input.trim();
-  const expected = new URL(CHATGPT_REDIRECT_URI);
-  let url: URL;
   try {
-    if (/^[?]?(code|state|client_id|error)=/.test(text)) {
-      url = new URL(`${CHATGPT_REDIRECT_URI}?${text.replace(/^\?/, "")}`);
-    } else {
-      url = new URL(/^[a-z]+:\/\//i.test(text) ? text : `http://${text}`);
-    }
-  } catch {
-    throw new HttpError(400, "Paste the whole address from the browser's address bar.");
+    return parseChatGptCallback(input);
+  } catch (err) {
+    throw new HttpError(400, (err as Error).message);
   }
-  if (url.pathname !== expected.pathname) {
-    throw new HttpError(400, `The address should start with ${CHATGPT_REDIRECT_URI}`);
-  }
-  const out = new URL(CHATGPT_REDIRECT_URI);
-  out.search = url.search;
-  return out;
 }

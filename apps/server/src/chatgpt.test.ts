@@ -198,11 +198,24 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
       callbackUrl: `${CHATGPT_REDIRECT_URI}?state=${state}`,
     });
     expect(noCode.statusCode).toBe(400);
+    expect(noCode.json().error).toMatch(/no sign-in code/);
+    const noClient = await api("POST", "/api/providers/chatgpt/complete", {
+      callbackUrl: `${CHATGPT_REDIRECT_URI}?code=abc&state=${state}`,
+    });
+    expect(noClient.statusCode).toBe(400);
+    expect(noClient.json().error).toMatch(/code is present.*client_id/);
+    const wrongError = await api("POST", "/api/providers/chatgpt/complete", {
+      callbackUrl: `${CHATGPT_REDIRECT_URI}?error=access_denied&state=another-attempt`,
+    });
+    expect(wrongError.statusCode).toBe(400);
+    expect((await api("GET", "/api/providers/chatgpt")).json().chatgpt.pending).not.toBeNull();
     expect(tokenRequests).toHaveLength(0);
 
     // The browser landed on the unreachable localhost page; the owner pastes its address.
     const done = await api("POST", "/api/providers/chatgpt/complete", {
-      callbackUrl: `http://localhost:1455/auth/callback?code=abc&state=${state}&client_id=client-1`,
+      callbackUrl: encodeURIComponent(
+        `http://localhost:1455/auth/callback?scope=openid&code=a%2Bb%26c%23d%2520&state=${state}&client_id=client-1`,
+      ),
     });
     expect(done.statusCode).toBe(200);
     const status = done.json().chatgpt;
@@ -216,7 +229,7 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
     expect(status.models.length).toBeGreaterThan(0);
     expect(tokenRequests).toHaveLength(1);
     expect(tokenRequests[0]?.get("grant_type")).toBe("authorization_code");
-    expect(tokenRequests[0]?.get("code")).toBe("abc");
+    expect(tokenRequests[0]?.get("code")).toBe("a+b&c#d%20");
     expect(tokenRequests[0]?.get("client_id")).toBe("client-1");
     expect(tokenRequests[0]?.get("code_verifier")).toBeTruthy();
 

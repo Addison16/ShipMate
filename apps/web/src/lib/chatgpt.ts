@@ -1,4 +1,9 @@
-import type { ChatGptStatusDto, CompleteChatGptSignInRequest } from "@shipmate/core";
+import {
+  type ChatGptStatusDto,
+  type CompleteChatGptSignInRequest,
+  chatGptCallbackProblem,
+  parseChatGptCallback,
+} from "@shipmate/core";
 import { request } from "../api.js";
 
 type Reply = { chatgpt: ChatGptStatusDto };
@@ -21,18 +26,11 @@ export const chatgptApi = {
  * Returns an error message, or null when it looks right.
  */
 export function callbackProblem(input: string): string | null {
-  const text = input.trim();
-  if (!text) return "Paste the address your browser ended up on.";
-  if (text.includes("auth.openai.com")) {
-    return "That is the sign-in link. Paste the address the browser lands on afterwards (it starts with http://127.0.0.1:1455 or http://localhost:1455).";
+  try {
+    return chatGptCallbackProblem(parseChatGptCallback(input));
+  } catch (err) {
+    return (err as Error).message;
   }
-  const query = text.includes("?") ? text.slice(text.indexOf("?") + 1) : text;
-  const params = new URLSearchParams(query);
-  if (params.get("error")) return `ChatGPT reported: ${params.get("error")}`;
-  if (!params.get("code")) {
-    return "That address has no sign-in code. Copy the whole address from the address bar.";
-  }
-  return null;
 }
 
 /** "plus" → "Plus", "pro" → "Pro"; null stays null. */

@@ -352,7 +352,6 @@ Each phase ends with a tagged image that works end to end.
 - **Q7 MCP:** the most common servers are core and bundled; everything else is in the catalog.
 - **Q8 Names:** Captain is the default coordinator name and can be changed. Bridge, Shipyard,
   Watches (routines) and crew manifest adopted.
-- **Q9 License:** PolyForm Noncommercial 1.0.0. Not OSI open source; describe as
-  "source-available, free for noncommercial use". A company self-hosting internally counts as
-  commercial, so commercial licenses can be sold later. Contributors sign a CLA to keep that
-  possible. Dependencies (pi is MIT, MCP servers vary) keep their own licenses.
+- **Q9 License** — Shipmate uses the [Apache License, Version 2.0](../LICENSE), which permits
+  commercial use. Contributors sign the [CLA](../CLA.md). Third-party dependencies keep
+  their own licenses.

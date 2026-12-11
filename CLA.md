@@ -8,7 +8,7 @@ By adding a `Signed-off-by` line to a commit, you agree to the following for tha
    distributed by the Maintainer a perpetual, worldwide, non-exclusive, royalty-free,
    irrevocable copyright license to reproduce, prepare derivative works of, publicly display,
    publicly perform, sublicense and distribute your contribution and derivative works, under
-   any license, including the PolyForm Noncommercial License 1.0.0 and commercial licenses.
+   any license, including the Apache License, Version 2.0 and commercial licenses.
 3. **Patent license.** You grant the same parties a perpetual, worldwide, non-exclusive,
    royalty-free, irrevocable patent license for patent claims you own that are necessarily
    infringed by your contribution alone or in combination with the project.

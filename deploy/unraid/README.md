@@ -3,8 +3,8 @@
 Shipmate is one container on Unraid. Its database is built in, so there is nothing else to
 install first: no Postgres container, no database password, no compose file.
 
-Shipmate is source-available under the PolyForm Noncommercial 1.0.0 license: free for
-noncommercial use, not open source. Commercial use needs a separate license.
+This version of Shipmate is open source under the [Apache License, Version 2.0](../../LICENSE).
+For older images, check the license for the corresponding release.
 
 ## Install (about 5 minutes)
 

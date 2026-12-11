@@ -35,6 +35,70 @@ function crewMessage(
 }
 
 describe("timelineReducer", () => {
+  it("keeps progress per bubble, resyncs on reconnect and stops activity on cancellation", () => {
+    const ids = { conversationId: CID, streamId: "a" };
+    const route = { requested: "openrouter/free", resolved: "example/model:free" };
+    const before = run([
+      { type: "stream_start", ...ids, crew: captain },
+      { type: "stream_start", conversationId: CID, streamId: "b", crew: galley },
+      { type: "reply_progress", ...ids, progress: { phase: "memory" } },
+      {
+        type: "reply_progress",
+        ...ids,
+        conversationId: "elsewhere",
+        progress: { phase: "drafting" },
+      },
+    ]);
+    expect(before.items[0]).toMatchObject({ progress: { phase: "memory" } });
+    expect(before.items[1]).not.toHaveProperty("progress");
+    const after = run(
+      [
+        {
+          type: "live",
+          conversationId: CID,
+          busy: true,
+          items: [
+            {
+              kind: "stream",
+              streamId: "a",
+              crew: captain,
+              text: "Here",
+              startedAt: 1234,
+              progress: { phase: "writing", openRouter: route },
+              tools: [],
+            },
+          ],
+        },
+      ],
+      before,
+    );
+    expect(after.items).toHaveLength(1);
+    expect(after.items[0]).toMatchObject({
+      startedAt: 1234,
+      progress: { phase: "writing", openRouter: route },
+    });
+    const done = run(
+      [
+        {
+          type: "tool",
+          ...ids,
+          phase: "start",
+          toolName: "search_web",
+          toolCallId: "t",
+          summary: "",
+        },
+        { type: "status", conversationId: CID, busy: false },
+        { type: "reply_progress", ...ids, progress: { phase: "reviewing" } },
+      ],
+      after,
+    );
+    expect(done.items[0]).toMatchObject({
+      done: true,
+      progress: { phase: "writing" },
+      tools: [{ running: false }],
+    });
+  });
+
   it("accumulates deltas and tool chips per stream", () => {
     const s = run([
       { type: "status", conversationId: CID, busy: true },

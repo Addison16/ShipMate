@@ -1,10 +1,11 @@
-import type { AttachmentDto, MessageDto } from "@shipmate/core";
-import { type ReactNode, useState } from "react";
+import type { AttachmentDto, MessageDto, OpenRouterReplyDto } from "@shipmate/core";
+import { type ReactNode, useEffect, useState } from "react";
 import { useCrewName, useThemeText } from "../appearance.js";
 import { publishedApp, publishedApps } from "../lib/chat-apps.js";
 import { messageAttachments } from "../lib/files.js";
 import { formatTime } from "../lib/format.js";
 import { petPreview } from "../lib/pets.js";
+import { replyActivity, routeLabel, savedRoute } from "../lib/reply-activity.js";
 import { taskMessage } from "../lib/tasks.js";
 import { type Handoff, messageHandoff, type TimelineItem, type ToolChip } from "../lib/timeline.js";
 import { ApprovalCard } from "./ApprovalCard.js";
@@ -26,11 +27,53 @@ export function TypingDots({ className }: { className?: string }) {
       {[0, 150, 300].map((delay) => (
         <span
           key={delay}
-          className="size-1.5 animate-typing rounded-full bg-current"
+          className="size-1.5 animate-typing rounded-full bg-current motion-reduce:animate-none"
           style={{ animationDelay: `${delay}ms` }}
         />
       ))}
     </span>
+  );
+}
+
+function Elapsed({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
+  if (elapsed < 2) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="shrink-0 text-xs text-slate-500 tabular-nums dark:text-slate-400"
+    >
+      {elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`}
+    </span>
+  );
+}
+
+function ReplyActivity({ item }: { item: Extract<TimelineItem, { kind: "stream" }> }) {
+  const { progress, text, tools, startedAt } = item;
+  const lookups = [
+    progress?.memory && progress.phase !== "memory" && "Memory checked",
+    progress?.documents && progress.phase !== "documents" && "Documents searched",
+  ].filter(Boolean);
+  return (
+    <div
+      className={cx("text-sm", text && "mt-2 border-t border-slate-200 pt-2 dark:border-slate-700")}
+    >
+      <div className="flex min-h-6 items-center gap-2 text-accent-700 dark:text-accent-300">
+        <TypingDots className="shrink-0" />
+        <span role="status" aria-atomic="true" className="min-w-0 break-words">
+          {replyActivity(tools, progress, text)}
+        </span>
+        {startedAt !== undefined && <Elapsed startedAt={startedAt} />}
+      </div>
+      {lookups.length > 0 && (
+        <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{lookups.join(" · ")}</div>
+      )}
+    </div>
   );
 }
 
@@ -50,9 +93,16 @@ export function HandoffLine({ handoff }: { handoff: Handoff }) {
   );
 }
 
+const passLabels = new Map([
+  ["local_plan", "Plan"],
+  ["answer_review", "Review"],
+  ["answer_correction", "Revision"],
+]);
+
 function Chip({ chip }: { chip: ToolChip }) {
   // Tap to read the whole line: a phone has no hover, and the line is cut to fit.
   const [open, setOpen] = useState(false);
+  const pass = passLabels.get(chip.name);
   const cls = cx(
     "inline-flex max-w-full animate-scale-in gap-1.5 border px-2 py-0.5 text-left text-xs",
     open ? "items-start rounded-lg" : "items-center rounded-full",
@@ -68,13 +118,15 @@ function Chip({ chip }: { chip: ToolChip }) {
           "size-1.5 shrink-0 rounded-full",
           open && "mt-1.5",
           chip.running
-            ? "animate-pulse bg-amber-500"
+            ? "animate-pulse bg-amber-500 motion-reduce:animate-none"
             : chip.isError
               ? "bg-red-500"
               : "bg-emerald-500",
         )}
       />
-      <span className="shrink-0 font-mono font-medium">{chip.name}</span>
+      <span className={cx("font-medium", pass ? "shrink-0" : "min-w-0 break-all font-mono")}>
+        {pass ?? chip.name}
+      </span>
       {chip.summary && (
         <span className={open ? "min-w-0 break-words whitespace-pre-wrap" : "truncate"}>
           {chip.summary}
@@ -125,6 +177,7 @@ function Bubble({
   tools,
   children,
   live,
+  route,
   files = [],
   actions,
 }: {
@@ -134,6 +187,7 @@ function Bubble({
   tools: ToolChip[];
   children: ReactNode;
   live?: boolean;
+  route?: OpenRouterReplyDto | undefined;
   /** Photos and files sent with the message, shown above its text. */
   files?: AttachmentDto[];
   /** Small buttons next to the name (e.g. read aloud). */
@@ -146,18 +200,19 @@ function Bubble({
         mine ? "animate-msg-in-mine items-end" : "animate-msg-in items-start",
       )}
     >
-      <div className="mb-1 flex items-center gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
+      <div className="mb-1 flex max-w-full flex-wrap items-center gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
         {!mine && <Avatar name={name} size="sm" />}
         <span className="font-medium text-slate-700 dark:text-slate-200">{name}</span>
         {time && <time>{time}</time>}
-        {live && (
-          <span className="flex items-center gap-1.5 text-accent-700 dark:text-accent-300">
-            <TypingDots />
-            <span className="sr-only">typing…</span>
-          </span>
-        )}
         {actions}
       </div>
+      {route && (
+        <div className="mb-1.5 max-w-[85%] px-1 text-xs [overflow-wrap:anywhere] text-slate-500 dark:text-slate-400">
+          <span className="font-medium text-slate-700 dark:text-slate-200">OpenRouter</span>
+          {" · "}
+          {routeLabel(route, !!live)}
+        </div>
+      )}
       {tools.length > 0 && (
         <div className="mb-1.5 flex max-w-[85%] flex-wrap gap-1.5">
           {tools.map((t) => (
@@ -316,6 +371,7 @@ function MessageView({
         mine={mine}
         time={formatTime(message.createdAt)}
         tools={metaTools(message)}
+        route={a.kind === "crew" ? savedRoute(message.meta?.openRouter) : undefined}
         actions={
           message.content ? (
             <>
@@ -473,17 +529,11 @@ export function TimelineView({
             name={crewName(it.crew.name)}
             mine={false}
             tools={it.tools}
-            // Before any text the bubble itself shows the dots, so the name row doesn't too.
-            live={!it.done && it.text !== ""}
+            route={it.progress?.openRouter}
+            live={!it.done}
           >
-            {it.text ? (
-              <Markdown text={it.text} />
-            ) : (
-              <span className="flex h-6 items-center text-slate-500 dark:text-slate-400">
-                <TypingDots />
-                <span className="sr-only">Thinking</span>
-              </span>
-            )}
+            {it.text && <Markdown text={it.text} />}
+            {!it.done && <ReplyActivity item={it} />}
           </Bubble>
         );
       })}

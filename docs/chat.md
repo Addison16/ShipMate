@@ -5,6 +5,7 @@ computer. Discord, Telegram and Slack are covered in [discord-telegram-slack.md]
 
 - [Who you talk to](#who-you-talk-to)
 - [Writing and reading](#writing-and-reading)
+- [While you wait](#while-you-wait)
 - [Photos, files and voice](#photos-files-and-voice)
 - [Things that open beside the chat](#things-that-open-beside-the-chat)
 - [Keeping chats tidy](#keeping-chats-tidy)
@@ -34,12 +35,30 @@ screen below a divider.
 - Replies show tables, checklists, colored code and links. Every message and every code block
   has **Copy**.
 - Your newest message has **Edit** (puts it back in the box). The newest reply has **Try again**.
-- Tool calls and hand-offs show as small chips; tap one to read it in full.
+- Tap a tool that has a summary to expand it. A hand-off names the agent taking the job.
 - Questions and approvals show as cards you tap (see [agents.md](agents.md#questions-and-approvals)).
 - The ring in the header shows how full the chat is
   ([more](models-and-engines.md#how-much-a-chat-can-hold)).
 - Agents can look things up on the web and in your documents. See
   [documents-and-web-search.md](documents-and-web-search.md).
+
+## While you wait
+
+The web app shows the current action and elapsed time in the reply. Reopen the chat to
+catch up, even if you closed the tab while a tool was running. **Stop** interrupts the
+reply. Actions a tool already completed can still have taken effect.
+
+| What you see | What it means |
+| --- | --- |
+| **Checking memory** or **Searching saved documents** | Shipmate is looking for context. A completed lookup can appear below the current step even if it found nothing. |
+| **Waiting for the model** or **Thinking** | Shipmate is waiting for output or the model is processing the request. The clock measures time elapsed, with no estimate of time remaining. |
+| **Searching the web**, **Reading a document**, or another tool | A tool is running. If several run together, the status shows the newest one and a count of the others. |
+| **Planning the steps** or **Drafting an answer** | A local model is planning the job or writing a draft for review. |
+| **Reviewing the answer**, **Revising the answer**, or **Rechecking the revision** | [Local reasoning](local-models.md#planning-and-checking-answers) is checking the draft. A completed check can still flag an uncertain answer. |
+| **Writing the reply** | Text is arriving in the conversation. You can queue a follow-up while you wait. |
+
+When OpenRouter answers, look under the agent's name for the [model and route](models-and-engines.md#openrouter).
+When OpenRouter only reviews a local answer, look at the **Review** chip instead.
 
 ## Photos, files and voice
 

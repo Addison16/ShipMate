@@ -8,6 +8,7 @@ picks one.
 - [Engines: what runs an agent](#engines-what-runs-an-agent)
 - [Signing in to a plan](#signing-in-to-a-plan)
 - [Picking models](#picking-models)
+- [Backup models](#backup-models)
 - [OpenRouter](#openrouter)
 - [How much a chat can hold](#how-much-a-chat-can-hold)
 - [Pictures](#pictures)
@@ -125,6 +126,23 @@ have run out. A note in the chat says which model took over.
 - If every model is at its limit, the chat shows the last error as usual.
 
 ## OpenRouter
+
+To try the [Free Models Router](https://openrouter.ai/docs/guides/routing/routers/free-router),
+add a key under **Settings → OpenRouter**. If you have limited the list of models, include
+`openrouter/free`. Choose it as your default under **Settings → General** or for one agent
+on that agent's **Settings** tab. Choose a specific `:free` variant if you prefer a fixed model.
+
+**Which model answered?** Under the agent's name, a line such as
+`OpenRouter · demo/atlas:free via openrouter/free` shows the responding model first and the
+route you chose second. This example uses a demo ID. If an agent makes several calls around
+a tool, the live label can change. The saved reply keeps the model for the final call.
+When the free or auto router gives no specific model ID, the reply says **model not reported**.
+Old replies without this information stay unlabeled.
+
+If you only want OpenRouter to check local answers, leave the answering model alone and
+[choose a reviewer](local-models.md#choosing-a-reviewer). Expand **Review** on a reply to see
+which model checked it. Each check can route separately. Usage and limits still track the
+configured route.
 
 **Settings → OpenRouter** (owners and admins) puts OpenRouter in one place:
 

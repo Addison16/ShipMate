@@ -67,6 +67,8 @@ describe("tasksReducer", () => {
     const base = { conversationId: "task-chat-1", streamId: "s1" };
     let s = apply([{ type: "stream_start", ...base, crew: scout }], start);
     expect(s.activity["task-chat-1"]).toBe("Thinking");
+    s = apply([{ type: "reply_progress", ...base, progress: { phase: "memory" } }], s);
+    expect(s.activity["task-chat-1"]).toBe("Checking memory");
     s = apply(
       [
         {
@@ -80,7 +82,7 @@ describe("tasksReducer", () => {
       ],
       s,
     );
-    expect(s.activity["task-chat-1"]).toBe("Search web");
+    expect(s.activity["task-chat-1"]).toBe("Searching the web");
     const writing = apply([{ type: "delta", ...base, text: "Here" }], s);
     expect(writing.activity["task-chat-1"]).toBe("Writing the reply");
     // Each further word changes nothing, so nothing re-renders.

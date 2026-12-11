@@ -21,6 +21,21 @@ files). Add them once and any agent can look things up in them when you ask, for
   OCR first.
 - Two documents can't share a name: a second `manual.pdf` becomes `manual (2).pdf`.
 
+## Look up a manual
+
+Add a searchable PDF in **Settings → Documents** and start a new chat. Include the exact
+filename, model number, and what you need. For example, ask this after saving a manual.
+
+> In Service guide.pdf, find the table for model QX17. Which revisions does it cover?
+> Quote the matching row, give the PDF page, and say if the model is missing.
+
+Check the page in your viewer. The first physical page is page 1, including covers and
+blank pages. The printed page number can differ. For a public PDF, ask for a link ending
+in `#page=N`. The web reader supports searchable PDFs up to 20 MB.
+
+For [local planning and review](local-models.md#planning-and-checking-answers), save the
+manual first and send a text-only question. Attaching a file directly skips those extra passes.
+
 ## Web search
 
 Every agent has `search_web` and `read_web_page`. Choose the search under

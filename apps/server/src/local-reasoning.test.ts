@@ -135,8 +135,15 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     });
     const id = await create();
     let streamed = "";
+    const phases: string[] = [];
     const stop = t.app.services.bridge.connect(owner.id, (event) => {
       if (event.type === "delta" && event.conversationId === id) streamed += event.text;
+      if (event.type === "reply_progress" && event.conversationId === id) {
+        phases.push(event.progress.phase);
+        expect(JSON.stringify(event.progress)).not.toMatch(
+          /controller revision|Hidden calculation|50 volts|Revision R/,
+        );
+      }
     });
     let planner = "",
       main = "",
@@ -185,6 +192,9 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     expect(answer).toBe("Table.txt lists 5 volts (part 1).");
     expect(streamed).toContain(answer);
     expect(streamed).not.toContain("50 volts");
+    expect(phases).toEqual(
+      expect.arrayContaining(["memory", "documents", "drafting", "reviewing"]),
+    );
     expect(answer).not.toContain("No readable");
     expect(await send(id, "Thanks")).toBe("Done.");
     expect(next).not.toContain("Identify the controller revision");
@@ -298,7 +308,10 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       calls.push(model.id);
       request = JSON.stringify(ctx);
       if (calls.length > 2) throw new Error("429");
-      return reply(calls.length === 1 ? "UNKNOWN" : "NO");
+      return {
+        ...reply(calls.length === 1 ? "UNKNOWN" : "NO"),
+        responseModel: `example/reviewer-${calls.length}:free`,
+      };
     });
     try {
       const options = await services.providers.models();
@@ -326,6 +339,16 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       ]);
       expect(await send(id, "Check the manual for this part")).toContain("OpenRouter review");
       expect(calls).toEqual(["openrouter/free", "openrouter/free"]);
+      const message = (await api("GET", `/api/conversations/${id}/messages`))
+        .json()
+        .messages.at(-1);
+      expect(message.meta.openRouter).toBeUndefined();
+      expect(message.meta.tools).toContainEqual(
+        expect.objectContaining({
+          toolName: "answer_review",
+          summary: "OpenRouter · example/reviewer-2:free via openrouter/free",
+        }),
+      );
       expect(request).toContain("Ref.txt says 5 V.");
       expect(request).toContain("read_document");
       expect(request).not.toMatch(/Unquoted confidential|toolsAdded|controller revision/);

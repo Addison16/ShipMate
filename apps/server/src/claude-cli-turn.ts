@@ -13,7 +13,6 @@ import {
   type ClaudeRateLimit,
   type CrewFolder,
   claudeCliBilling,
-  MemoryStore,
   runClaudeCli,
   splitModelRef,
 } from "@shipmate/crew";
@@ -41,6 +40,8 @@ export interface CliStream {
 }
 
 export interface CliTurnInput {
+  /** The same user-scoped index for each CLI, prepared by the Bridge. */
+  memoryIndex: string;
   user: UserRow;
   conv: ConversationRow;
   folder: CrewFolder;
@@ -301,8 +302,14 @@ export class ClaudeCliTurns {
     }
   }
 
-  #systemPrompt({ user, folder, mcpConfig, context, workspace }: CliTurnInput): string {
-    const memory = new MemoryStore(folder.dir);
+  #systemPrompt({
+    user,
+    folder,
+    mcpConfig,
+    context,
+    workspace,
+    memoryIndex,
+  }: CliTurnInput): string {
     return [
       folder.persona.trim(),
       "",
@@ -314,7 +321,7 @@ export class ClaudeCliTurns {
         ? `Shipmate's own tools (memory, lists and, for the Captain, the crew tools) are the \`mcp__${CLI_MCP_SERVER}__*\` tools. Use \`remember\` for durable facts worth keeping and \`recall\` to read a memory in full.`
         : "Shipmate's memory, skill and crew tools are not available in this session; the memory index below is for reference only.",
       "",
-      memory.contextFor(user.id),
+      memoryIndex,
       ...(context?.length ? ["", ...context] : []),
       ...(workspace
         ? [

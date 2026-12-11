@@ -7,7 +7,6 @@ import {
   CURSOR_FALLBACK_MODELS,
   type CursorCliEvent,
   type CursorCliImage,
-  MemoryStore,
   runCursorCli,
   splitModelRef,
 } from "@shipmate/crew";
@@ -232,8 +231,7 @@ export class CursorCliTurns {
     }
   }
 
-  #instructions({ user, folder, mcp, context }: CursorTurnInput): string {
-    const memory = new MemoryStore(folder.dir);
+  #instructions({ user, folder, mcp, context, memoryIndex }: CursorTurnInput): string {
     return [
       folder.persona.trim(),
       "",
@@ -247,7 +245,7 @@ export class CursorCliTurns {
       "",
       "To make a picture, use your built-in image generation tool. Shipmate shows the pictures you make under your reply, so do not paste their file paths.",
       "",
-      memory.contextFor(user.id),
+      memoryIndex,
       ...(context?.length ? ["", ...context] : []),
     ].join("\n");
   }

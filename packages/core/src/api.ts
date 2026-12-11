@@ -2095,6 +2095,32 @@ export interface LiveToolDto {
   isError: boolean;
 }
 
+/** The route selected in Shipmate and, when different, the ID reported by OpenRouter. */
+export interface OpenRouterReplyDto {
+  requested: string;
+  resolved?: string;
+}
+
+/** Only public stage names go over the socket. Running tools have their own events. */
+export interface ReplyProgressDto {
+  phase:
+    | "memory"
+    | "saving_memory"
+    | "documents"
+    | "waiting"
+    | "thinking"
+    | "preparing_tool"
+    | "drafting"
+    | "writing"
+    | "reviewing"
+    | "retrying"
+    | "compacting";
+  /** Keep brief lookups visible while the model takes its time. */
+  memory?: boolean;
+  documents?: boolean;
+  openRouter?: OpenRouterReplyDto;
+}
+
 /** Part of a turn in progress: a reply being written, or a hand-off line. */
 export type LiveItemDto =
   | {
@@ -2104,6 +2130,8 @@ export type LiveItemDto =
       /** Everything written so far. */
       text: string;
       tools: LiveToolDto[];
+      startedAt?: number;
+      progress?: ReplyProgressDto;
     }
   | {
       kind: "handoff";
@@ -2127,6 +2155,13 @@ export type ServerEvent =
       conversationId: string;
       streamId: string;
       crew: { slug: string; name: string };
+      startedAt?: number;
+    }
+  | {
+      type: "reply_progress";
+      conversationId: string;
+      streamId: string;
+      progress: ReplyProgressDto;
     }
   | { type: "delta"; conversationId: string; streamId: string; text: string }
   | {

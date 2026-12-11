@@ -1515,7 +1515,7 @@ function Thread({
                 }}
                 placeholder={
                   state.busy
-                    ? `${member ? crewName(member.name) : `The ${words.crew.toLowerCase()}`} is working… type your next message`
+                    ? "Queue a message"
                     : direct && member
                       ? `Message ${crewName(member.name)}`
                       : `Message the ${words.crew.toLowerCase()}`

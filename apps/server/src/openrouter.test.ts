@@ -1,7 +1,7 @@
 import type { OpenRouterResponse, ServerEvent } from "@shipmate/core";
-import { crewMembers, usageEvents } from "@shipmate/db";
+import { crewMembers, usageEvents, users } from "@shipmate/db";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TEST_DATABASE_URL, testApp } from "./testing.js";
 
 const db = TEST_DATABASE_URL;
@@ -262,6 +262,74 @@ describe.skipIf(!db)("OpenRouter page", () => {
     await api("PUT", "/api/settings", { defaultModel: "faux/m" });
     await api("PUT", "/api/openrouter/settings", { budgetUsd: null });
     await t.app.db.delete(usageEvents).where(eq(usageEvents.model, "faux/m"));
+  });
+
+  it("shows the model from each streamed OpenRouter reply and forgets it on the next request", async () => {
+    const [owner] = await t.app.db.select().from(users).limit(1);
+    if (!owner) throw new Error("missing owner");
+    await api("POST", "/api/providers", { kind: "openrouter", apiKey: "sk-or-good" });
+    const requested = "openrouter/free";
+    const { providers, bridge } = t.app.services;
+    const runtime = providers.runtime;
+    const stream = runtime.streamSimple.bind(runtime);
+    const routes = ["example/alpha:free", "example/beta:free", requested];
+    // Mock only HTTP. Exercise Pi's real streaming adapter, including its responseModel field.
+    const spy = vi.spyOn(runtime, "streamSimple").mockImplementation((model, ctx, options) =>
+      stream(model, ctx, {
+        ...options,
+        fetch: async () => {
+          const model = routes.shift();
+          const chunk = (content: string, finish_reason: string | null) =>
+            JSON.stringify({
+              id: "gen-test",
+              object: "chat.completion.chunk",
+              model,
+              choices: [{ index: 0, delta: { content }, finish_reason }],
+            });
+          return new Response(
+            `data: ${chunk("Hello", null)}\n\ndata: ${chunk("!", "stop")}\n\ndata: [DONE]\n\n`,
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        },
+      }),
+    );
+    const events: ServerEvent[] = [];
+    const stop = bridge.connect(owner.id, (e) => events.push(e));
+    try {
+      expect(
+        (await api("PUT", "/api/settings", { defaultModel: "openrouter/openrouter/free" }))
+          .statusCode,
+      ).toBe(200);
+      const id = (await api("POST", "/api/conversations", {})).json().conversation.id;
+      for (const text of ["Hi", "Again", "Once more"]) await bridge.send(owner, id, text);
+      const { messages } = (await api("GET", `/api/conversations/${id}/messages`)).json();
+      expect(
+        messages
+          .filter((m: { role: string }) => m.role === "assistant")
+          .map((m: { meta: { openRouter: unknown } }) => m.meta.openRouter),
+      ).toEqual([
+        { requested, resolved: "example/alpha:free" },
+        { requested, resolved: "example/beta:free" },
+        { requested },
+      ]);
+      const beforeFirstWord = events.slice(
+        0,
+        events.findIndex((e) => e.type === "delta"),
+      );
+      expect(beforeFirstWord).toContainEqual(
+        expect.objectContaining({
+          type: "reply_progress",
+          progress: expect.objectContaining({
+            openRouter: { requested, resolved: "example/alpha:free" },
+          }),
+        }),
+      );
+      expect(spy).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+      spy.mockRestore();
+      await api("PUT", "/api/settings", { defaultModel: "faux/m" });
+    }
   });
 
   it("is for admins, and only the owner changes it", async () => {

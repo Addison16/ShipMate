@@ -65,7 +65,13 @@ interface PassHost {
   model: Model<Api>;
   signal: AbortSignal;
   record: (model: Model<Api>, message: AssistantMessage, ms: number) => void;
-  progress: (phase: Phase, model: Model<Api>, state: "start" | "end", ok?: boolean) => void;
+  progress: (
+    phase: Phase,
+    model: Model<Api>,
+    state: "start" | "end",
+    ok?: boolean,
+    responseModel?: string,
+  ) => void;
   checkCap: () => Promise<void>;
   reviewer: () => Promise<Model<Api> | undefined>;
 }
@@ -131,6 +137,7 @@ export class LocalTurn {
     progress(phase, model, "start");
     const start = performance.now();
     let ok = false;
+    let responseModel: string | undefined;
     try {
       if (phase === "answer_correction") await this.host.checkCap();
       if (signal.aborted) return;
@@ -144,6 +151,7 @@ export class LocalTurn {
           temperature: 0.1,
         },
       );
+      responseModel = response.responseModel;
       record(model, response, performance.now() - start);
       if (
         signal.aborted ||
@@ -163,7 +171,7 @@ export class LocalTurn {
       // A slow server, malformed JSON or unsupported options must not sink the main answer.
       return;
     } finally {
-      progress(phase, model, "end", ok);
+      progress(phase, model, "end", ok, responseModel);
     }
   }
 

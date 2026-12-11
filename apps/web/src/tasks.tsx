@@ -28,6 +28,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   useServerEvents((event) => {
     if (
       event.type === "task" ||
+      event.type === "reply_progress" ||
       event.type === "tool" ||
       event.type === "delta" ||
       event.type === "stream_start"

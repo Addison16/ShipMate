@@ -410,6 +410,7 @@ describe("claude-code-cli backend: manifest and runner", () => {
           }),
         },
         prompt: "fix the bug",
+        memoryIndex: "",
         stream: () => ({ id: "s", text: "", tools: [] }),
         usage: { userId: "u", crewMemberId: "m", conversationId: "c", routineId: null },
         mcpConfig: JSON.stringify({ mcpServers: {} }),
@@ -632,6 +633,12 @@ describe.skipIf(!db)("claude-code-cli backend through the Bridge", () => {
       e.type === "tool" ? [`${e.phase}:${e.toolName}:${e.summary}`] : [],
     );
     expect(tools).toContain("start:Write:file_path: haiku.txt");
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "reply_progress",
+        progress: { phase: "writing", memory: true },
+      }),
+    );
     expect(tools).toContain("end:Write:File created");
     const msgs = (await api("GET", `/api/conversations/${own}/messages`)).json().messages;
     expect(msgs.at(-1)).toMatchObject({

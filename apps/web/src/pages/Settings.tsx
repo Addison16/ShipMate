@@ -274,7 +274,7 @@ function InstanceSettings() {
   const [localReviewer, setLocalReviewer] = useState("");
   const [localSimpleModel, setLocalSimpleModel] = useState("");
   const [localComplexModel, setLocalComplexModel] = useState("");
-  const [learnSolutions, setLearnSolutions] = useState(false);
+  const [learnSolutions, setLearnSolutions] = useState(true);
   const reviewers = (models.data ?? []).filter((m) => m.available && m.reviewerKind);
   const local = reviewers.filter((m) => m.reviewerKind === "local");
   const free = reviewers.filter((m) => m.reviewerKind === "openrouter-free");
@@ -309,7 +309,7 @@ function InstanceSettings() {
         defaultModel,
         backupModels,
         localReasoning,
-        learnSolutions,
+        ...(learnSolutions !== settings.data?.learnSolutions ? { learnSolutions } : {}),
         ...(localSimpleModel !== settings.data?.localSimpleModel ? { localSimpleModel } : {}),
         ...(localComplexModel !== settings.data?.localComplexModel ? { localComplexModel } : {}),
         ...(localReviewer !== settings.data?.localReviewer ? { localReviewer } : {}),
@@ -457,8 +457,8 @@ function InstanceSettings() {
             value={learnSolutions ? "on" : "off"}
             onChange={(e) => setLearnSolutions(e.target.value === "on")}
           >
+            <option value="on">Save and suggest confirmed fixes (default)</option>
             <option value="off">Off</option>
-            <option value="on">Save and suggest confirmed fixes</option>
           </SelectField>
           <SelectField
             label="Reviewer for local chats"

@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS: InstanceSettings = {
   localReviewer: "",
   localSimpleModel: "",
   localComplexModel: "",
-  learnSolutions: false,
+  learnSolutions: true,
 };
 
 const BACKUP_MODELS_KEY = "backupModels";

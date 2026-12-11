@@ -1,143 +1,155 @@
 # Shipmate
 
-**Ship your own AI helper.** Shipmate is a self-hosted AI assistant for your home and your work
-that runs in one Docker container. You chat with one main **Assistant**, and it hands jobs to
-**agents** you can shape yourself: a meal planner, a bill tracker, a researcher, a coder that
-works on your GitHub projects. Use it from the web app on your phone or computer, or from
-Discord, Telegram and Slack.
+**A self-hosted AI assistant for your home, work, and GitHub projects.** Chat with one
+Assistant or give different agents their own models, tools, and jobs. Run a local model on
+your own hardware, connect a cloud provider, or use both on the same server.
 
-It runs on the AI you already have: an API key, a model on your own hardware, or your ChatGPT,
-Claude, Cursor or Gemini plan through each company's official app. Built on the
-[pi agent harness](https://pi.dev). Shipmate is open source under the
-[Apache License, Version 2.0](LICENSE).
+[Install](#quick-start) · [Connect a model](#connect-a-model) · [Try it](#your-first-chat) · [Features](#what-it-does) · [User guide](docs/README.md) · [Updates](#versions-and-updates)
 
-Current release: **0.5.0** (see [what's new](CHANGELOG.md)).
-
-## What it does
-
-**Chat**
-- Chat with the Assistant or any agent directly. Replies stream in and keep going on the server
-  if you close the app.
-- Photos, PDFs and files in chat, voice in and out (hands-free if you like), tables, code with
-  Copy, Edit and Try again.
-- **Apps in the chat**: ask for a calculator, tracker or game and it runs right in the reply.
-  Give one its own link to share.
-- Private chats that vanish, group chats with your household, read-only share links, saved
-  prompts on `/`, and chats imported from ChatGPT and Claude.
-- Pages, documents and long code open beside the chat.
-
-**Agents**
-- One Assistant that recruits, sets up and hands work to agents, then checks their results.
-  Hand-offs run in the background so you can keep chatting.
-- Every agent has its own model, tools, memory, skills, spending cap and an optional pet.
-- Agents ask you questions as tap cards and wait for your OK before anything that matters.
-- Ready-made starter agents for home (meals, bills, calendar, tutor, health log) and work
-  (to-dos and email drafts, web research, a coder and a code reviewer).
-
-**Everyday**
-- Lists (groceries, to-dos, packing, bills) that you and the agents keep up to date.
-- Routines that run on a schedule or a trigger, a one-tap daily briefing, and reminders
-  ("remind me at 5pm").
-- A document library for manuals and papers, and built-in web search with no setup.
-- Push notifications, with Approve and Deny right on the notification.
-
-**Work**
-- **Projects** (the Shipyard): GitHub or local projects worked in a locked-down sandbox. Assign
-  an issue and you get a pull request that passes CI, reviewed by a second agent first.
-
-**Running it**
-- Several people on one install, each with their own login, chats, usage and optional caps.
-  Sign-in codes (two-step), single sign-on, and a list of signed-in devices.
-- Usage and cost per person, agent and model, plan limit meters, and an OpenRouter page.
-- Backups you can restore from Settings, a Health page and one-click updates.
-- Your own look: light and dark, color themes, or a custom theme your AI builds with you. Plain
-  words by default, ship words (Captain, Crew, Bridge) one tap away.
-
-The full tour is in the [user guide](docs/README.md).
+> This page follows `main`. The [stable Docker image](#versions-and-updates) can be a few
+> changes behind. Check the [changelog](CHANGELOG.md) for unreleased features.
 
 ## Quick start
 
-**On Unraid?** Follow the step-by-step [Unraid install guide](deploy/unraid/README.md).
-**Want each code sandbox in its own VM?** See [VM sandboxes](docs/vm-sandboxes.md). Docker
-Sandboxes (microVMs) is experimental: Docker supports it on Ubuntu 24.04+ only. It needs
-`--device /dev/kvm`, `install-sbx` and a Docker account.
-**On TrueNAS?** See the [TrueNAS SCALE guide](deploy/truenas/README.md).
+Choose **one** installation path. Have Docker running with Linux containers enabled.
 
-Anywhere else, one command starts it (the database is built in):
+| If you want to… | Start here |
+| --- | --- |
+| Use an API key, a supported plan, or a model server you already run | [One Docker container](#one-docker-container) |
+| Run a local model without an API key | [Docker Compose with Ollama](docs/getting-started.md#install-with-ollama) |
+| Install on a NAS | [Unraid](deploy/unraid/README.md) or [TrueNAS SCALE](deploy/truenas/README.md) |
+| Work on Shipmate's source code | [Development setup](#develop) |
 
-```bash
-docker run -d --name shipmate --restart unless-stopped -p 3000:3000 \
-  -v shipmate-data:/data -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/addison16/shipmate:latest
+### One Docker container
+
+Paste this single line into a terminal or PowerShell on the computer running Docker.
+
+```sh
+docker run -d --name shipmate --restart unless-stopped -p 127.0.0.1:3000:3000 -v shipmate-data:/data ghcr.io/addison16/shipmate:latest
 ```
 
-1. Open <http://localhost:3000> (or `http://<your server's IP>:3000`). The first visit creates
-   the owner account.
-2. The setup guide walks you through connecting an AI, naming your Assistant, your household,
-   starter agents, notifications and chat apps. Every step can be skipped and done later.
-3. Say hello in **Chat**.
+Open [localhost:3000](http://localhost:3000) **on that computer** and create the first
+owner account. This starts Shipmate with its built-in database. The `shipmate-data` volume
+keeps your settings, chats, and files when you replace the container.
 
-Everything lives in the `shipmate-data` volume. The Docker socket is optional: it lets
-Projects run code in sandboxes and lets the Health page update Shipmate for you. Leave it out
-to keep both off.
+This command binds to the host's loopback address and leaves out the Docker socket.
+For a remote server, phone access, project sandboxes, or a different port, see the
+[setup guide](docs/getting-started.md#access-from-another-device).
 
-**Using it from outside your home?** Put it behind a reverse proxy with https and set
-`SHIPMATE_URL` to that address. See [docs/reverse-proxy.md](docs/reverse-proxy.md).
+## Connect a model
 
-**Prefer Docker Compose?** It runs Postgres in its own container and has optional local model
-and voice services:
+In **Connect an AI model**, pick one way to start. You can add more later in
+**Settings → Models and providers**. Shipmate needs a connected model to answer.
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/Addison16/ShipMate/main/docker-compose.yml
-docker compose up -d                          # add --profile local-ai for a bundled Ollama
-```
+| What you have | What to choose |
+| --- | --- |
+| Bundled Ollama | **Run it here** → **Use this model** after the download finishes |
+| A running Ollama, LM Studio, llama.cpp, vLLM, or another compatible server | [Connect an existing model server](docs/getting-started.md#connect-an-existing-model-server) using its address and model ID |
+| An OpenRouter key | **API key** → **OpenRouter**. Choose `openrouter/free` to let the free router pick a model, or select a specific model. [Routing and limits](docs/models-and-engines.md#openrouter) |
+| An OpenAI, Anthropic, Google, or xAI key | **API key** → your provider. Check [usage and spending caps](docs/usage-and-costs.md) before sharing access. |
+| A subscription or CLI login | **ChatGPT plan** or **Claude subscription** during setup. See [supported sign-ins](docs/models-and-engines.md#signing-in-to-a-plan) for Codex, Cursor, and Gemini CLI. |
 
-**No API key?** `docker compose --profile local-ai up -d` runs a small model on your own
-machine. See [docs/local-models.md](docs/local-models.md).
+Select a default model in **Settings → General**. Pick one with tool support if you want
+the Assistant to search, read files, update lists, or hand off work.
 
-**Install the app on your phone:** open Shipmate in the browser and use **Add to Home Screen**
-(iPhone, Android) or **Install app** (desktop). This needs https, or `localhost`.
+**Check permissions before adding integrations.** The Assistant starts with
+[Full access](docs/agents.md#full-access) on the Shipmate and Claude Code engines. It can
+run its own tools without asking first. Turn that off in the Assistant's **Settings**
+to choose its tools and approvals individually.
 
-### Versions and updates
+## Your first chat
 
-Images are tagged `ghcr.io/addison16/shipmate:0.5.0`, `:0.5` and `:latest`; `:edge` follows
-`main`. Pin a version tag to choose when you upgrade. Upgrading is pulling the new image and
-restarting: database updates run on start. **Settings → Health and updates** tells you when a
-new release is out and can update in one click. See
-[docs/health-and-updates.md](docs/health-and-updates.md).
+Open **Chat**, choose **Assistant**, and try one of these.
+
+| Try this | What to look for |
+| --- | --- |
+| “Make a three-item checklist for a weekend trip.” | A reply confirms your model connection. |
+| “Create a list called Weekend trip and add a charger, water bottle, and raincoat.” | Open **Lists** to check what changed. |
+| “Find the start time in Workshop.pdf. Give me the PDF page and quote the line.” | First upload the file under **Settings → Documents**. Check the answer against the cited page. |
+| “Every Friday at 4 PM, remind me to review my open tasks.” | Check the schedule in **Routines** and turn on [notifications](docs/phone.md#push-notifications) for your device. |
+
+### Follow a reply
+
+The [live status](docs/chat.md#while-you-wait) shows what an agent is doing. For example,
+while a local model checks the workshop guide, you might see the following.
+
+> **Assistant** · Reviewing the answer · 8s
+>
+> Memory checked · Documents searched
+
+When you use OpenRouter, look under the agent's name for the model and the route.
+In the example `demo/atlas:free via openrouter/free`, the first ID is the model that
+answered. The router can choose a different one for the next message.
+
+## What it does
+
+| Feature | How to use it |
+| --- | --- |
+| [Chat and files](docs/chat.md) | Attach photos and PDFs, queue follow-ups, edit or retry messages, save prompts, import chats, or share a read-only snapshot. |
+| [Local reasoning](docs/local-models.md#planning-and-checking-answers) | Start with one model. Auto can break down complex tasks, check a draft, and try one correction. Choose a second reviewer or a free OpenRouter route if you want one. |
+| [Memory](docs/local-models.md#learning-from-confirmed-fixes) | Reply **That worked** directly after an eligible local answer to save a confirmed fix. Inspect or delete it in the agent's Memory. |
+| [Research](docs/documents-and-web-search.md) | Search saved manuals and public pages, read searchable PDFs, and ask for page references. |
+| [Agents](docs/agents.md) and [background tasks](docs/background-tasks.md) | Add a starter agent, give it a model, skills, and tools, then hand it a job. Follow its task card while you keep chatting. |
+| [Lists and routines](docs/routines-and-lists.md) | Manage shared lists, build a daily briefing, or run jobs on a schedule or trigger. |
+| [Projects](docs/shipyard.md) | Work on a local project or connect GitHub. Assign an issue, follow a draft pull request through CI, and optionally have a second agent review it. You decide when to merge. |
+| [Phone and voice](docs/phone.md) | Add Shipmate to your home screen, talk hands-free, and respond to approval requests from notifications. |
+| [Integrations](docs/discord-telegram-slack.md) | Chat through Discord, Telegram, or Slack. Connect [Google Workspace](docs/google-workspace.md), [MCP tools](docs/agents.md#tools-mcp-servers-and-skills), [Siri Shortcuts, or Home Assistant](docs/other-apps.md). |
+| [Apps in chat](docs/chat-apps.md) | Ask for a calculator, tracker, or small game and open it in the reply. Share an app with its own link. |
+| [Accounts](docs/accounts-and-security.md) and [costs](docs/usage-and-costs.md) | Give people separate logins, start group or private chats, set caps, configure two-step sign-in, and back up the instance. |
+| [Customization](docs/custom-themes.md) | Change themes, add [agent pets](docs/pets.md), or switch from Assistant, Agents, and Chat to Captain, Crew, and Bridge. |
+
+### Running just one local model?
+
+Leave **Local reasoning** on **Auto** and **Reviewer for local chats** on **Same model · fresh
+context**. Eligible text chats on Ollama or OpenAI-compatible servers can plan, answer, and
+review in sequence. A second GPU is optional. Review can catch mistakes, but check important
+claims against the source.
+
+A [cloud reviewer](docs/local-models.md#choosing-a-reviewer) is opt-in. It receives the
+request, draft, and selected evidence. For local-only use, also check backup models,
+web search, and any external tools you connect.
+
+## Versions and updates
+
+- `:latest` tracks stable releases. To pin a version, take a [release tag](https://github.com/Addison16/ShipMate/tags)
+  and drop the leading `v` for the Docker tag. Images are built for Linux AMD64 and ARM64.
+- `:edge` follows successful builds of `main`. Features in [Unreleased](CHANGELOG.md#unreleased)
+  can appear here before the next stable tag. For example, [v0.5.8](https://github.com/Addison16/ShipMate/tree/v0.5.8)
+  predates live activity and model labels. It starts with **Learn confirmed solutions** off.
+  This revision defaults to on and respects saved choices.
+- Before updating, save a backup. [Follow the steps for your install](docs/getting-started.md#update-shipmate)
+  to replace the container and reuse your data. [Health and updates](docs/health-and-updates.md)
+  can also update supported installations.
 
 ## Docs
 
-| Start here | |
-| --- | --- |
-| [User guide](docs/README.md) | Every page of the docs, by topic |
-| [AI models and engines](docs/models-and-engines.md) | API keys, local models, ChatGPT, Claude, Cursor and Gemini plans, OpenRouter |
-| [Agents and the Assistant](docs/agents.md) | How the Assistant hands work out, agent settings, memory, skills, tools |
-| [Chatting](docs/chat.md) | Everything you can do in a chat |
-| [Configuration](docs/configuration.md) | Every environment variable and what is in `/data` |
+[All guides](docs/README.md) · [Troubleshooting](docs/getting-started.md#troubleshooting) ·
+[Configuration](docs/configuration.md) · [Reverse proxies](docs/reverse-proxy.md) ·
+[Sandbox options](docs/vm-sandboxes.md) · [Backup models](docs/models-and-engines.md#backup-models)
 
 ## Develop
 
-```bash
-pnpm install
-docker compose -f docker-compose.dev.yml up -d   # Postgres on 5432
-cp .env.example .env
-pnpm db:migrate
-pnpm dev                                          # server on 3000, web on 5173
+From a fresh clone with Node.js 22, pnpm 10.28.0, and Docker Compose, run these commands
+in a POSIX shell. The development database uses port 5432.
+
+```sh
+pnpm install --frozen-lockfile
+docker compose -f docker-compose.dev.yml up -d
+export DATABASE_URL=postgres://shipmate:shipmate@localhost:5432/shipmate
+export SHIPMATE_DATA_DIR="$PWD/data"
+export SHIPMATE_URL=http://localhost:5173
+pnpm dev
 ```
 
-`pnpm check` (build, lint, test) is what CI runs. Workspace packages resolve through their
-`dist` folders, so run `pnpm build` once after pulling changes to `packages/*`. The design is
-in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md).
+Open [localhost:5173](http://localhost:5173). Vite proxies requests to the server on port 3000.
+The server applies migrations on startup. See [.env.example](.env.example) for optional settings.
+Run `pnpm check` and `pnpm typecheck` before contributing. Server integration tests **wipe**
+`TEST_DATABASE_URL`, so only use a disposable database for them.
+
+Built on the [Pi agent harness](https://pi.dev). See the [architecture and build plan](docs/BUILD_PLAN.md).
 
 ## License
 
-You can use, modify, self-host and distribute Shipmate for personal or commercial purposes
-under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and
-[CONTRIBUTING.md](CONTRIBUTING.md) for the contributor agreement.
-
-For earlier releases, check the license included with that version. Third-party software
-and services remain subject to their own terms.
-
-Shipmate runs the official, unmodified Claude Code, Codex, Cursor and Gemini command-line apps
-for subscription plans, signed in by you. It never copies or reuses their logins.
+This revision is licensed under the [Apache License, Version 2.0](LICENSE). See
+[NOTICE](NOTICE) and the [contributor agreement](CONTRIBUTING.md). For an older release,
+check the license included with that tag.

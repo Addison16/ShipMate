@@ -1,7 +1,9 @@
 # Shipmate user guide
 
-Everything Shipmate can do, by topic. New here? Start with the [README](../README.md) to install
-it, then read **Using Shipmate** top to bottom.
+New here? [Choose an install](../README.md#quick-start), [connect a model](../README.md#connect-a-model),
+and [send your first message](../README.md#your-first-chat). The
+[setup guide](getting-started.md) covers Ollama, existing model servers, remote access,
+updates, and troubleshooting.
 
 The app's words depend on your style. The plain style (the default) says Assistant, Agents,
 Chat, Routines and Projects; the ship style says Captain, Crew, Bridge, Watches and Shipyard.
@@ -10,7 +12,8 @@ These docs use the plain words.
 ## Using Shipmate
 
 - [chat.md](chat.md): everything you can do in a chat: files, voice, private and group chats,
-  share links, saved prompts, importing from ChatGPT and Claude.
+  share links, saved prompts, importing from ChatGPT and Claude. See [live activity](chat.md#while-you-wait)
+  for the current step and the model behind an OpenRouter reply.
 - [agents.md](agents.md): the Assistant and the agents it hands work to: starter agents,
   settings, memory, tools, MCP servers, skills, questions and approvals, helper agents.
 - [background-tasks.md](background-tasks.md): how the Assistant hands jobs over, keeps
@@ -38,7 +41,8 @@ These docs use the plain words.
 
 - [models-and-engines.md](models-and-engines.md): API keys, local models, ChatGPT, Claude,
   Cursor and Gemini plans, the five engines, OpenRouter, context size and pictures.
-- [local-models.md](local-models.md): run models on your own hardware with the bundled Ollama.
+- [Local models](local-models.md) covers Ollama, task planning, model selection, answer review,
+  research, and learning from confirmed fixes.
 - [usage-and-costs.md](usage-and-costs.md): usage limits, costs and spending caps.
 - [google-workspace.md](google-workspace.md): connect Gmail, Calendar and Drive.
 

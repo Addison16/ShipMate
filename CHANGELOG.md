@@ -6,6 +6,14 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Live chat activity.** Follow memory and document lookups, tool calls, local planning,
+  answer reviews, corrections, and retries alongside an elapsed timer. Reopening a chat
+  restores its current step. [See the indicators](docs/chat.md#while-you-wait).
+- **OpenRouter model labels.** Each new reply keeps the model reported for the final call
+  alongside the selected route. If OpenRouter reviews a local answer, the reviewer appears
+  separately on the Review chip. [See the routing guide](docs/models-and-engines.md#openrouter).
+- **Learning from confirmed fixes** starts enabled for eligible local chats. Previous choices
+  are preserved. [Learn how to confirm a fix or turn it off](docs/local-models.md#learning-from-confirmed-fixes).
 - **Apache License 2.0.** Shipmate now permits personal and commercial use under the
   [Apache License, Version 2.0](LICENSE). Docker images include `/app/LICENSE` and
   `/app/NOTICE`. Earlier releases retain their original licensing information.

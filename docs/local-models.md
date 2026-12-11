@@ -6,6 +6,9 @@ is off until you ask for it.
 
 ## One command
 
+For a new install, first [download and review the Compose file](getting-started.md#install-with-ollama).
+If you already have the file and configured its ports and volumes, run this from its folder.
+
 ```bash
 docker compose --profile local-ai up -d
 ```

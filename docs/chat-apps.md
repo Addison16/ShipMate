@@ -13,6 +13,29 @@ that remembers my checks", and the reply shows an app card. Tap **Open** to use 
 - If the app breaks, a red bar shows the error. **Fix it** puts the error in the message box
   for the agent.
 
+## Planning and debugging
+
+Try **Make a game where I tap falling stars, save my best score and restart after three misses.**
+Agents get instructions to plan the controls, screens and saved state, then check the main
+interaction, edge cases and restart before delivery.
+
+- **Plan** appears on recognized app requests when a local model uses Auto or Thorough.
+  If the planner returns an unusable checklist, the agent gets a short built-in one.
+- **App check** inspects app code in chat replies and file builds. It catches common
+  syntax errors, missing scripts and stylesheets, and imports that cannot load offline.
+  Open the check for details. An app with several code blocks can have an error in a later block.
+- **Repair** can appear once on a completed local draft. Shipmate asks the answering
+  model for a correction without giving it tools. A replacement must keep each app and
+  its title, pass the code checks and receive a fresh review. If that fails, the original
+  draft is marked **Unverified**. If the reply was cut off, use **Continue**.
+- With local reasoning **Off**, a cloud provider or a CLI engine, the static check still
+  appears for app replies without making an extra model call.
+
+The checker reads the code without running it. For the example above, open the game, tap
+a star, miss three, restart, and reload to check the best score. A passing code check
+cannot establish that the scoring, controls or saved progress work. Use **Fix it** for
+runtime errors and **Change…** to describe behavior you want corrected.
+
 ## Apps keep running
 
 Close an app's panel, switch chats or go to another page of Shipmate, and the app keeps going:
@@ -61,6 +84,11 @@ A big game or app does not fit in one reply: it gets cut off. For those, the age
 as files in its working folder (an `index.html` with its scripts, styles, pictures and sounds next
 to it) and calls `publish_app` with the folder. The app then shows on the reply like any other,
 with the same Open, versions, Code and Share.
+
+The agent can call `publish_app` with `checkOnly: true` to build and check the folder without
+creating an app, version or link. Publishing checks the current files again. If a required
+script is missing or broken, the agent gets the error and can fix the files and retry.
+A failed check leaves the previous version alone.
 
 - Shipmate puts the files together into one page: scripts and styles are written into it (ES
   modules, JSX and TypeScript are bundled), pictures, sounds and fonts go inside, and files the

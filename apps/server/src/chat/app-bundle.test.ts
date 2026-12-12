@@ -23,6 +23,39 @@ describe("apps written as files", () => {
     await expect(bundleApp("app2", opts)).rejects.toThrow(/outside your working folder/);
   });
 
+  it.each([
+    ['<script src="missing.js"></script>', /missing.js/],
+    ['<link rel="stylesheet" href="game.css">', /game.css/],
+    ['<img src="player.png">', /player.png/],
+    ["<script>const invalid = ;</script>", /syntax/],
+    ['<script type="module">import "https://example.com/code.js"</script>', /offline/],
+    ['<script type="module">let broken=;</script>', /could not be put together/],
+    ['<script src=".hidden.js"></script>', /unavailable/],
+    ['<script src="dir"></script>', /unavailable/],
+  ] as const)("rejects an incomplete offline build containing %s", async (html, error) => {
+    const { root, opts } = folder();
+    writeFileSync(join(root, "index.html"), html);
+    writeFileSync(join(root, ".hidden.js"), "hidden()");
+    mkdirSync(join(root, "dir"));
+    await expect(bundleApp("index.html", opts)).rejects.toThrow(error);
+  });
+
+  it("keeps inert data and embeds a media reference in the correct attribute", async () => {
+    const { root, opts } = folder();
+    const inert =
+      '<!-- <script src="no.js"></script> --><script type="application/json">{"outside":false}</script>';
+    writeFileSync(
+      join(root, "index.html"),
+      inert +
+        '<img alt="a &amp; b.png" src="a &amp; b.png"><script data-src="old.js">start()</script>',
+    );
+    writeFileSync(join(root, "a & b.png"), "test");
+    const result = await bundleApp("index.html", opts);
+    expect(result.html).toContain(inert);
+    expect(result.html).toContain('<img alt="a &amp; b.png" src="data:image/png;base64,');
+    expect(result.html).toContain("start()");
+  });
+
   it("runs deferred scripts after the page, in order", async () => {
     const { root, opts } = folder();
     mkdirSync(join(root, "app"));

@@ -95,6 +95,14 @@ After three blocked repeats or 32 lookups it asks the model to finish with the a
 evidence. It never retries a write or command automatically. Extra model calls run
 sequentially, each with a 60-second timeout, and count toward usage.
 
+### Building an app or game
+
+In Auto, even a short request like “Make me a game” gets a plan. File and publishing
+tools stay available when supported, permitted and within the context budget.
+Shipmate checks completed app code, can try one correction, and checks the replacement
+before showing it. The code check itself makes no model call. See
+[planning and debugging](chat-apps.md#planning-and-debugging) for what to test in the browser.
+
 ### Completing one function
 
 To try this, paste the following request into a local chat. Include the language
@@ -140,7 +148,7 @@ A local plan has two to five steps with a check for each. Shipmate records wheth
 observed a matching action, whether it failed or whether it is still pending. A tool
 returning successfully cannot establish that the whole job is complete. The reviewer
 can check the result against the request. Shipmate discards placeholder text, duplicate tasks
-and malformed plans. It leaves out the checklist guidance when there is no usable plan.
+and malformed plans. App builds use a built-in checklist when planning fails. Other tasks skip the missing checklist.
 Existing checks from a relevant follow-up remain available.
 
 In a personal chat, try **Continue** to revisit open checks from the last planned reply.

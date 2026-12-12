@@ -6,6 +6,11 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **App planning and debugging.** Local models plan short app and game requests,
+  then check completed drafts and can try one repair. File builds support a check
+  without publishing and run the checks again before creating a version.
+  [See the workflow](docs/chat-apps.md#planning-and-debugging).
+
 - **Local model fixes.** Short controls questions can use an HVAC profile or
   recent job context. Shipmate checks llama.cpp's chat template for tool support
   and trims tool definitions when they would leave too little room to reply.

@@ -4,6 +4,7 @@
  * Tailwind when it uses them, its JSX already turned into plain JavaScript, its saved data, and
  * a small helper that saves `localStorage` and shows errors with a "Fix it" button.
  */
+import { BABEL_SRC, REACT_SRC, TAILWIND_SRC } from "@shipmate/core";
 import tailwindUrl from "@tailwindcss/browser?url";
 import reactKitUrl from "../app-kit/react-kit.ts?worker&url";
 import { appSource, type ChatApp } from "./chat-apps.js";
@@ -129,11 +130,6 @@ show("This app tried to load "+(u||"something")+" from the internet. Apps run of
 window.__shipmateShowError=show;
 })();`;
 }
-
-const TAILWIND_SRC = /^https?:\/\/(cdn\.tailwindcss\.com|[^/]+\/(npm\/)?@tailwindcss\/browser)/i;
-const REACT_SRC =
-  /\/(react|react-dom)(@[^/]*)?\/(umd|dist|cjs)\/|\/react(-dom)?\/[\d.]+\/|\/(react|react-dom)(\.production|\.development)/i;
-const BABEL_SRC = /babel/i;
 
 /** Class names only Tailwind gives meaning to; a few of them mean the page was written for it. */
 const TAILWIND_CLASS =

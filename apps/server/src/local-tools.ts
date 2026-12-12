@@ -1,3 +1,5 @@
+import { appBuildRequest } from "@shipmate/core";
+
 /** A request projection, never a permission or registry change. */
 const groups: [RegExp, string][] = [
   [
@@ -35,6 +37,9 @@ const lookups = new Set([
 ]);
 export function toolsFor(request: string, research: boolean) {
   const tools = new Set(["ask_person", "expand_tools"]);
+  if (appBuildRequest(request))
+    for (const name of ["read", "write", "edit", "ls", "find", "grep", "bash", "publish_app"])
+      tools.add(name);
   for (const [matches, group] of groups) {
     if (!matches.test(request)) continue;
     if (group === "*") return;

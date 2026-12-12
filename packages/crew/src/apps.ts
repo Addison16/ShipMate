@@ -10,7 +10,12 @@ export interface AppHost {
    * Bundle the app at `path` (an HTML file, or a folder with index.html) and show it on the
    * reply. Returns what to tell the model.
    */
-  publish(input: { path: string; title?: string; link: AppLink }): Promise<string>;
+  publish(input: {
+    path: string;
+    title?: string;
+    link: AppLink;
+    checkOnly?: boolean;
+  }): Promise<string>;
 }
 
 /** Publishing an app the crew member wrote as files, so a big app does not have to fit in a reply. */
@@ -20,12 +25,18 @@ export function appTools(host: AppHost): ToolDefinition[] {
       name: "publish_app",
       label: "Publish app",
       description:
-        "Show an app or game you wrote as files on your reply, where the person opens and uses it like an app written in a code block. Use it for apps too big for one reply. `path`: the app's folder (with index.html) or its .html file, in your working folder. Its own .js, .css, images, sounds and JSON next to it are put inside it; ES modules, JSX and TypeScript are fine. It runs offline: nothing from the internet. Publish again with the same title after a change; it becomes the next version.",
+        "Check and publish an offline app or game from files in your working folder. Bundles scripts, styles, images, sounds and JSON. Supports ES modules, JSX and TypeScript. Use checkOnly to debug without publishing. Fix reported problems and check again. Publish with the same title for a new version.",
       promptSnippet: "publish_app: show an app you wrote as files on your reply",
       parameters: Type.Object({
         path: Type.String({
           description: "the app's folder (holding index.html) or its .html file",
         }),
+        checkOnly: Type.Optional(
+          Type.Boolean({
+            description:
+              "Check this build without creating an app, version or link. Omit to check and publish.",
+          }),
+        ),
         title: Type.Optional(
           Type.String({
             description: "short name of the app; defaults to the page's <title>",
@@ -42,6 +53,7 @@ export function appTools(host: AppHost): ToolDefinition[] {
       async execute(_id, p) {
         const text = await host.publish({
           path: p.path.trim(),
+          ...(p.checkOnly ? { checkOnly: true } : {}),
           ...(p.title?.trim() ? { title: p.title.trim().slice(0, 80) } : {}),
           link: p.link ?? "none",
         });

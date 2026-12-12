@@ -2,6 +2,7 @@
  * A small markdown-lite parser that produces a plain AST. The renderer turns it into React
  * elements, so text is always escaped by React and no HTML from messages is ever injected.
  */
+import { FENCE_RE, readFence } from "@shipmate/core";
 
 export type Inline =
   | { t: "text"; text: string }
@@ -84,7 +85,6 @@ export function parseInline(src: string): Inline[] {
   return out;
 }
 
-const FENCE_RE = /^\s{0,3}(```+|~~~+)\s*([\w+-]*)\s*$/;
 const UL_RE = /^\s{0,3}[-*+]\s+(.*)$/;
 const OL_RE = /^\s{0,3}(\d{1,9})[.)]\s+(.*)$/;
 const H_RE = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -143,21 +143,9 @@ export function parseMarkdown(src: string): Block[] {
     const fence = FENCE_RE.exec(line);
     if (fence) {
       flush();
-      const marker = fence[1] ?? "```";
-      const body: string[] = [];
-      i++;
-      while (i < lines.length && !(lines[i] ?? "").trim().startsWith(marker)) {
-        body.push(lines[i] ?? "");
-        i++;
-      }
-      const open = i >= lines.length;
-      i++; // closing fence (or end of input while streaming)
-      blocks.push({
-        t: "code",
-        lang: fence[2] ?? "",
-        text: body.join("\n"),
-        ...(open ? { open: true } : {}),
-      });
+      const { lang, text, open, next } = readFence(lines, i, fence);
+      i = next;
+      blocks.push({ t: "code", lang, text, ...(open ? { open: true } : {}) });
       continue;
     }
     if (!line.trim()) {

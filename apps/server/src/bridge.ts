@@ -92,6 +92,7 @@ import {
 import { accessSummary } from "./access-summary.js";
 import { HttpError, type UserRow } from "./auth.js";
 import { AppBundleError, bundleApp } from "./chat/app-bundle.js";
+import { appProblem, replyApps } from "./chat/app-check.js";
 import { chatTitle } from "./chat/title.js";
 import { chatOpenTo } from "./chat-access.js";
 import {
@@ -194,15 +195,13 @@ const APP_SURFACES = new Set(["web", "task", "watch"]);
 export const APPS_NOTE = [
   "## Apps in the chat",
   "",
-  "When someone asks for an app, game, calculator, tracker, quiz, chart or other interactive page, put the whole app in one code block. Shipmate shows it as an app they can open and use beside the chat.",
-  "- Either a complete HTML page in an `html` block, with its CSS and JavaScript inside it and a short `<title>`,",
-  '- or a React component in a `jsx` block: `export default function App()`, importing only from "react", with a first line like `// Title: Habit tracker`.',
-  "- It runs offline in a locked frame: no internet, no fetch, no scripts, fonts or pictures from other sites (draw with SVG, canvas or emoji). Tailwind classes and React are built in. `localStorage` works and is kept on the person's device.",
-  "- Save progress to `localStorage` as it changes (scores, the state of a game, what was typed), and load it on start, so the app picks up where it left off after the page is closed.",
-  "- To change an app, send the whole new block again with the same title; it becomes the next version. Never send only the changed part.",
-  "- Keep the words around it short; do not repeat the code.",
-  "- A bigger app (a game, many screens, pictures or sounds, over about 400 lines): do not squeeze it into a reply and never say it is too big. Write it as files in your working folder (index.html with its .js, .css, pictures and sounds next to it; ES modules and JSX are fine), then call `publish_app` with that folder. It shows on your reply like any app. After a change, publish again with the same title.",
-  '- When they want the app on its own page, to share it or add it to their phone\'s Home Screen, give `publish_app` `link: "members"` (only people signed in here) or `link: "anyone"`.',
+  "Follow these steps when building or changing a chat app, game, calculator, tracker, quiz or interactive page.",
+  "1. Plan the main flow, controls, data, layout and observable success checks before coding. For games include the play loop, win/loss and restart. Ask only about consequential missing choices.",
+  "2. Build a complete offline app. For a small app use one `html` block with <title>, CSS and scripts inside, or a `jsx` block with // Title: Name and export default function App(). React and Tailwind are built in. No network. Use local assets, SVG or canvas. Save progress to localStorage and restore on startup.",
+  "For a large app, use index.html with local scripts, styles and assets if file tools are permitted. Use `publish_app` with the folder and `checkOnly: true` to check without publishing. If tools are unavailable, use a self-contained block.",
+  "3. Debug before delivery. Check startup, imports, main actions, invalid input, touch and keyboard controls, reload and restart. Fix issues and recheck. Distinguish static checks from tests actually run. Never claim a playtest without one.",
+  "4. Deliver the complete block or call `publish_app` without checkOnly. If publishing fails, fix the reported issue and retry. Keep the same title for changes. Keep commentary short, mention remaining limits, and never paste a published app again.",
+  'Only add a link if asked for a separate page, sharing or a Home Screen shortcut. Use link: "members" for signed-in users or "anyone" for anyone with the link.',
 ].join("\n");
 
 /** Memory tools that write; a private chat does not get them. */
@@ -2389,7 +2388,7 @@ export class Bridge {
       : undefined;
     const app: AppHost | undefined = APP_SURFACES.has(conv.surface)
       ? {
-          publish: async ({ path, title, link }) => {
+          publish: async ({ path, title, link, checkOnly }) => {
             // Where the crew member's files are: the Shipyard project, its CLI folder, its own.
             const workspace =
               conv.projectId && this.#workspaces
@@ -2403,17 +2402,28 @@ export class Bridge {
             const roots = [workspace, folder.dir].filter((d): d is string => !!d);
             let made: Awaited<ReturnType<typeof bundleApp>>;
             try {
-              made = await bundleApp(local, {
-                bases: [workspace, join(folder.dir, CLI_WORKDIR), folder.dir].filter(
-                  (d): d is string => !!d,
-                ),
-                roots,
-                maxChars: (await this.publishedApps.sizeLimitMb()) * 1_000_000,
-              });
+              made = await this.#appCheck(
+                conv.id,
+                stream,
+                async () =>
+                  bundleApp(local, {
+                    bases: [workspace, join(folder.dir, CLI_WORKDIR), folder.dir].filter(
+                      (d): d is string => !!d,
+                    ),
+                    roots,
+                    maxChars: (await this.publishedApps.sizeLimitMb()) * 1_000_000,
+                  }),
+                checkOnly
+                  ? "Bundle checked. No version or link created."
+                  : "Bundle and static code checks passed.",
+              );
             } catch (err) {
-              if (err instanceof AppBundleError) return `The app was not published: ${err.message}`;
+              if (err instanceof AppBundleError)
+                return `The app was not published: ${err.message} Fix the problem, then call publish_app again.`;
               throw err;
             }
+            if (checkOnly)
+              return "Bundle and static code checks passed. The app was not run. No app, version or link was created. After debugging, call publish_app without checkOnly to deliver it.";
             if (stream.apps.length >= MAX_APPS_PER_REPLY) {
               return `Only ${MAX_APPS_PER_REPLY} apps fit on one reply. Publish the rest in your next reply.`;
             }
@@ -2791,6 +2801,11 @@ export class Bridge {
         await this.#checkCap(user, slug);
       };
       local = new LocalTurn(options.request, effort, {
+        appSurface: !!app,
+        checkApps: async (text, apps, original) => {
+          stream.checkedText = text.trim();
+          return this.#appCheck(conv.id, stream, () => appProblem(apps, original));
+        },
         runtime: this.deps.providers.runtime,
         model: active,
         prior: options.prior,
@@ -3303,11 +3318,58 @@ export class Bridge {
     return stream;
   }
 
+  /** Emit static checks separately from model reviews, and keep the result on the reply. */
+  async #appCheck<T>(
+    conversationId: string,
+    stream: Stream,
+    check: () => Promise<T>,
+    success = "Static code checks passed. The app was not run.",
+  ): Promise<T> {
+    const event = {
+      type: "tool",
+      toolName: "app_check",
+      toolCallId: randomUUID(),
+      conversationId,
+      streamId: stream.id,
+    } as const;
+    this.emit(stream.userId, {
+      ...event,
+      phase: "start",
+      summary: "Checking app code and offline files",
+    });
+    let issue: string | undefined;
+    try {
+      const result = await check();
+      if (typeof result === "string") issue = result;
+      return result;
+    } catch (error) {
+      issue = error instanceof AppBundleError ? error.message : "The app check could not finish.";
+      throw error;
+    } finally {
+      const pass = {
+        toolName: event.toolName,
+        summary: issue?.slice(0, 300) || success,
+        isError: !!issue,
+      };
+      stream.passes ??= [];
+      stream.passes.push(pass);
+      this.emit(stream.userId, { ...event, ...pass, phase: "end" });
+    }
+  }
+
   async #closeStream(conv: ConversationRow, crewMemberId: string, stream: Stream) {
     if (stream.closed) return;
     stream.closed = true;
-    this.emit(stream.userId, { type: "stream_end", conversationId: conv.id, streamId: stream.id });
     const content = stream.text.trim();
+    // CLI, cloud, reasoning-off and unanticipated app replies still get a final static check.
+    if (APP_SURFACES.has(conv.surface) && content !== stream.checkedText) {
+      const apps = replyApps(content);
+      if (apps.length) {
+        const issue = await this.#appCheck(conv.id, stream, () => appProblem(apps));
+        if (issue) delete stream.solutionFor;
+      }
+    }
+    this.emit(stream.userId, { type: "stream_end", conversationId: conv.id, streamId: stream.id });
     if (!content && !stream.files.length && !stream.apps.length) return;
     const meta = {
       ...(stream.localProgress?.length ? { localProgress: stream.localProgress } : {}),
@@ -4161,6 +4223,7 @@ interface Stream {
   progress?: ReplyProgressDto;
   /** Persist which model performed each pass, never its plan or the review payload. */
   passes?: { toolName: string; summary: string; isError: boolean }[];
+  checkedText?: string;
   solutionFor?: string;
   localProgress?: Progress;
   /** Pictures shown on the reply (Codex's or Cursor's image tool). */

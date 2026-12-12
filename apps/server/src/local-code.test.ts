@@ -252,3 +252,47 @@ describe("standalone functions", () => {
     expect(stopped.calls).toHaveLength(0);
   });
 });
+
+describe("app repairs", () => {
+  const game = (script: string) =>
+    block(
+      `<!doctype html><title>Tap</title><button>Tap</button><script>${script}</script>`,
+      "html",
+    );
+  const original = game("const n=;");
+  const request = "Make a game";
+  it("does not spend another model call on a valid simple app or a clarification", async () => {
+    for (const answer of [game("let n=0"), "Which controls should it use?"]) {
+      const { turn, calls } = setup(request);
+      expect(await turn.review(answer)).toBeUndefined();
+      expect(calls).toHaveLength(0);
+    }
+  });
+  it.each([
+    "Here it is",
+    game("let n=0").replace("Tap", "Other"),
+    game("let ; = 2"),
+    block("<html><title>Tap</title></html>", "html"),
+  ])("keeps the original when a repair loses or breaks the game", async (badRepair) => {
+    const { turn, calls } = setup(request, [reply(badRepair), reply("YES")]);
+    const result = await turn.review(original);
+    expect(result).toContain("Unverified draft");
+    expect(result).toContain(original);
+    expect(calls).toHaveLength(1);
+    expect(turn.unresolved).toBe(true);
+  });
+  it("requires a fresh verdict, respects the cap and never runs tools from a repair", async () => {
+    const refused = setup(request, [reply(game("let n=0")), reply("NO")]);
+    expect(await refused.turn.review(original)).toContain("Unverified draft");
+    expect(refused.reviewer).not.toHaveBeenCalled();
+    const capped = setup(request);
+    capped.checkCap.mockRejectedValue(new Error("cap"));
+    expect(await capped.turn.review(original)).toContain("Unverified draft");
+    expect(capped.calls).toHaveLength(0);
+    const tool = setup(request, [reply(fauxToolCall("publish_app", { path: "game" }))]);
+    expect(await tool.turn.review(original)).toContain("Unverified draft");
+    expect(tool.calls).toHaveLength(1);
+    expect(tool.calls[0]?.tools).toBeUndefined();
+    expect(await tool.turn.review(original)).toBeUndefined();
+  });
+});

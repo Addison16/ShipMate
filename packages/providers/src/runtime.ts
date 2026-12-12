@@ -161,7 +161,29 @@ export async function probeModels(
   return (await probeServer(baseUrl, apiKey, fetchImpl)).models;
 }
 
+export interface LocalCapabilities {
+  tools?: boolean;
+  thinking?: boolean;
+}
+
+/** Only trust explicit flags or a model server's completion capability list.
+ * An unknown tool capability preserves the existing OpenAI-compatible behavior. */
+export function capabilitiesOf(model: unknown): LocalCapabilities | undefined {
+  if (!model || typeof model !== "object") return;
+  const m = model as Record<string, unknown>;
+  const caps = m.capabilities;
+  const flags: LocalCapabilities = {};
+  if (Array.isArray(caps)) {
+    if (caps.includes("tools") || caps.includes("completion")) flags.tools = caps.includes("tools");
+    if (caps.includes("thinking")) flags.thinking = true;
+  }
+  if (typeof m.supports_tools === "boolean") flags.tools = m.supports_tools;
+  if (typeof m.supports_reasoning === "boolean") flags.thinking = m.supports_reasoning;
+  if (Object.keys(flags).length) return flags;
+}
+
 export interface ServerProbe {
+  capabilities?: Record<string, LocalCapabilities>;
   models: string[];
   /** Context size per model id, for the models the server said it for. */
   contexts: Record<string, number>;
@@ -193,10 +215,13 @@ export async function probeServer(
   const trained: Record<string, number> = {};
   const vision: Record<string, boolean> = {};
   const ids: string[] = [];
+  const capabilities: Record<string, LocalCapabilities> = Object.create(null);
   for (const m of [...(body.data ?? []), ...(body.models ?? [])]) {
     const id = modelId(m);
     if (!id) continue;
     ids.push(id);
+    const flags = capabilitiesOf(m);
+    if (flags) capabilities[id] = flags;
     const ctx = contextOf(m);
     if (ctx) contexts[id] = ctx;
     const train = trainedContextOf(m);
@@ -220,13 +245,18 @@ export async function probeServer(
   }
   const unknown = models.filter((id) => vision[id] === undefined);
   if (unknown.length) {
-    const extra = await probeExtraVision(base, headers, unknown, fetchImpl);
+    const extra = await probeExtraVision(base, headers, unknown, fetchImpl, capabilities);
     for (const id of unknown) {
       const sees = extra.byModel[id] ?? (models.length === 1 ? extra.server : undefined);
       if (sees !== undefined) vision[id] = sees;
     }
   }
-  return { models, contexts, vision };
+  return {
+    models,
+    contexts,
+    vision,
+    ...(Object.keys(capabilities).length ? { capabilities } : {}),
+  };
 }
 
 /**
@@ -260,6 +290,7 @@ async function probeExtraVision(
   headers: Record<string, string>,
   ids: string[],
   fetchImpl: typeof fetch,
+  capabilities: Record<string, LocalCapabilities>,
 ): Promise<{ byModel: Record<string, boolean>; server?: boolean }> {
   const root = base.replace(/\/v1$/, "");
   const call = async (url: string, body?: unknown): Promise<unknown> => {
@@ -293,6 +324,8 @@ async function probeExtraVision(
   }
   shown.forEach((info, i) => {
     const id = ids[i];
+    const flags = capabilitiesOf(info);
+    if (id && flags) capabilities[id] = flags;
     const sees = visionOf(info);
     if (id && sees !== undefined) byModel[id] = sees;
   });

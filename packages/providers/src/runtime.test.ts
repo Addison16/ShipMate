@@ -248,4 +248,20 @@ describe("probeServer", () => {
     }) as unknown as typeof fetch;
     expect((await probeServer("http://x/v1", null, fake)).vision).toEqual({});
   });
+
+  it("recognizes explicit thinking and tool support without guessing from names", async () => {
+    const fake = server({
+      "http://x/v1/models": {
+        data: [
+          { id: "one", capabilities: ["completion", "thinking", "tools"] },
+          { id: "two", capabilities: ["completion"] },
+          { id: "think-vision-tools", context_length: 4096 },
+        ],
+      },
+    }) as unknown as typeof fetch;
+    expect((await probeServer("http://x/v1", null, fake)).capabilities).toEqual({
+      one: { thinking: true, tools: true },
+      two: { tools: false },
+    });
+  });
 });

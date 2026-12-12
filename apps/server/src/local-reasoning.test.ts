@@ -3,7 +3,7 @@ import { usageEvents, users } from "@shipmate/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { UserRow } from "./auth.js";
-import { effortFor, parseVerdict, TurnEvidence } from "./local-reasoning.js";
+import { effortFor, LocalTurn, parseVerdict, TurnEvidence } from "./local-reasoning.js";
 import { TEST_DATABASE_URL, testApp, tinyPdf } from "./testing.js";
 
 const plan = JSON.stringify({
@@ -606,4 +606,296 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       expect(t.faux.state.callCount - before).toBe(phase === "planning" ? 1 : 4);
     },
   );
+
+  it("keeps tool selection temporary, expands on demand and restores the full cloud set", async () => {
+    const id = await create();
+    const tools: string[][] = [];
+    function capture(ctx: unknown) {
+      const all = (ctx as { messages: { toolsAdded?: { name: string }[] }[] }).messages;
+      tools.push(all.flatMap((m) => m.toolsAdded?.map((t) => t.name) ?? []));
+    }
+    t.faux.setResponses([
+      (ctx) => {
+        capture(ctx);
+        return reply(fauxToolCall("expand_tools", {}));
+      },
+      (ctx) => {
+        capture(ctx);
+        return reply("Building automation system.");
+      },
+      (ctx) => {
+        capture(ctx);
+        return reply("Hi");
+      },
+      (ctx) => {
+        capture(ctx);
+        return reply("Hello");
+      },
+    ]);
+    await send(id, "What does BAS stand for?");
+    await send(id, "Hello");
+    local = false;
+    try {
+      await send(id, "Hi");
+    } finally {
+      local = true;
+    }
+    expect(tools[0]).toContain("expand_tools");
+    expect(tools[0]?.length).toBeLessThan(10);
+    expect(tools[1]).toContain("make_pet");
+    expect(tools[2]).not.toContain("make_pet");
+    expect(tools[3]).toContain("make_pet");
+    expect(tools[3]).not.toContain("expand_tools");
+  });
+
+  it("blocks repeated failed reads even on direct turns and rejects unsupported success", async () => {
+    const spy = vi.spyOn(t.app.services.documents, "read");
+    const id = await create();
+    const read = () => reply(fauxToolCall("read_document", { document: "missing_file.pdf" }));
+    try {
+      t.faux.setResponses([
+        read(),
+        read(),
+        reply("I found it."),
+        reply("YES"),
+        reply("I couldn't find that file."),
+        reply("YES"),
+      ]);
+      expect(await send(id, "Where is it?")).toBe("I couldn't find that file.");
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("matches a revision before ranking and checks the cited row despite a YES", async () => {
+    for (const [name, data] of [
+      [
+        "Model-Z100.pdf",
+        tinyPdf("Z100 AV7 is 1 degree for revision A.", "Z100 AV7 is 2 degrees for revision B."),
+      ],
+      ["Model-Z200.pdf", tinyPdf("Z200 AV7 AV7 AV7 AV7", "Z200 AV7 AV7 AV7 AV7 AV7 AV7 AV7")],
+    ] as const)
+      await t.app.services.documents.add(owner, {
+        name,
+        data,
+        type: "application/pdf",
+        shared: false,
+      });
+    const id = await create();
+    let prompt = "";
+    const correct = "AV7 is 2 degrees. Model-Z100.pdf (PDF page 2)";
+    t.faux.setResponses([
+      reply(plan),
+      (ctx) => {
+        prompt = JSON.stringify(ctx);
+        return reply("AV7 is 99 degrees. Model-Z100.pdf (PDF page 2)");
+      },
+      reply("YES"),
+      reply(correct),
+      reply("YES"),
+    ]);
+    expect(await send(id, "Check the manual for Z100 AV7 revision B")).toBe(correct);
+    expect(prompt).toContain("Z100 AV7 is 2 degrees");
+    expect(prompt).not.toMatch(/Z200 AV7|Z100 AV7 is 1 degree/);
+    expect(await t.app.services.documents.search(owner, "Z100 AV7 revision C", 2, true)).toEqual(
+      [],
+    );
+  });
+
+  it("carries relevant reported failures and corrections to a follow-up but resets at a new job", async () => {
+    const id = await create();
+    let prior = "",
+      review = "",
+      next = "";
+    t.faux.setResponses([
+      reply("Noted."),
+      reply(plan),
+      reply("Noted."),
+      reply("YES"),
+      (ctx) => {
+        prior = JSON.stringify(ctx);
+        return reply(plan);
+      },
+      reply("Describe the symptom."),
+      (ctx) => {
+        review = JSON.stringify(ctx);
+        return reply("YES");
+      },
+      (ctx) => {
+        next = JSON.stringify(ctx);
+        return reply(plan);
+      },
+      reply("Describe the new job."),
+      reply("YES"),
+    ]);
+    await send(id, "My AAON controller reads 64 F.");
+    await send(id, "Correction, it reads 66 F and rebooting failed.");
+    await send(id, "It still shuts off");
+    expect(prior).toMatch(/64 F.*correction.*66 F/);
+    expect(review).toContain("rebooting failed");
+    await send(id, "New job. Diagnose this boiler.");
+    expect(next).not.toContain("AAON");
+  });
+
+  it("stores pending checks, resumes them on request and flags an unobserved action", async () => {
+    const id = await create();
+    const checklist = JSON.stringify({
+      steps: [
+        { task: "Run the tests", check: "Find a passing result" },
+        { task: "Read output", check: "Check diagnostics" },
+      ],
+    });
+    let next = "";
+    t.faux.setResponses([
+      reply(checklist),
+      reply("I ran them. Tests passed."),
+      reply("YES"),
+      reply("I could not run them."),
+      reply("YES"),
+      (ctx) => {
+        next = JSON.stringify(ctx);
+        return reply(plan);
+      },
+      reply("Waiting for input."),
+      reply("YES"),
+    ]);
+    expect(await send(id, "Run tests then summarize.")).toBe("I could not run them.");
+    await send(id, "Continue");
+    expect(next).toContain("Find a passing result");
+  });
+
+  it("reviews local images and PDF pages on the answering model, never the selected reviewer", async () => {
+    const reviewer = vi.spyOn(t.app.services.providers, "localReviewer");
+    await settings({ localReviewer: "faux/text-only" });
+    reviewer.mockClear();
+    try {
+      const id = await create();
+      const photo = await t.app.services.files.upload(owner.id, id, {
+        name: "plate.png",
+        type: "image/png",
+        data: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      });
+      const pdf = await t.app.services.files.upload(owner.id, id, {
+        name: "Attached.pdf",
+        type: "application/pdf",
+        data: tinyPdf("Cover", "AV7 equals 1 degree."),
+      });
+      let imageReview = "",
+        pdfReview = "";
+      t.faux.setResponses([
+        reply(plan),
+        reply("Unclear photo"),
+        (ctx) => {
+          imageReview = JSON.stringify(ctx);
+          return reply("YES");
+        },
+        reply(plan),
+        reply("AV7 equals 1 degree. Attached.pdf (PDF page 2)"),
+        (ctx) => {
+          pdfReview = JSON.stringify(ctx);
+          return reply("YES");
+        },
+      ]);
+      await t.app.services.bridge.send(owner, id, "Can you read it?", [photo.id]);
+      await t.app.services.bridge.send(owner, id, "Read the attached PDF for AV7", [pdf.id]);
+      expect(imageReview).toContain("image/png");
+      expect(pdfReview).toContain("AV7 equals 1 degree.");
+      expect(pdfReview).toContain("[PDF page 2]");
+      expect(reviewer).not.toHaveBeenCalled();
+      expect(await usage(id)).toEqual(Array(6).fill("faux/m"));
+    } finally {
+      reviewer.mockRestore();
+      await settings({ localReviewer: "" });
+    }
+  });
+
+  it("tries an unused real hit after a failed read, never an invented link", async () => {
+    const web = t.app.services.web;
+    const urls = ["https://example.com/notfound", "https://example.com/second.pdf"] as const;
+    const search = vi
+      .spyOn(web, "search")
+      .mockResolvedValue(urls.map((url) => ({ title: "Manual", url, snippet: "sample" })));
+    const read = vi.spyOn(web, "read").mockRejectedValueOnce(new Error("no page"));
+    const id = await create();
+    try {
+      const result = "See https://example.com/second.pdf#page=1";
+      t.faux.setResponses([
+        reply(plan),
+        reply(fauxToolCall("search_web", { query: "service guide" })),
+        reply(fauxToolCall("read_web_page", { url: urls[0] })),
+        reply(result),
+        reply("YES"),
+      ]);
+      expect(await send(id, "Research the service guide")).toBe(result);
+      expect(read.mock.calls.map((c) => c[0])).toEqual([urls[0], `${urls[1]}#page=1`]);
+    } finally {
+      search.mockRestore();
+      read.mockRestore();
+    }
+  });
+
+  it("remembers only the explicitly confirmed action and keeps it with its revision", async () => {
+    const memory = t.app.services.crew.memory(t.app.services.crew.captain().slug);
+    const question = "ZX987 dashboard rev B labels disappeared";
+    const suggestions = "1. Reset the cache.\n2. Reinstall the application.";
+    const fixes = () =>
+      memory
+        .list("user", owner.id)
+        .filter((m) => m.name.startsWith("solution-") && m.body.includes("ZX987"));
+    try {
+      const id = await create();
+      t.faux.setResponses([reply(suggestions), reply("Okay")]);
+      await send(id, question);
+      await send(id, "That worked.");
+      expect(fixes()).toHaveLength(0);
+      const second = await create();
+      t.faux.setResponses([reply(suggestions), reply("Okay")]);
+      await send(second, question);
+      await send(second, "That worked, I reset the cache.");
+      const [entry] = fixes();
+      expect(entry?.body).toContain("reset the cache.");
+      expect(entry?.body).not.toContain("Reinstall");
+      let context = "";
+      t.faux.setResponses([
+        (ctx) => {
+          context = JSON.stringify(ctx);
+          return reply("Hello");
+        },
+      ]);
+      await send(await create(), question.replace("rev B", "rev A"));
+      expect(context).not.toContain("reset the cache.");
+    } finally {
+      for (const m of fixes()) memory.remove("user", owner.id, m.name);
+    }
+  });
+
+  it("retains a useful passage and the first cited measurement in a small context", async () => {
+    const model = t.app.services.providers.runtime.getModel("faux", "m");
+    if (!model) throw Error("missing model");
+    const small = { ...model, contextWindow: 4096 };
+    const turn = new LocalTurn("Check QX17 AV7", "review", {
+      model: small,
+      runtime: t.app.services.providers.runtime,
+      signal: new AbortController().signal,
+      record: () => {},
+      progress: () => {},
+      checkCap: async () => {},
+      reviewer: async () => small,
+    });
+    const first = `QX17 AV7 is 2 volts. ${"x".repeat(1160)}`;
+    turn.addPassages({
+      text: first + "y".repeat(1200),
+      sources: [
+        { name: "QX17.pdf", pages: [1], start: 0, end: first.length },
+        { name: "QX17.pdf", pages: [2], start: first.length, end: first.length + 1200 },
+      ],
+    });
+    expect(turn.guide("")).toContain("AV7 is 2 volts");
+    expect(turn.guide("")).not.toContain("y".repeat(500));
+    expect(turn.gap("AV7 is 2 volts. QX17.pdf (PDF page 1)")).toBeUndefined();
+  });
 });

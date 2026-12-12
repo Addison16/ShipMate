@@ -6,6 +6,11 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Local reasoning.** Auto narrows tools by task, follows up on reported readings
+  and failed attempts, keeps pending checks for **Continue**, and reviews attachments
+  on the answering local model. Manual searches preserve revisions. Evidence checks
+  cover common point readings, citations and arithmetic. [Run the benchmarks](docs/local-models.md#benchmarking-a-local-model).
+
 - **Live chat activity.** Follow memory and document lookups, tool calls, local planning,
   answer reviews, corrections, and retries alongside an elapsed timer. Reopening a chat
   restores its current step. [See the indicators](docs/chat.md#while-you-wait).

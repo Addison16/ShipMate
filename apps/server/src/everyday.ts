@@ -24,6 +24,19 @@ import { hasAny, householdLines, type ProfileService, profileLines } from "./ser
 import { formatForecast, type WeatherService } from "./services/weather.js";
 import type { WebService } from "./services/web.js";
 
+/** Build trusted offsets here. Document contents may themselves contain headings
+ * or forged page labels and must never decide which page a value belongs to. */
+function passages(items: { text: string; name: string; page: number }[]): DocumentResult {
+  const result: DocumentResult = { text: "", sources: [] };
+  for (const { text, name, page } of items) {
+    if (result.text) result.text += "\n\n";
+    const start = result.text.length;
+    result.text += text;
+    result.sources.push({ name, pages: page ? [page] : [], start, end: result.text.length });
+  }
+  return result;
+}
+
 /** Keeps the profile part of every crew member's system prompt short. */
 const CONTEXT_FIELD_CHARS = 300;
 
@@ -174,11 +187,14 @@ export class EverydayTools {
 
   /** Small, permission-checked starting set for local research. No external searches. */
   async researchDocuments(user: UserRow, query: string, limit = 2): Promise<DocumentResult> {
-    const hits = await this.deps.documents.search(user, query, limit);
-    return {
-      text: hits.map((h) => `### ${h.name} (part ${h.part} of ${h.parts})\n${h.text}`).join("\n\n"),
-      sources: hits.map((h) => ({ name: h.name, pages: h.page ? [h.page] : [] })),
-    };
+    const hits = await this.deps.documents.search(user, query, limit, true);
+    return passages(
+      hits.map((h) => ({
+        name: h.name,
+        page: h.page ?? 0,
+        text: `### ${h.name} (part ${h.part} of ${h.parts})\n${h.text}`,
+      })),
+    );
   }
 
   #documentHost(user: UserRow): DocumentHost {
@@ -200,10 +216,19 @@ export class EverydayTools {
       read: async (ref, part) => {
         const r = await docs.read(user, ref, part);
         const more = r.to < r.parts ? `\n\n[More follows. Read on with part ${r.to + 1}.]` : "";
-        return {
-          text: `### ${r.document.name} (parts ${r.from} to ${r.to} of ${r.parts})\n${r.text || "(nothing there)"}${more}`,
-          sources: r.text ? [{ name: r.document.name, pages: r.pages }] : [],
-        };
+        if (!r.text) return "(nothing there)";
+        const result = passages(
+          r.passages.map((item, i) => ({
+            ...item,
+            name: r.document.name,
+            text:
+              (i === 0
+                ? `### ${r.document.name} (parts ${r.from} to ${r.to} of ${r.parts})\n`
+                : "") + item.text,
+          })),
+        );
+        result.text += more;
+        return result;
       },
     };
   }

@@ -182,7 +182,7 @@ function changeSummary(
 /** Source metadata is separate from untrusted document text. */
 export interface DocumentResult {
   text: string;
-  sources: { name: string; pages: number[] }[];
+  sources: { name: string; pages: number[]; start?: number; end?: number }[];
 }
 
 function documentResult(result: string | DocumentResult) {

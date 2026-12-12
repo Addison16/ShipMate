@@ -8,6 +8,7 @@ import {
   createBashToolDefinition,
   createMcpExtension,
   DefaultResourceLoader,
+  defineTool,
   type InlineExtension,
   type McpServerConfig,
   ModelRuntime,
@@ -16,6 +17,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { CREW_FILES } from "@shipmate/core";
+import { Type } from "typebox";
 import { type ApprovalHost, approvalExtension } from "./approval.js";
 import { childEnv } from "./claude-cli.js";
 import type { CrewFolder } from "./folder.js";
@@ -70,6 +72,17 @@ export interface CreateCrewSessionOptions {
 }
 
 export interface TurnAssistance {
+  tools?: {
+    visible(name: string): boolean;
+    expand(): void;
+    before(
+      id: string,
+      name: string,
+      input: Record<string, unknown>,
+    ): { block: true; reason: string; terminate?: boolean } | undefined;
+  };
+  historyLimit?: number;
+
   /** Advisory checklist, only in this turn's provider requests. */
   guide: string | (() => string);
   /** Optional replacement for the completed answer, including any caveat. */
@@ -148,8 +161,50 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
     extensionFactories.push({
       name: "shipmate-turn-assistance",
       factory(pi) {
-        pi.on("context", ({ messages }) => {
-          if (!assistance?.guide) return;
+        pi.on("tool_call", (event) => {
+          const input = event.input as Record<string, unknown>;
+          const block = assistance?.tools?.before(event.toolCallId, event.toolName, input);
+          if (block)
+            options.approvals?.().audit({ toolName: event.toolName, input, decision: "blocked" });
+          return block;
+        });
+        pi.on("context_with_system", ({ messages: original }) => {
+          // Project declarations without modifying the session's active tools or
+          // persisted history. Reopening a conversation restores the same permissions.
+          const visible = (name: string) =>
+            assistance?.tools?.visible(name) ?? name !== "expand_tools";
+          const current = original.findLastIndex((m) => m.role === "user");
+          const limit = assistance?.historyLimit;
+          const messages = original.map((m, index) => {
+            if (m.role === "system")
+              return {
+                ...m,
+                ...(m.toolsAdded
+                  ? { toolsAdded: m.toolsAdded.filter((t) => visible(t.name)) }
+                  : {}),
+                ...(m.toolsRemoved
+                  ? { toolsRemoved: m.toolsRemoved.filter((t) => visible(t.name)) }
+                  : {}),
+              };
+            if (limit && index < current && m.role === "toolResult") {
+              return {
+                ...m,
+                content: m.content.map((c) =>
+                  c.type === "text" && c.text.length > limit
+                    ? {
+                        ...c,
+                        text:
+                          c.text.slice(0, limit / 2) +
+                          "\n[older output shortened]\n" +
+                          c.text.slice(-limit / 2),
+                      }
+                    : c,
+                ),
+              };
+            }
+            return m;
+          });
+          if (!assistance?.guide) return { messages };
           // Copy the request Pi sends. Keep the stored user text intact and never give a
           // model-generated checklist system privileges.
           const i = messages.findLastIndex((m) => m.role === "user");
@@ -157,7 +212,7 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
           if (user?.role !== "user") return;
           const guide =
             typeof assistance.guide === "function" ? assistance.guide() : assistance.guide;
-          if (!guide) return;
+          if (!guide) return { messages };
           const note = `\n\n${guide}`;
           const content =
             typeof user.content === "string"
@@ -250,6 +305,26 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
   const shell = !crew.manifest.tools.length || crew.manifest.tools.includes("bash");
   const customTools = [
     ...(options.customTools ?? []),
+    ...(options.assistedTurns
+      ? [
+          defineTool({
+            name: "expand_tools",
+            label: "More tools",
+            description:
+              "Show the remaining permitted tool definitions for this turn if this task needs another tool.",
+            parameters: Type.Object({}),
+            async execute() {
+              assistance?.tools?.expand();
+              return {
+                content: [
+                  { type: "text" as const, text: "Available tools expanded for this turn." },
+                ],
+                details: undefined,
+              };
+            },
+          }),
+        ]
+      : []),
     // Replaces pi's built-in bash, so commands go to the sandbox, or on the Shipmate host run
     // without Shipmate's secrets and its NODE_ENV (see childEnv).
     ...(workspace

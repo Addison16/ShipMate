@@ -110,6 +110,7 @@ import { toDto as toAttachmentDto } from "./files/service.js";
 import { GeminiCliTurns, geminiModels } from "./gemini-cli-turn.js";
 import type { LastStop } from "./lifecycle.js";
 import { limitedShell } from "./limited-shell.js";
+import { type LocalCase, type Progress, recentCase } from "./local-case.js";
 import { effortFor, LocalTurn } from "./local-reasoning.js";
 import {
   contextFullError,
@@ -147,7 +148,7 @@ import { ThemeProblems, type ThemeService } from "./services/themes.js";
 import type { UsageService } from "./services/usage.js";
 import type { WatchService } from "./services/watches.js";
 import { SANDBOX_WORKDIR } from "./shipyard/docker.js";
-import { confirmedSolution, confirmsFix, solutionHint } from "./solutions.js";
+import { confirmedSolution, confirmsSolution, solutionHint } from "./solutions.js";
 import { summarize } from "./summarize.js";
 
 type ConversationRow = typeof conversations.$inferSelect;
@@ -318,6 +319,9 @@ interface TurnOptions extends RunTurnOptions {
   /** Only a person's own text. Excludes files, task status, group notes and automated turns. */
   request?: string;
   requestId?: string;
+  prior?: LocalCase;
+  attached?: { name: string; pages: number[]; text: string }[];
+  attachmentText?: string;
   /**
    * Set when a crew member asks the Captain with `ask_captain`: the Captain answers in a
    * separate session (its main one may be busy delegating), without crew-management tools.
@@ -1268,7 +1272,9 @@ export class Bridge {
           : "";
       const prompt = open ? `${said}\n\n${open}` : said;
       await this.#turn(user, conv, run, slug, (await this.#groupNote(conv, user)) + prompt, {
-        ...(!files.length ? { request: content, requestId: userMessage.id } : {}),
+        request: content || "Examine the supplied attachment.",
+        requestId: userMessage.id,
+        ...(files.length ? { attached: prepared.sources, attachmentText: prepared.text } : {}),
         ...(prepared.images.length
           ? { images: prepared.images, imageNames: prepared.imageNames }
           : {}),
@@ -1678,17 +1684,38 @@ export class Bridge {
     }
     const assigned = chain[0];
     const provider = assigned && splitModelRef(assigned)?.provider;
+    if (
+      options.request &&
+      !confirmsSolution(options.request) &&
+      options.requestId &&
+      !options.attached &&
+      !conv.privateChat &&
+      !this.#groups.has(conv.id) &&
+      provider &&
+      settings.localReasoning !== "off" &&
+      this.deps.providers.isSelfHosted(provider)
+    ) {
+      const prior = await recentCase(
+        this.deps.db,
+        conv.id,
+        user.id,
+        options.requestId,
+        options.request,
+      );
+      if (prior) options.prior = prior;
+    }
     // Classify the request independently of Thorough. A route is a per-turn preference,
     // with the assigned model and the normal limit backups still available in order.
     if (
       options.request &&
       !options.backup &&
+      !options.attached &&
       !conv.privateChat &&
       provider &&
       settings.localReasoning !== "off" &&
       this.deps.providers.isSelfHosted(provider)
     ) {
-      const difficulty = effortFor("auto", options.request);
+      const difficulty = effortFor("auto", options.request, options.prior);
       const route =
         difficulty === "direct"
           ? settings.localSimpleModel
@@ -2692,14 +2719,20 @@ export class Bridge {
         );
       }
     }
+    const active = session.session.model ?? own;
     const eligible =
       options.request &&
       settings.localReasoning !== "off" &&
-      this.deps.providers.isSelfHosted(own.provider);
+      this.deps.providers.isSelfHosted(own.provider) &&
+      this.deps.providers.isSelfHosted(active.provider);
     const effort =
-      eligible && options.request ? effortFor(settings.localReasoning, options.request) : "direct";
+      eligible && options.request
+        ? options.attached
+          ? "review"
+          : effortFor(settings.localReasoning, options.request, options.prior)
+        : "direct";
     const personal = !conv.privateChat && !this.#groups.has(conv.id) && conv.userId === user.id;
-    const learn = eligible && personal && settings.learnSolutions;
+    const learn = eligible && !options.attached && personal && settings.learnSolutions;
     // Automatic reads and writes go through the same tool policy and audit log as Pi.
     const allowed = async (toolName: string, input: Record<string, unknown>) =>
       !run.aborted &&
@@ -2713,7 +2746,7 @@ export class Bridge {
     if (learn && options.request && options.requestId) {
       const memory = new MemoryStore(folder.dir);
       try {
-        if (confirmsFix(options.request)) {
+        if (confirmsSolution(options.request)) {
           const entry = await confirmedSolution(
             this.deps.db,
             conv.id,
@@ -2744,7 +2777,7 @@ export class Bridge {
     }
     let local: LocalTurn | undefined;
     let reviewAt: number | undefined;
-    if (effort !== "direct" && options.request) {
+    if (eligible && options.request) {
       run.assistance = new AbortController();
       let passId = randomUUID();
       const checkCap = async () => {
@@ -2753,7 +2786,12 @@ export class Bridge {
       };
       local = new LocalTurn(options.request, effort, {
         runtime: this.deps.providers.runtime,
-        model: own,
+        model: active,
+        prior: options.prior,
+        capabilities: this.deps.providers.localCapabilities(active),
+        images,
+        attached: !!options.attached,
+        unseen: !!options.attached && !images.length && !options.attached.length,
         signal: run.assistance.signal,
         record: (model, reply, ms) =>
           this.#recordUsage(
@@ -2766,7 +2804,7 @@ export class Bridge {
         checkCap,
         reviewer: async () => {
           await checkCap();
-          if (conv.privateChat || !settings.localReviewer) return own;
+          if (conv.privateChat || options.attached || !settings.localReviewer) return active;
           await this.deps.openrouter?.checkBudget(settings.localReviewer);
           return this.deps.providers.localReviewer(settings.localReviewer);
         },
@@ -2799,7 +2837,6 @@ export class Bridge {
     // result message) to the end of the assistant's message.
     let requestedAt = performance.now();
     const speed = new ReplySpeed();
-    const active = session.session.model ?? own;
     const waiting = () =>
       progress("waiting", active.provider === "openrouter" ? { requested: active.id } : undefined);
     const unsubscribe = session.subscribe((event) => {
@@ -2832,8 +2869,14 @@ export class Bridge {
         }
         progress(phase, route);
       }
+      if (local && event.type === "tool_execution_start" && event.toolName === "read_web_page") {
+        const args = event.args as { url?: unknown };
+        if (typeof args?.url === "string") local.evidence.attemptedPage(args.url);
+      }
       if (local && event.type === "message_end" && event.message.role === "toolResult") {
         local.evidence.add(event.message);
+        local.tools.result(event.message.toolCallId, event.message.isError);
+        local.work.observe(event.message.toolName, event.message.isError);
       }
       const assistantEnd = event.type === "message_end" && event.message.role === "assistant";
       const answeredInMs = assistantEnd ? now - requestedAt : null;
@@ -2881,7 +2924,23 @@ export class Bridge {
       if (local) {
         if (run.aborted) return "";
         const turn = local;
-        const query = turn.research?.restricted ? undefined : turn.research?.query;
+        if (options.attached) {
+          const selected = turn.attachments(options.attached);
+          if (
+            options.attachmentText &&
+            selected &&
+            options.attachmentText.length > active.contextWindow / 2
+          ) {
+            const offset = prompt.lastIndexOf(options.attachmentText);
+            if (offset >= 0)
+              prompt =
+                prompt.slice(0, offset) +
+                selected +
+                prompt.slice(offset + options.attachmentText.length);
+          }
+        }
+        const query =
+          turn.research?.restricted || options.attached ? undefined : turn.research?.query;
         if (query && personal && this.#everyday && (await allowed("search_documents", { query }))) {
           progress("documents");
           const passages = await this.#everyday
@@ -2898,6 +2957,8 @@ export class Bridge {
         waiting();
         await session.prompt(prompt, images, {
           guide: () => [turn.guide(plan), hint].filter(Boolean).join("\n"),
+          tools: turn.tools,
+          historyLimit: turn.historyLimit,
           review: async (message) => {
             if (!turn.needsReview()) return;
             reviewAt = performance.now();
@@ -2906,22 +2967,27 @@ export class Bridge {
             this.#recordUsage(
               run,
               { userId: user.id, crewMemberId: crewRow.id, conversationId: conv.id },
-              own,
+              active,
               message.usage,
               reviewAt - requestedAt,
             );
             const draft = textOf(message);
-            const url =
-              turn.research?.requireSource && !turn.research.restricted
-                ? turn.evidence.unreadHit(draft)
-                : undefined;
-            if (
-              url &&
-              personal &&
-              this.#everyday &&
-              !this.#groups.has(conv.id) &&
-              (await allowed("read_web_page", { url }))
-            ) {
+            // At most two read-only recoveries. Use only URLs returned by a
+            // permitted search on this turn. Never replay the agent or a write.
+            const recover = async (alternative: boolean) => {
+              if (
+                !turn.research?.requireSource ||
+                turn.research.restricted ||
+                !personal ||
+                options.attached ||
+                !this.#everyday ||
+                this.#groups.has(conv.id) ||
+                run.aborted
+              )
+                return;
+              const url = turn.evidence.unreadHit(draft, alternative);
+              if (!url || !(await allowed("read_web_page", { url })) || run.aborted) return;
+              turn.evidence.attemptedPage(url);
               const toolCallId = randomUUID();
               const event = {
                 type: "tool",
@@ -2938,8 +3004,10 @@ export class Bridge {
               turn.evidence.record("read_web_page", !page, page);
               this.emit(user.id, { ...event, phase: "end", isError: !page });
               stream.tools.push(event.toolName);
-            }
-            const text = await turn.review(draft);
+              turn.work.observe("read_web_page", !page);
+            };
+            await recover(!!turn.gap(draft));
+            const text = await turn.review(draft, () => recover(true));
             if (!run.aborted && !this.#closing) return text;
           },
         });
@@ -2952,6 +3020,20 @@ export class Bridge {
           hint ? { guide: hint, review: async () => undefined } : undefined,
         );
       }
+      if (local?.tools.stopped && !final && !run.aborted) {
+        local.unresolved = true;
+        final =
+          "I stopped repeated lookups. I couldn't verify the result. Please provide a different source or a more specific identifier.";
+        stream.text += final;
+        this.emit(user.id, {
+          type: "delta",
+          conversationId: conv.id,
+          streamId: stream.id,
+          text: final,
+        });
+      }
+      if (local && personal && !options.attached && !run.aborted && local.work.steps.length)
+        stream.localProgress = local.work.persist();
       const full = contextFull(session);
       if (full && !run.aborted) throw full;
       cut = run.aborted || options.consultFor ? undefined : this.#cutOff(session);
@@ -3199,6 +3281,7 @@ export class Bridge {
     const content = stream.text.trim();
     if (!content && !stream.files.length && !stream.apps.length) return;
     const meta = {
+      ...(stream.localProgress?.length ? { localProgress: stream.localProgress } : {}),
       ...(stream.solutionFor ? { solutionFor: stream.solutionFor } : {}),
       ...(stream.progress?.openRouter ? { openRouter: stream.progress.openRouter } : {}),
       ...(stream.tools.length || stream.passes
@@ -4049,6 +4132,7 @@ interface Stream {
   /** Persist which model performed each pass, never its plan or the review payload. */
   passes?: { toolName: string; summary: string; isError: boolean }[];
   solutionFor?: string;
+  localProgress?: Progress;
   /** Pictures shown on the reply (Codex's or Cursor's image tool). */
   files: AttachmentDto[];
   /** Apps published to the reply with `publish_app`. */

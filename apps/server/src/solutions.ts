@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { MemoryStore } from "@shipmate/crew";
 import { type Db, messages } from "@shipmate/db";
 import { desc, eq } from "drizzle-orm";
+import { identifiers } from "./identifiers.js";
 
 // An acknowledgement, a review verdict or a partial success isn't a confirmation.
 export const confirmsFix = (s: string) =>
@@ -9,8 +10,16 @@ export const confirmsFix = (s: string) =>
     s.trim(),
   );
 
-const sensitive =
+export const sensitive =
   /\b(?:api[ _-]?key|pass(?:word|code|phrase)|secret|token|bearer|authorization|cookie|private key|pin code|ssh-rsa)\b|(?:sk|ghp|github_pat)[-_][\w-]{8,}|[\w.+-]+@[\w.-]+\.\w+|https?:\/\/[^\s]*[?@]|\b(?:\d{1,3}\.){3}\d{1,3}\b/i;
+/** Capture the exact change when the person supplies it. */
+function specificFix(s: string) {
+  return /^(?:that worked|that fixed it|it worked|fixed it)[.!,: —-]+\s*(?:i |by )(.{5,300})$/i
+    .exec(s.trim())?.[1]
+    ?.trim();
+}
+export const confirmsSolution = (s: string) =>
+  confirmsFix(s) || (!!specificFix(s) && !/\b(?:but|except|not|failed|still|again)\b/i.test(s));
 const common = new Set(
   "the and any how why what can you this that with does did from for have get about please help fix check manual issue fault code error research diagnose troubleshoot problem when not working".split(
     " ",
@@ -43,7 +52,7 @@ export async function confirmedSolution(
     confirmation?.id !== confirmationId ||
     confirmation.role !== "user" ||
     confirmation.userId !== userId ||
-    !confirmsFix(confirmation.content) ||
+    !confirmsSolution(confirmation.content) ||
     answer?.role !== "assistant" ||
     answer.crewMemberId !== crewMemberId ||
     question?.role !== "user" ||
@@ -55,12 +64,17 @@ export async function confirmedSolution(
   )
     return;
   const request = question.content.trim(),
-    fix = answer.content.trim();
+    fix = specificFix(confirmation.content) ?? answer.content.trim();
+  if (
+    !specificFix(confirmation.content) &&
+    /(?:^|\n)\s*(?:[-*]|\d+[.)])\s[\s\S]*\n\s*(?:[-*]|\d+[.)])\s/.test(fix)
+  )
+    return;
   if (
     request.length > 600 ||
-    fix.length < 16 ||
+    fix.length < (specificFix(confirmation.content) ? 5 : 16) ||
     fix.length > 2400 ||
-    confirmsFix(request) ||
+    confirmsSolution(request) ||
     sensitive.test(`${request}\n${fix}`) ||
     /\b(?:don't|do not|never) (?:remember|save|store|learn)\b/i.test(request)
   )
@@ -83,6 +97,7 @@ export async function confirmedSolution(
  * merely because the same manufacturer or product family is mentioned. */
 export function solutionHint(memory: MemoryStore, userId: string, request: string) {
   const words = keywords(request);
+  const revision = identifiers(request).revision?.toLowerCase();
   if (words.size < 2) return;
   const codes = [...words].filter((w) => /\d/.test(w));
   let best: { body: string } | undefined;
@@ -95,10 +110,11 @@ export function solutionHint(memory: MemoryStore, userId: string, request: strin
       sensitive.test(entry.body)
     )
       continue;
-    const terms = keywords(
-      entry.body.split("\n\nConfirmed fix:")[0]?.replace(/^Question: /, "") ?? "",
-    );
+    const original = entry.body.split("\n\nConfirmed fix:")[0]?.replace(/^Question: /, "") ?? "";
+    if (identifiers(original).revision?.toLowerCase() !== revision) continue;
+    const terms = keywords(original);
     if (codes.some((code) => !terms.has(code))) continue;
+    if ([...terms].some((t) => /^[a-z]+\d+/.test(t) && !words.has(t))) continue;
     const overlap = [...terms].filter((t) => words.has(t)).length;
     if (overlap < 2) continue;
     const similarity = (2 * overlap) / (terms.size + words.size);

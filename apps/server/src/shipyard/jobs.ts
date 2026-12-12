@@ -395,23 +395,33 @@ export class ShipyardJobs {
         300,
       );
       // Polling retries every minute: note each reason once a day, not once a minute.
-      const [seen] = await this.d.db
-        .select({ id: projectEvents.id })
-        .from(projectEvents)
-        .where(
-          and(
-            eq(projectEvents.projectId, row.id),
-            eq(projectEvents.kind, "shipmate.job_skipped"),
-            eq(projectEvents.summary, summary),
-            gt(projectEvents.createdAt, new Date(Date.now() - 24 * 60 * 60_000)),
-          ),
-        )
-        .limit(1);
-      if (seen) return;
-      await this.d.db.insert(projectEvents).values({
-        projectId: row.id,
-        kind: "shipmate.job_skipped",
-        summary,
+      await this.d.db.transaction(async (tx) => {
+        // Multiple webhook deliveries and the poller can fail at once. Lock
+        // only this project's short check/insert, never the GitHub request.
+        const [project] = await tx
+          .select({ id: projects.id })
+          .from(projects)
+          .where(eq(projects.id, row.id))
+          .for("no key update");
+        if (!project) return;
+        const [seen] = await tx
+          .select({ id: projectEvents.id })
+          .from(projectEvents)
+          .where(
+            and(
+              eq(projectEvents.projectId, row.id),
+              eq(projectEvents.kind, "shipmate.job_skipped"),
+              eq(projectEvents.summary, summary),
+              gt(projectEvents.createdAt, new Date(Date.now() - 24 * 60 * 60_000)),
+            ),
+          )
+          .limit(1);
+        if (seen) return;
+        await tx.insert(projectEvents).values({
+          projectId: row.id,
+          kind: "shipmate.job_skipped",
+          summary,
+        });
       });
     }
   }

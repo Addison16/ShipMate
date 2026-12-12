@@ -105,8 +105,9 @@ answered. The router can choose a different one for the next message.
 
 Leave **Local reasoning** on **Auto** and **Reviewer for local chats** on **Same model · fresh
 context**. Eligible text chats on Ollama or OpenAI-compatible servers can plan, answer, and
-review in sequence. A second GPU is optional. Review can catch mistakes, but check important
-claims against the source.
+review in sequence. For [one function](docs/local-models.md#completing-one-function), Auto
+can skip planning and check the returned code for syntax errors locally.
+A second GPU is optional. Check important claims against the source.
 
 A [cloud reviewer](docs/local-models.md#choosing-a-reviewer) is opt-in. It receives the
 request, draft, and selected evidence. For local-only use, also check backup models,

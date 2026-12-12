@@ -95,13 +95,53 @@ After three blocked repeats or 32 lookups it asks the model to finish with the a
 evidence. It never retries a write or command automatically. Extra model calls run
 sequentially, each with a 60-second timeout, and count toward usage.
 
+### Completing one function
+
+To try this, paste the following request into a local chat. Include the language
+on the opening line of the code block.
+
+````text
+Complete this Python function. Keep the signature.
+
+```python
+def celsius(fahrenheit):
+    """Convert Fahrenheit to Celsius."""
+    ...
+```
+````
+
+In **Auto**, a short request like this goes straight to the answering model, even with a
+long docstring. Multi-step work, explicit verification and **Thorough** keep their usual
+routing. **Off** skips these coding checks.
+
+Shipmate checks the returned function locally before showing it. It can catch an
+unfinished code block, a missing function or invalid syntax. For Python, it also checks
+for empty stubs, apparently undefined names and a constant return that contradicts
+a literal example in the request. It uses Python 3 in isolated mode for Python and
+esbuild for JavaScript and TypeScript.
+The Docker image includes both. For other installs, make sure `python3` is available
+or set `SHIPMATE_PYTHON` to the interpreter path.
+
+A clean direct answer needs no reviewer call. If the check finds a problem, Shipmate
+can ask for one repair and check it again before a fresh review. For a direct task
+these calls stay on the answering model. An unsuccessful repair leaves the original
+draft marked **Unverified**. An answer cut off at the output limit keeps the usual
+**Continue** option and skips review.
+
+These checks parse the code without running it. A valid function can still give the
+wrong answer. For a behavior check, ask the agent to run your tests in a Shipyard
+project with its usual sandbox and tool approvals. If you ask Shipmate to run tests,
+it flags claims that they passed when it saw no successful command or test tool result,
+even if planning failed. A successful command alone cannot prove the code works.
+
 ### Continuing a task
 
 A local plan has two to five steps with a check for each. Shipmate records whether it
 observed a matching action, whether it failed or whether it is still pending. A tool
 returning successfully cannot establish that the whole job is complete. The reviewer
-can check the result against the request. A missing or malformed plan leaves the
-agent free to answer.
+can check the result against the request. Shipmate discards placeholder text, duplicate tasks
+and malformed plans. It leaves out the checklist guidance when there is no usable plan.
+Existing checks from a relevant follow-up remain available.
 
 In a personal chat, try **Continue** to revisit open checks from the last planned reply.
 Shipmate stores short task descriptions, checks and status in the reply's metadata.

@@ -3036,7 +3036,7 @@ export class Bridge {
               turn.work.observe("read_web_page", !page);
             };
             await recover(!!turn.gap(draft));
-            const text = await turn.review(draft, () => recover(true));
+            const text = await turn.review(draft, () => recover(true), message.stopReason);
             if (!run.aborted && !this.#closing) return text;
           },
         });

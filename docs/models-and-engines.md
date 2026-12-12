@@ -87,6 +87,14 @@ The **ChatGPT plan** card (for Shipmate's own engine) uses Sign in with ChatGPT 
 Its tokens are stored encrypted and renewed only right before a model call that needs one.
 Shipmate never sends requests just to keep a plan login alive.
 
+If the browser ends on an unreachable `127.0.0.1:1455/auth/callback` page, paste the complete
+address into the **ChatGPT plan** card. It must include `code`, `state` and the issued
+`client_id`. Shipmate also accepts `localhost`, an encoded copy of the entire address, or
+just its query parameters. A missing `client_id` means the registration is incomplete, not
+that the code is missing; copy the full address or cancel and begin a fresh attempt from
+this card. A callback from the separate Codex login is not interchangeable. Never share the
+callback address or its values in a chat, screenshot or issue.
+
 Use on a plan does not count as spend or toward spending caps. The Usage page shows what it
 would have cost at API prices instead. An app signed in with an API key (for example
 `CURSOR_API_KEY` or a Gemini API key) counts as normal spend.

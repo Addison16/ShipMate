@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-ai/api/simple-options";
 import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { type ContextWithSystemEvent, convertToLlm } from "@earendil-works/pi-coding-agent";
+import { appBuildRequest } from "@shipmate/core";
 
 type Messages = ContextWithSystemEvent["messages"];
 
@@ -43,14 +44,11 @@ export function fitLocalTools(messages: Messages, model: Model<Api>): Messages {
   if (room <= target) return withoutTools;
 
   const request = rest.findLast((m) => m.role === "user");
-  const words = new Set(
-    request
-      ? contentText(request.content)
-          .toLowerCase()
-          .match(/[a-z0-9_]+/g)
-      : [],
-  );
+  const text = request ? contentText(request.content) : "";
+  const words = new Set(text.toLowerCase().match(/[a-z0-9_]+/g) ?? []);
+  const building = appBuildRequest(text);
   const priority = (name: string) => {
+    if (building && ["write", "publish_app"].includes(name)) return 5;
     if (words.has(name)) return 4;
     if (name === "expand_tools" || name === "ask_person") return 3;
     if (name.split("_").some((w) => w.length > 2 && words.has(w))) return 2;

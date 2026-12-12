@@ -8,6 +8,15 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type BuildFailure, build, type Plugin } from "esbuild";
+import {
+  AppBundleError,
+  checkedPage,
+  checkScript,
+  missingAsset,
+  REACT_MODULES,
+} from "./app-check.js";
+
+export { AppBundleError } from "./app-check.js";
 
 /** Largest bundled page unless told otherwise, in characters (about bytes). */
 export const DEFAULT_APP_BUNDLE = 50_000_000;
@@ -17,9 +26,6 @@ const MAX_FILES = 400;
 const INLINED = /\.(m?js|jsx|tsx?|mts|css)$/i;
 /** Folders an app's files are never taken from. */
 const SKIP_DIRS = new Set(["node_modules", "dist-ssr", "__pycache__"]);
-
-/** Something the agent can fix; the message is for the agent. */
-export class AppBundleError extends Error {}
 
 const MIME: Record<string, string> = {
   ".png": "image/png",
@@ -55,14 +61,6 @@ const MIME: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 
-/** React comes with Shipmate (see the web app's app kit), so imports of it point there. */
-const REACT_MODULES = new Set([
-  "react",
-  "react-dom",
-  "react-dom/client",
-  "react/jsx-runtime",
-  "react/jsx-dev-runtime",
-]);
 /** A CDN tag the web app swaps for its built-in React (see htmlDocument in app-frame.ts). */
 const REACT_TAG = '<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>';
 
@@ -220,6 +218,13 @@ export async function bundleApp(
   const guard: Plugin = {
     name: "shipmate-app",
     setup(b) {
+      b.onResolve({ filter: /^(https?:)?\/\//i }, ({ path }) => ({
+        errors: [
+          {
+            text: `Cannot load "${path.split(/[?#]/, 1)[0]?.slice(0, 100)}" offline. Include it in the app.`,
+          },
+        ],
+      }));
       b.onResolve({ filter: /^react(-dom)?(\/.*)?$/ }, (args) =>
         REACT_MODULES.has(args.path) ? { path: args.path, namespace: "shipmate-react" } : undefined,
       );
@@ -309,74 +314,76 @@ export async function bundleApp(
     }
   };
 
+  const pageSize = (await stat(page)).size;
+  if (pageSize > maxChars * 4) throw tooBig(pageSize);
   let html = (await readFile(page, "utf8")).replace(/^﻿/, "");
   const parts: string[] = [];
   /** Deferred classic scripts, run in order once the page is read. */
   const deferred: string[] = [];
   let last = 0;
-  // Scripts, style sheets and <style> blocks, in order.
-  const tags =
-    /<script\b([^>]*)>([\s\S]*?)<\/script\s*>|<link\b([^>]*)>|<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
-  for (const m of html.matchAll(tags)) {
-    parts.push(html.slice(last, m.index));
-    last = (m.index ?? 0) + m[0].length;
-    if (m[1] !== undefined) {
-      const attrs = m[1];
-      const code = m[2] ?? "";
-      const type = (attrValue(attr(attrs, "type")) ?? "").toLowerCase();
-      const module = type === "module";
-      const src = attrValue(attr(attrs, "src"));
+  // Parse before embedding assets so the checker never has to scan a generated file table.
+  for (const { name, attrs, positions, start, end, line, code } of await checkedPage(html, true)) {
+    const original = html.slice(start, end);
+    parts.push(html.slice(last, start));
+    last = end;
+    if (name === "script") {
+      const module = attrs.get("type")?.trim().toLowerCase() === "module";
+      const src = attrs.get("src");
       const file = src ? await local(src) : null;
-      if (src && !file) {
-        parts.push(m[0]);
-        continue;
-      }
-      if (file) {
-        const ext = extname(file).toLowerCase();
-        if (module || /^\.(jsx|tsx|ts|mts)$/.test(ext)) {
-          const out = await bundle({ file }, module ? "esm" : "iife");
-          if (out.css) parts.push(`<style>${inlineStyle(out.css)}</style>`);
-          const tag = `<script${module ? ' type="module"' : ""}>${inlineScript(out.js)}</script>`;
-          if (!module && /\bdefer\b/i.test(attrs)) deferred.push(tag);
-          else parts.push(tag);
-        } else {
-          take(file);
-          const tag = `<script>${inlineScript(await readFile(file, "utf8"))}</script>`;
-          // A deferred script runs once the page is read: written in, it goes at the end.
-          if (/\bdefer\b/i.test(attrs)) deferred.push(tag);
-          else parts.push(tag);
-        }
-        continue;
-      }
-      if (module && /\bimport\b/.test(code)) {
-        const out = await bundle({ code, from: dir }, "esm");
+      if (src && (!file || !(await stat(file)).isFile())) throw missingAsset("script", src, line);
+      if (file && !module && !/\.(jsx|tsx|ts|mts)$/i.test(file)) {
+        take(file);
+        const js = await readFile(file, "utf8");
+        checkScript(js, basename(file));
+        const tag = `<script>${inlineScript(js)}</script>`;
+        if (attrs.has("defer")) deferred.push(tag);
+        else parts.push(tag);
+      } else if (file || module) {
+        const out = await bundle(file ? { file } : { code, from: dir }, module ? "esm" : "iife");
         if (out.css) parts.push(`<style>${inlineStyle(out.css)}</style>`);
-        parts.push(`<script type="module">${inlineScript(out.js)}</script>`);
-        continue;
-      }
-      parts.push(m[0]);
+        const tag = `<script${module ? ' type="module"' : ""}>${inlineScript(out.js)}</script>`;
+        if (!module && attrs.has("defer")) deferred.push(tag);
+        else parts.push(tag);
+      } else parts.push(original);
       continue;
     }
-    if (m[3] !== undefined) {
-      const attrs = m[3];
-      const rel = (attrValue(attr(attrs, "rel")) ?? "").toLowerCase();
-      const href = attrValue(attr(attrs, "href"));
+    if (name === "link") {
+      const rel = attrs.get("rel")?.toLowerCase().split(/\s+/) ?? [];
+      const href = attrs.get("href");
       const file = href ? await local(href) : null;
-      if (!file) {
-        parts.push(m[0]);
-        continue;
-      }
-      if (rel.includes("stylesheet")) {
+      if (!file || !(await stat(file)).isFile()) {
+        if (href && rel.includes("stylesheet")) throw missingAsset("stylesheet", href, line);
+        parts.push(original);
+      } else if (rel.includes("stylesheet")) {
         const out = await bundle({ file }, "esm");
         parts.push(`<style>${inlineStyle(out.css)}</style>`);
-      } else if (rel.includes("icon")) {
+      } else if (href && rel.includes("icon")) {
         const url = await dataUrl(file);
-        parts.push(m[0].replace(href as string, () => url));
+        parts.push(original.replace(href, () => url));
       }
-      // Preloads and manifests of local files are not needed once everything is inside.
       continue;
     }
-    parts.push(`<style${m[4] ?? ""}>${inlineStyle(await cssUrls(m[5] ?? "", dir))}</style>`);
+    if (name === "style") {
+      const css = inlineStyle(await cssUrls(code, dir));
+      parts.push(code && css !== code ? original.replace(code, () => css) : original);
+      continue;
+    }
+    // Replace by attribute position. The name can also appear in alt text or be HTML-escaped.
+    let at = start;
+    for (const [key, ref] of attrs) {
+      if (
+        !["src", "poster", "href", "xlink:href"].includes(key) ||
+        !ref ||
+        /^(?:data:|blob:|#)/i.test(ref.trim())
+      )
+        continue;
+      const pos = positions[key];
+      const file = await local(ref);
+      if (!pos || !file || !(await stat(file)).isFile()) throw missingAsset(name, ref, line);
+      parts.push(html.slice(at, pos.startOffset), `${key}="${await dataUrl(file)}"`);
+      at = pos.endOffset;
+    }
+    parts.push(html.slice(at, end));
   }
   parts.push(html.slice(last));
   if (deferred.length) {
@@ -390,7 +397,7 @@ export async function bundleApp(
   }
   html = parts.join("");
 
-  // Pictures, sounds and videos the page names, and inline style="url(...)".
+  // Also embed media in HTML strings (such as innerHTML templates) and inline style="url(...)".
   // One pass each, so a big page is not copied once per picture.
   html = await replaceEach(
     html,

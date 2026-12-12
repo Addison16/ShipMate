@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
-import { conversations, messages } from "@shipmate/db";
+import { conversations, messages, publishedApps, users } from "@shipmate/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TEST_DATABASE_URL, testApp } from "./testing.js";
@@ -151,6 +151,69 @@ describe.skipIf(!db)("Apps in the chat", () => {
       (await t.app.inject({ method: "GET", url: `/api/chat-apps/${reply.meta.apps[0].id}` }))
         .statusCode,
     ).toBe(401);
+  });
+
+  it("checks files without saving, rejects a later break, and allows a corrected publish", async () => {
+    const { conversation } = (
+      await t.app.inject({
+        method: "POST",
+        url: "/api/conversations",
+        payload: {},
+        headers: { cookie },
+      })
+    ).json();
+    const [owner] = await t.app.db.select().from(users);
+    if (!owner) throw new Error("owner missing");
+    const folder = join(t.app.services.crew.folder("captain").dir, "arcade");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "index.html"), '<title>Dash</title><script src="play.js"></script>');
+    const script = join(folder, "play.js");
+    writeFileSync(script, "let n=0");
+    const publish = (checkOnly = false) =>
+      fauxAssistantMessage([
+        fauxToolCall("publish_app", { path: "arcade", checkOnly, link: "anyone" }),
+      ]);
+    const results: string[] = [];
+    t.faux.setResponses([
+      publish(true),
+      (ctx) => {
+        results.push(JSON.stringify(ctx.messages.at(-1)));
+        writeFileSync(script, "let n=;");
+        return publish();
+      },
+      (ctx) => {
+        results.push(JSON.stringify(ctx.messages.at(-1)));
+        writeFileSync(script, "let n=1");
+        return publish();
+      },
+      (ctx) => {
+        results.push(JSON.stringify(ctx.messages.at(-1)));
+        return fauxAssistantMessage("Open Dash.");
+      },
+    ]);
+    await t.app.services.bridge.send(owner, conversation.id, "Create a game called Dash");
+    expect(results[0]).toContain("No app, version or link");
+    expect(results[1]).toMatch(/not published.*syntax error.*play.js/);
+    expect(results[2]).toContain("Dash");
+    const rows = await t.app.db
+      .select()
+      .from(publishedApps)
+      .where(eq(publishedApps.conversationId, conversation.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.html).toContain("let n=1");
+    const saved = (
+      await t.app.inject({
+        method: "GET",
+        url: `/api/conversations/${conversation.id}/messages`,
+        headers: { cookie },
+      })
+    )
+      .json()
+      .messages.at(-1);
+    expect(saved.meta.apps).toMatchObject([{ title: "Dash", link: "link" }]);
+    expect(
+      saved.meta.tools.filter((tool: { toolName: string }) => tool.toolName === "app_check"),
+    ).toMatchObject([{ isError: false }, { isError: true }, { isError: false }]);
   });
 
   it("lets the owner set how big an app may be, 50 MB unless changed", async () => {

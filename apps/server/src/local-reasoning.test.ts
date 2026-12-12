@@ -122,6 +122,89 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     await t?.app.close();
   });
 
+  it("plans a short game, fixes a broken draft locally and rechecks before streaming or saving", async () => {
+    const id = await create();
+    let streamed = "";
+    const phases: string[] = [];
+    const stop = t.app.services.bridge.connect(owner.id, (event) => {
+      if (event.type === "delta" && event.conversationId === id) streamed += event.text;
+      if (event.type === "tool" && event.phase === "end" && event.conversationId === id)
+        phases.push(event.toolName);
+    });
+    const good = [
+      "```html",
+      '<!doctype html><title>Tap</title><button onclick="this.innerText=1">Play</button><script>let points=0</script>',
+      "```",
+    ].join("\n");
+    const bad = good.replace("points=0", "points=;");
+    const calls: string[] = [];
+    t.faux.setResponses([
+      (ctx) => {
+        calls.push(JSON.stringify(ctx));
+        return reply("malformed plan");
+      },
+      (ctx) => {
+        calls.push(JSON.stringify(ctx));
+        return reply(bad);
+      },
+      (ctx) => {
+        calls.push(JSON.stringify(ctx));
+        return reply(good);
+      },
+      (ctx) => {
+        calls.push(JSON.stringify(ctx));
+        return reply("YES");
+      },
+    ]);
+    try {
+      expect(await send(id, "Make me a game")).toBe(good);
+      expect(streamed).toBe(good);
+      expect(calls[0]).toContain("playable loop");
+      expect(calls[1]).toContain("Map the main interaction");
+      expect(calls[1]).toContain('"name":"publish_app"');
+      expect(calls[2]).toContain("JavaScript syntax error");
+      expect(calls[2]).not.toContain("toolsAdded");
+      expect(calls[3]).toContain("points=0");
+      expect(calls[3]).not.toContain("points=;");
+      expect(phases).toEqual([
+        "local_plan",
+        "app_check",
+        "app_repair",
+        "app_check",
+        "answer_review",
+      ]);
+      expect(await usage(id)).toHaveLength(4);
+      const saved = (await api("GET", `/api/conversations/${id}/messages`)).json().messages.at(-1);
+      expect(saved.meta.tools).toMatchObject([
+        { toolName: "local_plan" },
+        { toolName: "app_check", isError: true },
+        { toolName: "app_repair", isError: false },
+        { toolName: "app_check", isError: false },
+        { toolName: "answer_review", isError: false },
+      ]);
+      expect(JSON.stringify(saved)).not.toContain("points=;");
+    } finally {
+      stop();
+    }
+  });
+
+  it("checks an inline app with reasoning off without calling a second model", async () => {
+    await settings({ localReasoning: "off" });
+    const id = await create();
+    const bad = ["```html", '<html><script src="missing.js"></script></html>', "```"].join("\n");
+    t.faux.setResponses([reply(bad)]);
+    try {
+      expect(await send(id, "Create an app")).toBe(bad);
+      expect(await usage(id)).toHaveLength(1);
+      const saved = (await api("GET", `/api/conversations/${id}/messages`)).json().messages.at(-1);
+      expect(saved.meta.tools).toMatchObject([
+        { toolName: "app_check", isError: true, summary: expect.stringContaining("missing.js") },
+      ]);
+    } finally {
+      await settings({ localReasoning: "auto" });
+    }
+  });
+
   it("uses one model in sequence and keeps the plan, transcript and tools out of the critique", async () => {
     expect((await api("GET", "/api/settings")).json()).toMatchObject({
       localReasoning: "auto",

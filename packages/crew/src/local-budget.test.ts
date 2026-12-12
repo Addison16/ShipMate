@@ -50,6 +50,25 @@ describe("local request budget", () => {
     ).toBe(256);
     expect(fitLocalTools(request, { ...model, contextWindow: 32768 })).toBe(request);
   });
+  it("keeps write and publish tools in a small app request without adding permissions", () => {
+    const base = request[0];
+    if (base?.role !== "system") throw new Error("Expected system");
+    const appTools = tools.map((tool, i) =>
+      i < 50 ? tool : { ...tool, name: i === 50 ? "write" : "publish_app" },
+    );
+    const fitted = fitLocalTools(
+      [
+        { ...base, toolsAdded: appTools },
+        { role: "user", content: "Make me a game", timestamp: 1 },
+      ],
+      model,
+    );
+    expect(room(fitted)).toBeGreaterThanOrEqual(1024);
+    expect(getCurrentTools(fitted).map((t) => t.name)).toEqual(
+      expect.arrayContaining(["write", "publish_app"]),
+    );
+    expect(getCurrentTools(fitted).map((t) => t.name)).not.toContain("bash");
+  });
   it("prioritizes explicit tools, respects removals and does not carry old usage into a shorter projection", () => {
     const past = fauxAssistantMessage("ok", { timestamp: 2 });
     past.usage.totalTokens = 16000;

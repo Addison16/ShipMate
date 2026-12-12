@@ -37,6 +37,16 @@ describe("the live reply status", () => {
     ).toBe("Rechecking the revision");
   });
 
+  it("labels app planning, file checks, repair and rechecks", () => {
+    expect(toolActivity("local_plan")).toBe("Planning the steps");
+    expect(toolActivity("mcp__shipmate__publish_app")).toBe("Building and checking the app");
+    expect(toolActivity("app_check")).toBe("Checking the app code");
+    expect(toolActivity("app_repair")).toBe("Fixing the app code");
+    expect(replyActivity([chip("app_repair", false), chip("app_check")], undefined, "")).toBe(
+      "Rechecking the app",
+    );
+  });
+
   it("keeps the configured route distinct from the responding model", () => {
     const requested = "openrouter/free";
     expect(routeLabel({ requested }, true)).toBe(requested);

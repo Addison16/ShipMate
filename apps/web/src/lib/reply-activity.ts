@@ -16,6 +16,9 @@ export const phaseLabels: Record<ReplyProgressDto["phase"], string> = {
 
 const tools = new Map([
   ["local_plan", "Planning the steps"],
+  ["app_check", "Checking the app code"],
+  ["app_repair", "Fixing the app code"],
+  ["publish_app", "Building and checking the app"],
   ["answer_review", phaseLabels.reviewing],
   ["answer_correction", "Revising the answer"],
   ["recall", phaseLabels.memory],
@@ -58,6 +61,8 @@ export function replyActivity(
   const tool = running.at(-1);
   if (tool) {
     if (running.length > 1) return `${toolActivity(tool.name)} + ${running.length - 1} more`;
+    if (tool.name === "app_check" && chips.some((c) => c.name === "app_repair"))
+      return "Rechecking the app";
     if (tool.name === "answer_review" && chips.some((c) => c.name === "answer_correction"))
       return "Rechecking the revision";
     return toolActivity(tool.name);

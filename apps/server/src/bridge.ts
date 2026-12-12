@@ -110,7 +110,13 @@ import { toDto as toAttachmentDto } from "./files/service.js";
 import { GeminiCliTurns, geminiModels } from "./gemini-cli-turn.js";
 import type { LastStop } from "./lifecycle.js";
 import { limitedShell } from "./limited-shell.js";
-import { type LocalCase, type Progress, recentCase } from "./local-case.js";
+import {
+  abbreviationField,
+  bareTradeTerm,
+  type LocalCase,
+  type Progress,
+  recentCase,
+} from "./local-case.js";
 import { effortFor, LocalTurn } from "./local-reasoning.js";
 import {
   contextFullError,
@@ -2948,6 +2954,19 @@ export class Bridge {
             .catch(() => undefined);
           if (passages && !this.#groups.has(conv.id)) turn.addPassages(passages);
         }
+        const bare =
+          options.request && !options.attached && personal && bareTradeTerm(options.request);
+        const everyday = this.#everyday;
+        if (bare && options.requestId && everyday) {
+          turn.topic = await abbreviationField(
+            this.deps.db,
+            conv.id,
+            user.id,
+            options.requestId,
+            () => everyday.personalNotes(user.id),
+          ).catch(() => undefined);
+          if (this.#groups.has(conv.id)) turn.topic = undefined;
+        }
         const plan = await turn.plan();
         await Promise.all(run.writes);
         if (run.aborted || this.#closing) return "";
@@ -2956,7 +2975,17 @@ export class Bridge {
         requestedAt = performance.now();
         waiting();
         await session.prompt(prompt, images, {
-          guide: () => [turn.guide(plan), hint].filter(Boolean).join("\n"),
+          ...(turn.topic && !this.#groups.has(conv.id) ? { topic: turn.topic } : {}),
+          guide: () =>
+            [
+              turn.guide(plan),
+              hint,
+              bare && !turn.topic
+                ? "If the abbreviation has several meanings and the field is unclear, ask which field the person means instead of guessing."
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
           tools: turn.tools,
           historyLimit: turn.historyLimit,
           review: async (message) => {
@@ -3418,6 +3447,7 @@ export class Bridge {
       // A cached Pi session can switch from a cloud model to a local backup. Install the
       // hooks up front and let #turnOn enable them only for the model answering this turn.
       assistedTurns: !mode,
+      isSelfHosted: (provider) => this.deps.providers.isSelfHosted(provider),
       customTools: helperId
         ? // A helper does its one task: no crew management, questions or helpers of its own,
           // and no Shipyard pushes or comments (the crew member it works for decides those).

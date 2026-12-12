@@ -22,6 +22,7 @@ import { type ApprovalHost, approvalExtension } from "./approval.js";
 import { childEnv } from "./claude-cli.js";
 import type { CrewFolder } from "./folder.js";
 import { guardExtension } from "./guard.js";
+import { fitLocalTools } from "./local-budget.js";
 
 export interface CreateCrewSessionOptions {
   crew: CrewFolder;
@@ -36,6 +37,8 @@ export interface CreateCrewSessionOptions {
   model?: Model<Api>;
   /** Install the optional per-turn context and answer hooks on this session. */
   assistedTurns?: boolean;
+  /** Consult the active provider after fallback or model switches, including in Off mode. */
+  isSelfHosted?: (provider: string) => boolean;
   /** Continue the most recent session in this crew member's folder instead of starting fresh. */
   continueRecent?: boolean;
   /** Reopen this pi session file (a conversation resuming). Takes precedence over continueRecent. */
@@ -82,6 +85,8 @@ export interface TurnAssistance {
     ): { block: true; reason: string; terminate?: boolean } | undefined;
   };
   historyLimit?: number;
+  /** Optional topic for a bare abbreviation, on the provider copy only. */
+  topic?: string;
 
   /** Advisory checklist, only in this turn's provider requests. */
   guide: string | (() => string);
@@ -212,12 +217,17 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
           if (user?.role !== "user") return;
           const guide =
             typeof assistance.guide === "function" ? assistance.guide() : assistance.guide;
-          if (!guide) return { messages };
-          const note = `\n\n${guide}`;
+          const prefix = assistance.topic ? `In ${assistance.topic}, ` : "";
+          if (!guide && !prefix) return { messages };
+          const note = guide ? `\n\n${guide}` : "";
           const content =
             typeof user.content === "string"
-              ? user.content + note
-              : [...user.content, { type: "text" as const, text: note }];
+              ? prefix + user.content + note
+              : [
+                  ...(prefix ? [{ type: "text" as const, text: prefix }] : []),
+                  ...user.content,
+                  ...(note ? [{ type: "text" as const, text: note }] : []),
+                ];
           return { messages: messages.with(i, { ...user, content }) };
         });
         pi.on("message_end", async ({ message }) => {
@@ -233,6 +243,17 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
           const text = await assistance.review(message);
           if (!text) return;
           return { message: { ...message, content: [{ type: "text", text }] } };
+        });
+      },
+    });
+  }
+  if (options.isSelfHosted) {
+    extensionFactories.push({
+      name: "shipmate-local-budget",
+      factory(pi) {
+        pi.on("context_with_system", ({ messages }, ctx) => {
+          if (ctx.model && options.isSelfHosted?.(ctx.model.provider))
+            return { messages: fitLocalTools(messages, ctx.model) };
         });
       },
     });

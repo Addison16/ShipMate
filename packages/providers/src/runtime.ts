@@ -215,13 +215,23 @@ export async function probeServer(
   const trained: Record<string, number> = {};
   const vision: Record<string, boolean> = {};
   const ids: string[] = [];
+  const explicitTools = new Map<string, boolean>();
+  const llama = new Set<string>();
   const capabilities: Record<string, LocalCapabilities> = Object.create(null);
   for (const m of [...(body.data ?? []), ...(body.models ?? [])]) {
     const id = modelId(m);
     if (!id) continue;
     ids.push(id);
     const flags = capabilitiesOf(m);
-    if (flags) capabilities[id] = flags;
+    const entry = m as Record<string, unknown>;
+    if (entry.owned_by === "llamacpp") llama.add(id);
+    if (typeof entry.supports_tools === "boolean") explicitTools.set(id, entry.supports_tools);
+    if (flags) {
+      const prior = capabilities[id];
+      // The same server can include both an OpenAI and an Ollama-shaped list.
+      // Do not lose an advertised feature to a less specific duplicate.
+      capabilities[id] = { ...prior, ...flags, ...(prior?.tools ? { tools: true } : {}) };
+    }
     const ctx = contextOf(m);
     if (ctx) contexts[id] = ctx;
     const train = trainedContextOf(m);
@@ -230,9 +240,13 @@ export async function probeServer(
     if (sees !== undefined) vision[id] = sees;
   }
   const models = [...new Set(ids)].sort();
+  // llama.cpp can list only "completion" even with a tool-capable template.
+  // Share the optional request with context and vision discovery.
+  let props: Promise<ServerProperties | undefined> | undefined;
+  const properties = () => (props ??= serverProperties(base, headers, fetchImpl));
   const missing = models.filter((id) => !contexts[id]);
   if (missing.length) {
-    const extra = await probeExtraContexts(base, headers, fetchImpl);
+    const extra = await probeExtraContexts(base, headers, fetchImpl, properties());
     for (const id of missing) {
       // The most a model was trained on comes last: llama.cpp often loads it with less.
       const ctx =
@@ -245,12 +259,37 @@ export async function probeServer(
   }
   const unknown = models.filter((id) => vision[id] === undefined);
   if (unknown.length) {
-    const extra = await probeExtraVision(base, headers, unknown, fetchImpl, capabilities);
+    const extra = await probeExtraVision(
+      base,
+      headers,
+      unknown,
+      fetchImpl,
+      capabilities,
+      properties(),
+    );
     for (const id of unknown) {
       const sees = extra.byModel[id] ?? (models.length === 1 ? extra.server : undefined);
       if (sees !== undefined) vision[id] = sees;
     }
   }
+  const single = models.length === 1 ? models[0] : undefined;
+  if (
+    single &&
+    !explicitTools.has(single) &&
+    (llama.has(single) || props || capabilities[single]?.tools === false)
+  ) {
+    const template = (await properties())?.chat_template_caps;
+    const tools = template?.supports_tools;
+    const calls = template?.supports_tool_calls;
+    if (typeof tools === "boolean" || typeof calls === "boolean") {
+      capabilities[single] = { ...capabilities[single], tools: tools !== false && calls !== false };
+    } else if (llama.has(single) && capabilities[single]?.tools === false) {
+      // Missing template information is unknown, not an explicit denial.
+      delete capabilities[single]?.tools;
+      if (!Object.keys(capabilities[single] ?? {}).length) delete capabilities[single];
+    }
+  }
+  for (const [id, tools] of explicitTools) capabilities[id] = { ...capabilities[id], tools };
   return {
     models,
     contexts,
@@ -278,6 +317,28 @@ export function visionOf(m: unknown): boolean | undefined {
   return undefined;
 }
 
+interface ServerProperties {
+  default_generation_settings?: { n_ctx?: unknown };
+  modalities?: { vision?: unknown };
+  chat_template_caps?: { supports_tools?: unknown; supports_tool_calls?: unknown };
+}
+
+async function serverProperties(
+  base: string,
+  headers: Record<string, string>,
+  fetchImpl: typeof fetch,
+): Promise<ServerProperties | undefined> {
+  try {
+    const res = await fetchImpl(`${base.replace(/\/v1$/, "")}/props`, {
+      headers,
+      signal: AbortSignal.timeout(5_000),
+    });
+    return res.ok ? ((await res.json()) as ServerProperties) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Most models Shipmate asks Ollama about one by one. */
 const MAX_SHOW_CALLS = 20;
 
@@ -291,6 +352,7 @@ async function probeExtraVision(
   ids: string[],
   fetchImpl: typeof fetch,
   capabilities: Record<string, LocalCapabilities>,
+  properties: Promise<ServerProperties | undefined>,
 ): Promise<{ byModel: Record<string, boolean>; server?: boolean }> {
   const root = base.replace(/\/v1$/, "");
   const call = async (url: string, body?: unknown): Promise<unknown> => {
@@ -311,7 +373,7 @@ async function probeExtraVision(
     }
   };
   const [props, lmstudio, ...shown] = await Promise.all([
-    call(`${root}/props`),
+    properties,
     call(`${root}/api/v0/models`),
     ...ids.slice(0, MAX_SHOW_CALLS).map((model) => call(`${root}/api/show`, { model })),
   ]);
@@ -329,7 +391,7 @@ async function probeExtraVision(
     const sees = visionOf(info);
     if (id && sees !== undefined) byModel[id] = sees;
   });
-  const modalities = (props as { modalities?: { vision?: unknown } } | undefined)?.modalities;
+  const modalities = props?.modalities;
   return typeof modalities?.vision === "boolean"
     ? { byModel, server: modalities.vision }
     : { byModel };
@@ -377,6 +439,7 @@ async function probeExtraContexts(
   base: string,
   headers: Record<string, string>,
   fetchImpl: typeof fetch,
+  properties: Promise<ServerProperties | undefined>,
 ): Promise<{ byModel: Record<string, number>; server?: number }> {
   const root = base.replace(/\/v1$/, "");
   const get = async (url: string): Promise<unknown> => {
@@ -388,7 +451,7 @@ async function probeExtraContexts(
     }
   };
   const [props, lmstudio, ollama] = await Promise.all([
-    get(`${root}/props`),
+    properties,
     get(`${root}/api/v0/models`),
     get(`${root}/api/ps`),
   ]);
@@ -403,8 +466,7 @@ async function probeExtraContexts(
       if (id && ctx) byModel[id] = ctx;
     }
   }
-  const settings = (props as { default_generation_settings?: Record<string, unknown> } | undefined)
-    ?.default_generation_settings;
+  const settings = props?.default_generation_settings;
   const server = tokens(settings?.n_ctx);
   return server ? { byModel, server } : { byModel };
 }

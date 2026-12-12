@@ -66,6 +66,29 @@ during model discovery. Shipmate hides tools when the server reports no tool sup
 and reserves extra output space for reasoning models. Unknown models keep the normal
 defaults. Older tool output is shortened in the request sent to the model.
 
+For local chats, Shipmate checks how much room the model has to reply after
+adding tools. If the definitions would crowd out the answer, it keeps a smaller
+set, favoring named tools and relevant lookups. It aims to leave 1,024 tokens
+or your configured output limit, whichever is lower. This also applies in **Off**
+mode. It leaves your saved history and permissions intact. A long message or
+history can still fill the window without any tools.
+
+For a single model on llama.cpp, Shipmate checks the active chat template
+when the model listing is incomplete. An explicit per-model tool setting
+takes priority. Refresh the model list under **Providers** after changing templates.
+
+### Short HVAC questions
+
+In **Settings → Profile and account → Anything else**, you can add your line of
+work, for example “I work as an HVAC technician.” In a personal Auto or Thorough
+chat, try **What does BAS stand for?** Shipmate can use your profile or recent
+HVAC messages to add “In HVAC” to the question the model sees. The chat keeps
+your original words. The hint covers common controls abbreviations such as
+BAS, VAV and VFD. Naming a field in the question takes priority.
+
+Private chats, groups and file uploads skip this hint. A separate reviewer
+does not receive the extra profile hint. The answer itself can reveal the topic.
+
 Auto reviews a turn after a failed tool call or three results, even if it started as
 a simple question. Shipmate blocks identical failed calls and limits repeated reads.
 After three blocked repeats or 32 lookups it asks the model to finish with the available

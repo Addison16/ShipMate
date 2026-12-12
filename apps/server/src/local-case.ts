@@ -26,6 +26,68 @@ const follow =
   /^(?:it |that |this |what about|how about|and |still |now |same |is [\d.]|next\b|continue\b|resume\b|finish\b|go on\b|try again\b|actually\b|correction\b|no[, ]|i (?:tried|checked|measured|changed)|\d)/i;
 const failed = /\b(?:didn['’]t|doesn['’]t|failed|ruled out|no change|still|did not|won['’]t)\b/i;
 
+function recentMessages(db: Db, conversationId: string, limit: number) {
+  return db
+    .select({
+      id: messages.id,
+      role: messages.role,
+      user: messages.userId,
+      content: messages.content,
+      meta: messages.meta,
+    })
+    .from(messages)
+    .where(eq(messages.conversationId, conversationId))
+    .orderBy(desc(messages.createdAt))
+    .limit(limit);
+}
+
+// Only qualify bare definitions. A field written in the question always wins.
+// Keep the set narrow so a trade in a profile cannot turn every acronym into HVAC.
+const tradeTerm =
+  /^(?:what (?:does |is |is an? )?|define |meaning of |what['’]s (?:an? )?)?(bas|bms|ems|ahu|rtu|vav|vvt|vfd|vrf|vrv|fcu|bacnet|ddc|pid|erv|hrv|oat|dat|sat|rat|cfm|cop|eer|seer)(?: stand for| mean)?[?.!]*$/i;
+const controls =
+  /\b(?:hvac(?:r)?|building (?:automation|controls)|air handler|rooftop unit|bacnet|niagara|metasys|daikin|vrv|chiller|furnace|ductwork|air conditioning)\b/i;
+const unrelated = /\b(?:not (?:in )?(?:an? )?hvac|non[- ]hvac|no longer|instead of|unrelated)\b/i;
+const tradeProfile =
+  /\b(?:hvac(?:r)?|building automation|building controls|mechanical controls|bas (?:tech(?:nician)?|engineer))\b/i;
+
+export function bareTradeTerm(request: string) {
+  const text = request.trim();
+  const term = tradeTerm.exec(text)?.[1];
+  // Plain words like "sat" and "rat" shouldn't pick a trade silently.
+  return (
+    !!term &&
+    (term === term.toUpperCase() ||
+      !/^(?:sat|rat|cop|oat)$/i.test(term) ||
+      /(?:stand for| mean)[?.!]*$/i.test(text))
+  );
+}
+
+/** Supply only a fixed field name to the answering model. No profile text or
+ * earlier messages are copied into the question, reviewer or conversation. */
+export async function abbreviationField(
+  db: Db,
+  conversationId: string,
+  userId: string,
+  current: string,
+  notes: () => Promise<string>,
+): Promise<"HVAC" | undefined> {
+  const recent = await recentMessages(db, conversationId, 10);
+  for (const row of recent) {
+    if (row.id === current) continue;
+    const meta = row.meta as Record<string, unknown> | null;
+    if (meta?.sessionReset || meta?.attachments) return;
+    if (row.role !== "user") continue;
+    const line = row.content.trim().slice(0, 360);
+    if (row.user !== userId || reset.test(line) || unrelated.test(line) || sensitive.test(line))
+      return;
+    if (controls.test(line)) return "HVAC";
+    if (!bareTradeTerm(line) && !/^(?:ok|thanks|yes|no|hi)[.!]*$/i.test(line)) return;
+  }
+  const profile = await notes();
+  if (tradeProfile.test(profile) && !unrelated.test(profile)) return "HVAC";
+}
+
 export function relevant(request: string) {
   return (
     !reset.test(request) &&
@@ -45,18 +107,7 @@ export async function recentCase(
   request: string,
 ) {
   if (!relevant(request)) return;
-  const history = await db
-    .select({
-      id: messages.id,
-      role: messages.role,
-      user: messages.userId,
-      content: messages.content,
-      meta: messages.meta,
-    })
-    .from(messages)
-    .where(eq(messages.conversationId, conversationId))
-    .orderBy(desc(messages.createdAt))
-    .limit(18);
+  const history = await recentMessages(db, conversationId, 18);
   const state: LocalCase = { facts: [], open: [], equipment: "", restricted: false };
   const maker = /\b(?:daikin|aaon|bryant|jci|niagara|trane|carrier|lennox|mitsubishi|york)\b/i;
   let brand = request.match(maker)?.[0];

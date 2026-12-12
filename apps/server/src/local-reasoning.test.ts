@@ -607,6 +607,46 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     },
   );
 
+  it("uses the current person's trade only for bare definitions, on the model copy", async () => {
+    const question = "What does BAS stand for?";
+    const seen: string[] = [];
+    const capture = (ctx: { messages: unknown[] }) => {
+      seen.push(JSON.stringify(ctx.messages.at(-1)));
+      return reply("ok");
+    };
+    t.faux.setResponses(Array.from({ length: 9 }, () => capture));
+    try {
+      await api("PUT", "/api/profile", { notes: "HVAC technician. Personal note 4872" });
+      const id = await create();
+      await send(id, question);
+      expect(seen[0]).toContain("In HVAC, ");
+      expect(seen[0]).not.toContain("4872");
+      const history = (await api("GET", `/api/conversations/${id}/messages`)).json().messages;
+      expect(history.find((m: { role: string }) => m.role === "user").content).toBe(question);
+      await send(id, "What does BAS stand for in education?");
+      expect(seen[1]).not.toContain("In HVAC, ");
+      await send(await create({ private: true }), question);
+      expect(seen[2]).not.toContain("In HVAC, ");
+      await settings({ localReasoning: "off" });
+      await send(await create(), question);
+      expect(seen[3]).not.toContain("In HVAC, ");
+      await settings({ localReasoning: "auto" });
+      await api("PUT", "/api/profile", { notes: "" });
+      const job = await create();
+      await send(job, "I'm working on a building automation project.");
+      await send(job, question);
+      expect(seen[5]).toContain("In HVAC, ");
+      await send(await create(), question);
+      expect(seen[6]).toContain("ask which field");
+      await send(job, "New topic. I'm in a college admissions meeting.");
+      await send(job, question);
+      expect(seen[8]).not.toContain("In HVAC, ");
+    } finally {
+      await api("PUT", "/api/profile", { notes: "" });
+      await settings({ localReasoning: "auto" });
+    }
+  });
+
   it("keeps tool selection temporary, expands on demand and restores the full cloud set", async () => {
     const id = await create();
     const tools: string[][] = [];

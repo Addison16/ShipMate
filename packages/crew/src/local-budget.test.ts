@@ -1,0 +1,69 @@
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  getCurrentTools,
+  type Message,
+  normalizeContext,
+  Type,
+} from "@earendil-works/pi-ai";
+import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
+import { type ContextWithSystemEvent, convertToLlm } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it } from "vitest";
+import { fitLocalTools } from "./local-budget.js";
+
+const model = fauxProvider({
+  models: [{ id: "local", contextWindow: 16384, maxTokens: 4096 }],
+}).getModel();
+const tools = Array.from({ length: 52 }, (_, i) => ({
+  name: i === 51 ? "search_documents" : `tool_${i}`,
+  description: "a".repeat(435),
+  parameters: Type.Object({ question: Type.String() }),
+}));
+const request: Message[] = [
+  { role: "system", content: "x".repeat(20278), timestamp: 0, toolsAdded: tools },
+  { role: "user", content: "What does BAS stand for?", timestamp: 1 },
+];
+const room = (messages: ContextWithSystemEvent["messages"]) =>
+  clampMaxTokensToContext(
+    model,
+    normalizeContext({ messages: convertToLlm(messages) }),
+    model.maxTokens,
+  );
+
+describe("local request budget", () => {
+  it("prevents a one-token answer at 16K without changing history or tool schemas", () => {
+    expect(room(request)).toBe(1);
+    const fitted = fitLocalTools(request, model);
+    expect(room(fitted)).toBeGreaterThanOrEqual(1024);
+    expect(getCurrentTools(fitted)).toContainEqual(tools[51]);
+    expect(fitted.at(-1)).toEqual(request.at(-1));
+    expect(fitted[0]).toMatchObject({ content: "x".repeat(20278) });
+    expect(getCurrentTools(request)).toHaveLength(52);
+    const limited = { ...model, maxTokens: 256 };
+    const reduced = fitLocalTools(request, limited);
+    expect(
+      clampMaxTokensToContext(
+        limited,
+        normalizeContext({ messages: convertToLlm(reduced) }),
+        limited.maxTokens,
+      ),
+    ).toBe(256);
+    expect(fitLocalTools(request, { ...model, contextWindow: 32768 })).toBe(request);
+  });
+  it("prioritizes explicit tools, respects removals and does not carry old usage into a shorter projection", () => {
+    const past = fauxAssistantMessage("ok", { timestamp: 2 });
+    past.usage.totalTokens = 16000;
+    const history: Message[] = [
+      ...request,
+      past,
+      { role: "system", content: "", timestamp: 2, toolsRemoved: [{ name: "tool_0" }] },
+      { role: "user", content: "Use tool_50", timestamp: 3 },
+    ];
+    const fitted = fitLocalTools(history, model);
+    const names = getCurrentTools(fitted).map((t) => t.name);
+    expect(names).toContain("tool_50");
+    expect(names).not.toContain("tool_0");
+    expect(room(fitted)).toBeGreaterThanOrEqual(1024);
+    expect(past.usage.totalTokens).toBe(16000);
+  });
+});

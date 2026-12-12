@@ -75,6 +75,7 @@ interface PassHost {
 /** One short-lived, strictly serial plan → normal Pi turn → optional critique. */
 export class LocalTurn {
   readonly evidence = new TurnEvidence();
+  topic: "HVAC" | undefined;
   private reviewed = false;
   unresolved = false;
   readonly research: ReturnType<typeof researchFor>;
@@ -300,7 +301,7 @@ export class LocalTurn {
       "local_plan",
       this.host.model,
       PLAN,
-      { request: this.request, context: this.host.prior },
+      { request: this.request, topic: this.topic, context: this.host.prior },
       (text) => {
         const json = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
         return planSchema.parse(JSON.parse(json));
@@ -324,6 +325,7 @@ export class LocalTurn {
       results,
       ...(!separate
         ? {
+            topic: this.topic,
             context: this.host.prior?.facts,
             checks: this.work.steps.map((s) => ({ check: s.check, state: s.state })),
             ...(this.host.unseen
@@ -380,6 +382,7 @@ export class LocalTurn {
         draft: answer,
         issue: first.note,
         results: this.evidence.forReview(answer, false),
+        topic: this.topic,
         context: this.host.prior?.facts,
         checks: this.work.steps.map((s) => ({ check: s.check, state: s.state })),
       };

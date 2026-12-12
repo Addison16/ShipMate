@@ -1,0 +1,72 @@
+import {
+  type Api,
+  contentText,
+  getCurrentSystemMessage,
+  type Model,
+  normalizeContext,
+} from "@earendil-works/pi-ai";
+import {
+  clampMaxTokensToContext,
+  MIN_ANSWER_TOKENS,
+} from "@earendil-works/pi-ai/api/simple-options";
+import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { type ContextWithSystemEvent, convertToLlm } from "@earendil-works/pi-coding-agent";
+
+type Messages = ContextWithSystemEvent["messages"];
+
+/**
+ * Pi reserves space before applying the local model's completion limit. With
+ * enough tool declarations it can send max_completion_tokens=1 for a greeting.
+ * Fit whole schemas into the remaining space, using Pi's own token calculation.
+ * This operates on the request copy only, after turn-specific tool visibility.
+ */
+export function fitLocalTools(messages: Messages, model: Model<Api>): Messages {
+  const target = Math.min(MIN_ANSWER_TOKENS, model.maxTokens);
+  if (model.contextWindow <= 0 || target <= 1) return messages;
+  const system = getCurrentSystemMessage(messages);
+  const tools = system?.toolsAdded;
+  if (!system || !tools?.length) return messages;
+  const available = (candidate: Messages) =>
+    clampMaxTokensToContext(
+      model,
+      normalizeContext({ messages: convertToLlm(candidate) }),
+      model.contextWindow,
+    );
+  // A previous usage report may describe a much smaller, different set of
+  // tools. Estimate the new set too, including any expand_tools result.
+  const rest = messages.filter((m) => m.role !== "system");
+  // Date the rebuilt prompt so Pi invalidates the older usage estimate.
+  const current = { ...system, timestamp: Date.now() };
+  if (available(messages) >= target && available([current, ...rest]) >= target) return messages;
+  const withoutTools = [{ ...current, toolsAdded: [] }, ...rest];
+  const room = available(withoutTools);
+  if (room <= target) return withoutTools;
+
+  const request = rest.findLast((m) => m.role === "user");
+  const words = new Set(
+    request
+      ? contentText(request.content)
+          .toLowerCase()
+          .match(/[a-z0-9_]+/g)
+      : [],
+  );
+  const priority = (name: string) => {
+    if (words.has(name)) return 4;
+    if (name === "expand_tools" || name === "ask_person") return 3;
+    if (name.split("_").some((w) => w.length > 2 && words.has(w))) return 2;
+    if (
+      ["search_documents", "read_document", "search_web", "read_web_page", "recall"].includes(name)
+    )
+      return 1;
+    return 0;
+  };
+  let budget = room - target - 2;
+  const keep = new Set<string>();
+  for (const t of [...tools].sort((a, b) => priority(b.name) - priority(a.name))) {
+    const cost = estimateTextTokens(`${JSON.stringify(t)},`);
+    if (cost > budget) continue;
+    keep.add(t.name);
+    budget -= cost;
+  }
+  return [{ ...current, toolsAdded: tools.filter((t) => keep.has(t.name)) }, ...rest];
+}

@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { bareTradeTerm } from "./local-case.js";
 import { LocalTools } from "./local-tools.js";
 import { checkMath, compareReadings } from "./measurements.js";
 import { researchFor, TurnEvidence } from "./research.js";
 import { confirmsSolution } from "./solutions.js";
 
 describe("adaptive local guardrails", () => {
+  it("qualifies only bare trade terms, never a question with its own subject", () => {
+    expect(bareTradeTerm("What does BAS stand for?")).toBe(true);
+    expect(bareTradeTerm("What does vav mean?")).toBe(true);
+    expect(bareTradeTerm("What does BAS mean in accounting?")).toBe(false);
+    expect(bareTradeTerm("In HVAC what does BAS stand for?")).toBe(false);
+    expect(bareTradeTerm("What is a rat?")).toBe(false);
+  });
+
   it("preserves compound model names, revisions and lookup restrictions", () => {
     expect(researchFor("Check the manual for F4-CGM09090-0 rev B")?.query).toBe(
       "F4-CGM09090-0 rev B",

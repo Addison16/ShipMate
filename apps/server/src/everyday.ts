@@ -61,6 +61,10 @@ export class EverydayTools {
     this.people = new PeopleSettings(deps.db, deps.profiles);
   }
 
+  async personalNotes(userId: string) {
+    return (await this.deps.profiles.get(userId)).notes;
+  }
+
   tools(user: UserRow, crew: CrewFolder): ToolDefinition[] {
     return [
       ...listTools(this.#listHost(user, crew)),

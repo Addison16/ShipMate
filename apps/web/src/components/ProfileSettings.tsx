@@ -123,7 +123,7 @@ function MyProfile({ initial }: { initial: ProfileDto }) {
           label="Anything else"
           rows={3}
           maxLength={2000}
-          placeholder="Preferences the crew should know: favorite stores, how you like replies, …"
+          placeholder="Your work (e.g. HVAC technician), favorite stores, or how you like replies"
           value={p.notes}
           onChange={(e) => set("notes", e.target.value)}
         />

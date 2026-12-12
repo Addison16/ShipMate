@@ -6,6 +6,11 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Local model fixes.** Short controls questions can use an HVAC profile or
+  recent job context. Shipmate checks llama.cpp's chat template for tool support
+  and trims tool definitions when they would leave too little room to reply.
+  [See the setup and example](docs/local-models.md#short-hvac-questions).
+
 - **Local reasoning.** Auto narrows tools by task, follows up on reported readings
   and failed attempts, keeps pending checks for **Continue**, and reviews attachments
   on the answering local model. Manual searches preserve revisions. Evidence checks

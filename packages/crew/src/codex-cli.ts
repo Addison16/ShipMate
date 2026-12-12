@@ -4,8 +4,7 @@
  *
  * What this module deliberately does NOT do: read, copy, store or forward the ChatGPT login.
  * The user signs the CLI in themselves (`codex login --device-auth` once) and the CLI keeps and
- * refreshes its own login in CODEX_HOME. Shipmate only starts the binary when someone sends a
- * message; there is no keep-alive of any kind.
+ * refreshes its own login in CODEX_HOME. Discovery asks the CLI for its model catalog without sending a prompt.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -516,6 +515,12 @@ export interface CodexCliStatus {
   authMethod: "chatgpt" | "api_key" | null;
   bin: string;
   configDir: string;
+}
+
+/** Installed client version for plan discovery, independent of the CLI login. */
+export async function codexCliVersion(): Promise<string | undefined> {
+  const result = await capture(codexCliBin(), ["--version"], childEnv(), 2500);
+  return result.code === 0 ? /\b(\d+\.\d+\.\d+)\b/.exec(result.output)?.[1] : undefined;
 }
 
 /** Ask the CLI for its version and whether it is signed in. Never opens its credential files. */

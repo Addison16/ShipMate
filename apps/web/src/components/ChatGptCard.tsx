@@ -4,7 +4,7 @@ import { errorMessage } from "../api.js";
 import { useThemeText } from "../appearance.js";
 import { useUser } from "../auth.js";
 import { callbackProblem, chatgptApi, planLabel } from "../lib/chatgpt.js";
-import { useResource } from "../lib/useResource.js";
+import { useModelResource } from "../lib/useResource.js";
 import { CopyField } from "./CopyField.js";
 import { Badge, Button, Card, cx, ErrorText, focusRing, Muted, TextField } from "./ui.js";
 
@@ -16,7 +16,7 @@ export function ChatGptCard({ onChanged }: { onChanged: () => Promise<void> }) {
 }
 
 function ChatGptCardInner({ onChanged }: { onChanged: () => Promise<void> }) {
-  const status = useResource(() => chatgptApi.status());
+  const status = useModelResource(() => chatgptApi.status());
   const t = useThemeText();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -105,6 +105,18 @@ function ChatGptCardInner({ onChanged }: { onChanged: () => Promise<void> }) {
                 ? `${s.models.length} available as ${s.providerId}/…`
                 : "none listed yet"}
             </p>
+            <Button
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => void run("models", chatgptApi.refresh, true)}
+            >
+              {busy === "models" ? "Checking…" : "Refresh models"}
+            </Button>
+            <Muted>
+              {s.modelsStale
+                ? "Showing saved or built-in models. Refresh to retry."
+                : "Checks at startup and every 15 minutes while your access token is valid."}
+            </Muted>
             <Muted>
               {t("Tokens stay on the server and renew automatically when a crew member needs one.")}
             </Muted>

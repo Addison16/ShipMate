@@ -11,6 +11,7 @@ import Fastify from "fastify";
 import { ZodError, z } from "zod";
 import { HttpError, type UserRow } from "./auth.js";
 import { CLI_MCP_PATH, cliMcpRoutes } from "./cli-mcp.js";
+import { discoverCodex } from "./codex-cli-turn.js";
 import type { Config } from "./config.js";
 import { API_V1_PREFIX, apiKeyRoutes } from "./routes/api-keys.js";
 import { approvalRoutes, DecisionSchema } from "./routes/approvals.js";
@@ -151,9 +152,17 @@ export async function buildApp(
   app.decorate("db", db);
   app.decorate("services", services);
   app.decorateRequest("user", null as unknown as UserRow);
+  let modelSweep: NodeJS.Timeout | undefined;
   let fileSweep: NodeJS.Timeout | undefined;
   let privateSweep: NodeJS.Timeout | undefined;
   app.addHook("onReady", async () => {
+    // ChatGPT already checks at provider boot. Keep both lists current without a browser.
+    void discoverCodex(true).catch(() => {});
+    modelSweep = setInterval(() => {
+      void services.providers.chatgpt.refreshModels(true).catch(() => {});
+      void discoverCodex(true).catch(() => {});
+    }, 15 * 60_000);
+    modelSweep.unref();
     // Replies cut off by a restart get a note in their chat, so nobody waits for them.
     await services.bridge
       .recover(options.lastStop)
@@ -191,6 +200,7 @@ export async function buildApp(
     }
   });
   app.addHook("onClose", async () => {
+    clearInterval(modelSweep);
     clearInterval(fileSweep);
     clearInterval(privateSweep);
     await services.backups.stop();

@@ -70,7 +70,7 @@ import { splitHighlights } from "../lib/search.js";
 import { surfaceLabel } from "../lib/shipyard.js";
 import { taskInChat, tasksOf } from "../lib/tasks.js";
 import { initialTimeline, timelineReducer } from "../lib/timeline.js";
-import { useResource } from "../lib/useResource.js";
+import { useModelResource, useResource } from "../lib/useResource.js";
 import { href, navigate } from "../router.js";
 import { useTasks } from "../tasks.js";
 import { socket, useServerEvents, useSocketState } from "../ws.js";
@@ -168,7 +168,7 @@ const headerAction = "shrink-0 max-2xl:size-9 max-2xl:p-0";
 export function BridgePage({ conversationId }: { conversationId: string | null }) {
   const conversations = useResource(() => api.listConversations().then((r) => r.conversations));
   const crew = useResource(() => api.listCrew().then((r) => r.crew));
-  const models = useResource(() => api.listModels().then((r) => r.models));
+  const models = useModelResource(() => api.listModels().then((r) => r.models));
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [picking, setPicking] = useState(false);

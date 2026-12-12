@@ -37,7 +37,7 @@ import { codexChoices } from "../lib/codex-cli.js";
 import { cursorChoices } from "../lib/cursor-cli.js";
 import { geminiChoices } from "../lib/gemini-cli.js";
 import { groupByProvider, providerLabel } from "../lib/models.js";
-import { useResource } from "../lib/useResource.js";
+import { useModelResource, useResource } from "../lib/useResource.js";
 import { href } from "../router.js";
 
 const OLLAMA_URL = "http://localhost:11434/v1";
@@ -58,7 +58,7 @@ export function ProvidersPage() {
   const user = useUser();
   const owner = user.role === "owner";
   const providers = useResource(() => api.listProviders());
-  const models = useResource(() => api.listModels().then((r) => r.models));
+  const models = useModelResource(() => api.listModels().then((r) => r.models));
   const kinds = providers.data?.kinds ?? [];
   const [cliSignedIn, setCliSignedIn] = useState(false);
   const onCliStatus = useCallback((s: { signedIn: boolean }) => setCliSignedIn(s.signedIn), []);

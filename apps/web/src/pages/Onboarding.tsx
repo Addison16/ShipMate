@@ -56,7 +56,7 @@ import {
   USE_CHOICES,
 } from "../lib/onboarding.js";
 import { browserTimeZone } from "../lib/starters.js";
-import { useResource } from "../lib/useResource.js";
+import { useModelResource, useResource } from "../lib/useResource.js";
 import { navigate } from "../router.js";
 import { DiscordPanel } from "./Discord.js";
 import { AddProvider } from "./Providers.js";
@@ -614,7 +614,7 @@ const CAPTAIN = "captain";
 type ModelRoute = "local" | "chatgpt" | "claude" | "key";
 
 function ModelStep({ nav }: { nav: StepNav }) {
-  const models = useResource(() => api.listModels().then((r) => r.models));
+  const models = useModelResource(() => api.listModels().then((r) => r.models));
   const providers = useResource(() => api.listProviders());
   const settings = useResource(() => api.getSettings());
   const t = useThemeText();

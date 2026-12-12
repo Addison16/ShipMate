@@ -13,11 +13,11 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { CrewManifest, type ServerEvent } from "@shipmate/core";
 import { codexCliArgs, codexCliStatus, runCodexCli } from "@shipmate/crew";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { onCrewDefault } from "./claude-cli-turn.js";
 import { codexModelFromRef, codexModels, newCodexImages } from "./codex-cli-turn.js";
 import { CodexUnsandboxedError, runCodex, setCodexSandboxAvailable } from "./codex-run.js";
-import { planModelIds } from "./services/chatgpt.js";
+import { fetchPlanModels, planModelIds } from "./services/chatgpt.js";
 import { callCost } from "./services/usage.js";
 import { TEST_DATABASE_URL, tasksSettled, testApp } from "./testing.js";
 
@@ -33,6 +33,14 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 const log = (o) => process.env.FAKE_CODEX_LOG && fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(o) + "\\n");
 if (args[0] === "--version") { console.log("codex-cli 9.9.9"); process.exit(0); }
+if (args[0] === "app-server") {
+  require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+      const msg = JSON.parse(line);
+      if (msg.method === "initialize") console.log(JSON.stringify({ id: 0, result: {} }));
+      if (msg.method === "model/list") console.log(JSON.stringify({ id: msg.id, result: {data:[{id:process.env.FAKE_DISCOVERY || "codex-launch"}]} }));
+  });
+  return;
+}
 if (args[0] === "sandbox") {
   if (process.env.FAKE_CODEX_NO_SANDBOX === "1") { console.error("bwrap: No permissions to create a new namespace"); process.exit(1); }
   if (process.env.FAKE_CODEX_NO_SANDBOX === "other") { console.error("Error: something unrelated"); process.exit(1); }
@@ -451,6 +459,29 @@ describe.skipIf(!db)("codex-cli backend through the Bridge", () => {
     await t?.app.close();
   });
 
+  it("discovers Codex before visiting Providers and uses the installed version for ChatGPT", async () => {
+    await vi.waitFor(() => expect(codexModels()[0]?.ref).toBe("codex/codex-launch"), {
+      timeout: 5000,
+    });
+    const urls: string[] = [];
+    const read = async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return Response.json({ models: [] });
+    };
+    try {
+      vi.stubEnv("SHIPMATE_CODEX_CLIENT_VERSION", "");
+      await fetchPlanModels("test", read);
+      vi.stubEnv("SHIPMATE_CODEX_CLIENT_VERSION", "8.7.6");
+      await fetchPlanModels("test", read);
+      expect(urls.map((url) => new URL(url).searchParams.get("client_version"))).toEqual([
+        "9.9.9",
+        "8.7.6",
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("streams a full Codex turn into messages and records its usage", async () => {
     const before = calls().length;
     const events = await turn(convId, "fix the bug");
@@ -596,7 +627,19 @@ describe.skipIf(!db)("codex-cli backend through the Bridge", () => {
       authMethod: "chatgpt",
       signInCommand: "docker exec -it shipmate codex login --device-auth",
     });
-    expect(res.json().codexCli.models[0].ref).toBe(`codex/${planModelIds()[0]}`);
+    expect(res.json().codexCli.models[0].ref).toBe("codex/codex-launch");
+    process.env.FAKE_DISCOVERY = "codex-new";
+    try {
+      expect((await api("POST", "/api/codex-cli", undefined, memberCookie)).statusCode).toBe(403);
+      expect((await api("GET", "/api/codex-cli")).json().codexCli.models[0].ref).toBe(
+        "codex/codex-launch",
+      );
+      expect((await api("POST", "/api/codex-cli")).json().codexCli.models[0].ref).toBe(
+        "codex/codex-new",
+      );
+    } finally {
+      delete process.env.FAKE_DISCOVERY;
+    }
     expect((await api("GET", "/api/codex-cli", undefined, memberCookie)).statusCode).toBe(403);
   });
 });

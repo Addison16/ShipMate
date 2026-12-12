@@ -61,7 +61,7 @@ export async function providerRoutes(app: FastifyInstance, s: Services) {
   });
 
   app.get("/api/models", async () => {
-    // A stale ChatGPT plan list is read first (at most hourly), so pickers show new models.
+    // A stale ChatGPT plan list is read first (at most every 15 minutes), so pickers show new models.
     await s.providers.chatgpt.refreshModels().catch(() => {});
     return { models: await s.providers.models() };
   });

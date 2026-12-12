@@ -52,7 +52,7 @@ import {
   searchDestinations,
   visibleSections,
 } from "../lib/nav.js";
-import { useResource } from "../lib/useResource.js";
+import { useModelResource, useResource } from "../lib/useResource.js";
 import { href } from "../router.js";
 
 function Saved({ show }: { show: boolean }) {
@@ -253,11 +253,11 @@ function InstanceSettings() {
   const words = useThemeWords();
   const crewName = useCrewName();
   const settings = useResource(() => api.getSettings());
-  const models = useResource(() => api.listModels().then((r) => r.models));
+  const models = useModelResource(() => api.listModels().then((r) => r.models));
   // The Claude subscription is not a provider: it can still be the crew default when signed in.
   const cli = useResource(() => claudeCliApi.status().then((r) => r.claudeCli));
   const claudeSignedIn = !!cli.data?.signedIn;
-  const codex = useResource(() => codexCliApi.status().then((r) => r.codexCli));
+  const codex = useModelResource(() => codexCliApi.status().then((r) => r.codexCli));
   const codexModels = codexChoices(codex.data);
   const cursor = useResource(() => cursorCliApi.status().then((r) => r.cursorCli));
   const cursorModels = cursorChoices(cursor.data);

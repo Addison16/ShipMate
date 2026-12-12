@@ -249,6 +249,55 @@ describe("probeServer", () => {
     expect((await probeServer("http://x/v1", null, fake)).vision).toEqual({});
   });
 
+  it("uses llama.cpp's active template despite a duplicate completion-only model entry", async () => {
+    const model = {
+      id: "q",
+      owned_by: "llamacpp",
+      meta: { n_ctx: 16384 },
+      architecture: { input_modalities: ["text"] },
+    };
+    const listing = { data: [model], models: [{ name: "q", capabilities: ["completion"] }] };
+    const probe = (props?: object) =>
+      probeServer(
+        "http://x/v1",
+        null,
+        server({
+          "http://x/v1/models": listing,
+          "http://x/props": props,
+        }) as typeof fetch,
+      );
+    expect(
+      (await probe({ chat_template_caps: { supports_tools: true, supports_tool_calls: true } }))
+        .capabilities,
+    ).toEqual({ q: { tools: true } });
+    expect(
+      (await probe({ chat_template_caps: { supports_tools: true, supports_tool_calls: false } }))
+        .capabilities,
+    ).toEqual({ q: { tools: false } });
+    expect((await probe()).capabilities).toBeUndefined();
+  });
+
+  it("keeps explicit per-model limits and never applies one server template across models", async () => {
+    const probe = (data: unknown[]) =>
+      probeServer(
+        "http://x/v1",
+        null,
+        server({
+          "http://x/v1/models": { data, models: [{ name: "q", capabilities: ["completion"] }] },
+          "http://x/props": { chat_template_caps: { supports_tools: true } },
+        }) as typeof fetch,
+      );
+    expect(
+      (await probe([{ id: "q", supports_tools: false, supports_reasoning: true }])).capabilities,
+    ).toEqual({ q: { tools: false, thinking: true } });
+    expect((await probe([{ id: "q", supports_tools: true }])).capabilities).toEqual({
+      q: { tools: true },
+    });
+    expect((await probe([{ id: "q" }, { id: "other" }])).capabilities).toEqual({
+      q: { tools: false },
+    });
+  });
+
   it("recognizes explicit thinking and tool support without guessing from names", async () => {
     const fake = server({
       "http://x/v1/models": {

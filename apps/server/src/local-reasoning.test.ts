@@ -203,6 +203,44 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     expect(await usage(id)).toEqual(Array(8).fill("faux/m"));
   });
 
+  it("replaces a broken single function before streaming and records each call once", async () => {
+    const id = await create();
+    const request = [
+      "Complete this Python function.",
+      "```python",
+      "def total(numbers):",
+      '    """Add the numbers."""',
+      "```",
+    ].join("\n");
+    const bad = "def total(numbers): return sum(";
+    const good = "def total(numbers): return sum(numbers)";
+    let streamed = "";
+    const stop = t.app.services.bridge.connect(owner.id, (event) => {
+      if (event.type === "delta" && event.conversationId === id) streamed += event.text;
+    });
+    t.faux.setResponses([
+      reply(bad),
+      (ctx) => {
+        expect(JSON.stringify(ctx)).toContain("Python syntax error");
+        return reply(good);
+      },
+      reply("YES"),
+    ]);
+    try {
+      expect(await send(id, request)).toBe(good);
+      expect(streamed).toBe(good);
+      expect(await usage(id)).toHaveLength(3);
+      const messages = (await api("GET", `/api/conversations/${id}/messages`)).json().messages;
+      expect(messages.map((m: { content: string }) => m.content)).toEqual([request, good]);
+      expect(messages.at(-1).meta.tools.map((m: { toolName: string }) => m.toolName)).toEqual([
+        "answer_correction",
+        "answer_review",
+      ]);
+    } finally {
+      stop();
+    }
+  });
+
   it("defaults to plan only for a sequence and recovers from a malformed plan", async () => {
     const id = await create();
     t.faux.setResponses([reply("invalid"), reply("Summary")]);

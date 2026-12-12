@@ -155,7 +155,7 @@ for (const test of cases()) {
           .map((c) => c.text)
           .join("")
           .trim();
-        answer = (await turn?.review(draft)) ?? draft;
+        answer = (await turn?.review(draft, undefined, msg.stopReason)) ?? draft;
         break;
       }
       messages.push(msg);

@@ -161,7 +161,14 @@ function operation(text: string) {
   if (/\b(?:run|execute|compile)\b/i.test(text)) return ["bash"];
   if (/\b(?:edit|write to|patch)\b/i.test(text)) return ["edit", "write"];
 }
+// Even a missing or rejected plan must not waive the requirement for evidence
+// when someone explicitly asks for a test run. A tool result is necessary,
+// never sufficient proof that the tests actually passed.
+export const requestsTestRun =
+  /\b(?:run|execute)\s+(?:(?:the|all|our|these|those|my|unit|integration|regression|automated|project)\s+)*(?:tests?|test suite|pytest|vitest|jest|(?:npm|pnpm|bun|yarn|go|cargo) test)\b/i;
+
 export class WorkPlan {
+  private executed = false;
   steps: Progress = [];
   constructor(
     private readonly request: string,
@@ -174,12 +181,23 @@ export class WorkPlan {
     ].slice(0, 5);
   }
   observe(name: string, failed: boolean) {
+    if (!failed && /^(?:bash|.*(?:run_tests|execute_command|run_command))$/.test(name))
+      this.executed = true;
     const next = this.steps.find(
       (s) => s.state !== "observed" && operation(s.task)?.includes(name),
     );
     if (next) next.state = failed ? "failed" : "observed";
   }
   gap(answer: string) {
+    if (
+      !this.executed &&
+      requestsTestRun.test(this.request) &&
+      /\b(?:(?:tests?|suite) (?:all )?(?:pass(?:ed)?|(?:are|is) green)|all (?:\d+ )?passed|I (?:successfully )?ran (?:the )?tests?)\b/i.test(
+        answer,
+      ) &&
+      !/\b(?:no tests? passed|did not run|didn't run|could not run|couldn't run)\b/i.test(answer)
+    )
+      return "No successful command or test tool result supports the reported test run.";
     const required = operation(this.request);
     if (
       !required ||

@@ -1,0 +1,45 @@
+import type { ApprovalDto } from "@shipmate/core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { ApprovalCard } from "./ApprovalCard.js";
+
+const approval: ApprovalDto = {
+  id: "q1",
+  conversationId: "c1",
+  routineId: null,
+  crew: { slug: "builder", name: "Builder" },
+  toolName: "ask_person",
+  summary: "How should the level end?",
+  detail: "",
+  createdAt: "2026-12-12T12:00:00Z",
+};
+
+vi.mock("../appearance.js", () => ({
+  useCrewName: () => (name: string) => name,
+  useThemeText: () => (s: string) => s,
+}));
+vi.mock("../approvals.js", () => ({
+  useApprovals: () => ({ pending: [approval], answering: [], errors: {}, answer: vi.fn() }),
+}));
+
+describe("pending question cards", () => {
+  it("shows a labeled answer field immediately alongside suggestions and Skip", () => {
+    const question = { text: approval.summary, options: [{ label: "Boss fight" }] };
+    const html = renderToStaticMarkup(<ApprovalCard approval={{ ...approval, question }} />);
+    const fieldId = html.match(/<textarea[^>]* id="([^"]+)"/)?.[1];
+    expect(fieldId).toBeTruthy();
+    expect(html).toContain(`for="${fieldId}"`);
+    expect(html).toContain("Type my answer");
+    expect(html).toMatch(/<textarea[^>]*maxLength="2000"/i);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Send answer<\/button>/);
+    expect(html).toContain("Boss fight");
+    expect(html).toContain(">Skip</button>");
+  });
+
+  it("keeps the field available when there are no suggested answers", () => {
+    const question = { text: approval.summary, options: [] };
+    const html = renderToStaticMarkup(<ApprovalCard approval={{ ...approval, question }} />);
+    expect(html).toContain("<textarea");
+    expect(html).toContain(">Send answer</button>");
+  });
+});

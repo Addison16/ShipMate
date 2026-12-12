@@ -440,7 +440,7 @@ export function cardDetail(a: Pick<ApprovalDto, "detail" | "question">): string 
   if (!a.question) return a.detail;
   return [
     ...a.question.options.map((o, i) => `${i + 1}. ${o.label}${o.detail ? ` (${o.detail})` : ""}`),
-    "Tap one, or type your own answer.",
+    a.question.options.length ? "Tap one, or type your own answer." : "Type your answer.",
   ].join("\n");
 }
 

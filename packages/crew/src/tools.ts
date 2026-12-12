@@ -761,6 +761,20 @@ export interface QuestionHost {
   ): Promise<string | null>;
 }
 
+// A button sends its label immediately. Some models invent a button for the
+// text field itself. Suppress only explicit writing prompts, not ordinary
+// choices like "Other", "Custom difficulty" or "Write my own story".
+function isAnswerPrompt(label: string) {
+  const words = label
+    .toLowerCase()
+    .replace(/[.…!?():,–—-]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+  return /^(?:(?:other|something else) )?(?:type|write|enter) (?:my|your|an?) (?:own |custom )?(?:answer|response|reply)$/.test(
+    words,
+  );
+}
+
 /**
  * Every crew member can ask the person a question with tap-to-answer choices, like the
  * question cards in ChatGPT and Claude, and carry on with the answer in the same turn.
@@ -770,7 +784,7 @@ export function questionTools(host: QuestionHost, personName: string): ToolDefin
     defineTool({
       name: "ask_person",
       label: `Ask ${personName}`,
-      description: `Ask ${personName} a question they answer by tapping a choice, when you need their decision or a missing detail to carry on: which option, which time, which project. Give 2 to 6 short choices; they can also type their own answer or skip. You wait for the answer and continue in this turn. Ask one question at a time, only when you cannot reasonably decide yourself.`,
+      description: `Ask ${personName} a question they answer by tapping a choice, when you need their decision or a missing detail to carry on: which option, which time, which project. Give 2 to 6 short, concrete answers. The app already offers typing an answer and skipping. Do not list those controls as choices. You wait for the answer and continue in this turn. Ask one question at a time, only when you cannot reasonably decide yourself.`,
       promptSnippet: `ask_person: ask ${personName} a question with tap-to-answer choices`,
       parameters: Type.Object({
         question: Type.String({ description: "one short question" }),
@@ -794,7 +808,12 @@ export function questionTools(host: QuestionHost, personName: string): ToolDefin
           .filter((o) => o.label);
         if (options.length < 2) throw new Error("give at least two choices");
         const answer = await host.ask(
-          { text: p.question.trim().slice(0, 500), options: options.slice(0, 6) },
+          {
+            text: p.question.trim().slice(0, 500),
+            // Check the model's two-choice minimum above. A single real choice
+            // plus a write-in still gives the person a usable question.
+            options: options.filter((o) => !isAnswerPrompt(o.label)).slice(0, 6),
+          },
           signal,
         );
         return text(

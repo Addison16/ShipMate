@@ -381,7 +381,7 @@ function AnsweredQuestion({ crew, text, answer }: Answered) {
         {answer === null ? (
           <span className="italic">skipped</span>
         ) : (
-          <span className="rounded-md bg-accent-100 px-2 py-0.5 text-sm font-medium break-words text-accent-900 dark:bg-accent-500/20 dark:text-accent-100">
+          <span className="min-w-0 rounded-md bg-accent-100 px-2 py-0.5 text-sm font-medium whitespace-pre-wrap break-words text-accent-900 dark:bg-accent-500/20 dark:text-accent-100">
             {answer}
           </span>
         )}

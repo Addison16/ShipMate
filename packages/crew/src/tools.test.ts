@@ -203,6 +203,34 @@ describe("ask_person", () => {
     expect(text).toBe("Addison answered: Saturday");
   });
 
+  it("keeps prompts to type out of the one-tap answers", async () => {
+    const choice = { label: "Beat the boss", detail: "Unlock the next level." };
+    const { asked, text } = await ask("Make the boss optional.\nReward the side quest.", {
+      question: "How should a level end?",
+      options: [choice, { label: "Type my answer" }],
+    });
+    expect(asked).toEqual([{ text: "How should a level end?", options: [choice] }]);
+    expect(text).toBe("Addison answered: Make the boss optional.\nReward the side quest.");
+  });
+
+  it("handles writing prompts with punctuation and keeps real game choices", async () => {
+    const choices = [
+      { label: "Custom difficulty" },
+      { label: "Write my own story" },
+      { label: "Other" },
+    ];
+    const { asked } = await ask("Other", {
+      question: "Which mode?",
+      options: [
+        ...choices,
+        { label: "Other (type your own answer)" },
+        { label: "TYPE MY OWN ANSWER…" },
+        { label: "Enter a custom reply" },
+      ],
+    });
+    expect(asked).toEqual([{ text: "Which mode?", options: choices }]);
+  });
+
   it("tells the crew member to decide when skipped, and needs two choices", async () => {
     const { text } = await ask(null, { question: "Q?", options: [{ label: "a" }, { label: "b" }] });
     expect(text).toContain("best judgment");

@@ -291,6 +291,37 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
     modelsDown = false;
   });
 
+  it("checks on demand, shares requests and keeps the last catalog after an empty reply", async () => {
+    const path = "/api/providers/chatgpt/models";
+    expect((await api("POST", path, undefined, memberCookie)).statusCode).toBe(403);
+    const count = modelRequests.length;
+    let release = () => {};
+    modelsHeld = {
+      until: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+      models: [{ slug: "future-launch", visibility: "list" }],
+    };
+    try {
+      const calls = Promise.all([service().checkModelsNow(), service().checkModelsNow()]);
+      await vi.waitFor(() => expect(modelRequests.length).toBe(count + 1));
+      release();
+      await calls;
+      expect(modelRequests.length).toBe(count + 1);
+      expect(await modelRefs()).toEqual([{ ref: "chatgpt/future-launch", available: true }]);
+      modelsHeld.models = [];
+      const kept = (await api("POST", path)).json().chatgpt;
+      expect(kept.modelsStale).toBe(true);
+      expect(kept.models).toEqual(["chatgpt/future-launch"]);
+    } finally {
+      release();
+      modelsHeld = null;
+    }
+    const refreshed = (await api("POST", path)).json().chatgpt;
+    expect(refreshed.modelsStale).toBe(false);
+    expect(refreshed.models).toContain("chatgpt/gpt-9-test");
+  });
+
   it("refreshes an expired token on demand, once for concurrent calls, and keeps the rotation", async () => {
     // Sign in again with a token that is already inside pi's expiry margin.
     nextExpiresIn = 60;
@@ -305,6 +336,9 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
     nextExpiresIn = 3600;
     tokenRequests.length = 0;
 
+    // The background timer cannot renew an idle token either.
+    await service().refreshModels(true);
+    const priorRequests = modelRequests.length;
     // Listing models never refreshes.
     await modelRefs();
     expect(tokenRequests).toHaveLength(0);
@@ -332,6 +366,9 @@ describe.skipIf(!db)("Shipmate phase 5: Sign in with ChatGPT", () => {
       fresh,
     ]);
 
+    await vi.waitFor(() => expect(modelRequests.length).toBe(priorRequests + 1));
+    expect(modelRequests.at(-1)?.authorization).toBe(`Bearer ${fresh}`);
+    await service().refreshModels();
     // The rotated refresh token is what is stored now.
     const [row] = await t.app.db.select().from(secrets).where(eq(secrets.ref, "chatgpt:oauth"));
     const stored = JSON.parse(

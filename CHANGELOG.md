@@ -6,6 +6,10 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **ChatGPT and Codex discovery.** Shipmate checks both lists at startup and every 15 minutes,
+  detects the installed Codex version, and updates open model pickers. Use **Refresh models**
+  on either provider card for an immediate check.
+
 - **App planning and debugging.** Local models plan short app and game requests,
   then check completed drafts and can try one repair. File builds support a check
   without publishing and run the checks again before creating a version.

@@ -1674,6 +1674,7 @@ export interface ChatGptStatusDto {
   accessExpiresAt: string | null;
   /** The pi provider id model refs use (`chatgpt/<model>`). */
   providerId: string;
+  modelsStale?: boolean;
   /** Model refs crew can pick while signed in. */
   models: string[];
   pending: ChatGptPendingSignInDto | null;
@@ -1683,10 +1684,11 @@ export interface ChatGptStatusDto {
 /**
  * Usage counts against the signed-in person's ChatGPT plan. Tokens are held only on the
  * server: the refresh token is encrypted in the secrets vault and no endpoint returns any token.
- * Access tokens are renewed on demand right before a model call that needs one (single-flight),
+ * Access tokens are renewed on demand for a model call or explicit owner refresh (single-flight),
  * never by a background timer.
  *
  * GET /api/providers/chatgpt (owner) → { chatgpt: ChatGptStatusDto }
+ * POST /api/providers/chatgpt/models (owner) → { chatgpt } checks for new models now.
  * POST /api/providers/chatgpt/start (owner) → { chatgpt } with `pending` set (a new start
  *   replaces an unfinished one)
  * POST /api/providers/chatgpt/complete (owner) { callbackUrl } → { chatgpt }. callbackUrl is the
@@ -1740,6 +1742,7 @@ export interface CodexCliStatusDto {
   authMethod: "chatgpt" | "api_key" | null;
   /** CODEX_HOME, where the CLI keeps its own login (the image uses /data/codex). */
   configDir: string;
+  modelsStale?: boolean;
   /** Model refs crew can pick (`codex/<id>`), newest first. */
   models: Array<{ ref: string; name: string }>;
   /** The command that signs it in. */

@@ -35,7 +35,7 @@ import { formatTime } from "../lib/format.js";
 import { geminiChoices, geminiCliApi } from "../lib/gemini-cli.js";
 import { memoryName } from "../lib/memory.js";
 import { CREW_DEFAULT, modelLabel } from "../lib/models.js";
-import { useResource } from "../lib/useResource.js";
+import { useModelResource, useResource } from "../lib/useResource.js";
 import { href, navigate } from "../router.js";
 import { useServerEvents } from "../ws.js";
 
@@ -168,7 +168,7 @@ function slugify(name: string): string {
 function NewCrew() {
   const user = useUser();
   const t = useThemeText();
-  const models = useResource(() => api.listModels().then((r) => r.models));
+  const models = useModelResource(() => api.listModels().then((r) => r.models));
   const settings = useResource(() => api.getSettings());
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -341,11 +341,11 @@ function CrewDetail({ slug }: { slug: string }) {
   const user = useUser();
   const admin = isAdmin(user);
   const detail = useResource(() => api.getCrew(slug).then((r) => r.crew), [slug]);
-  const models = useResource(() => api.listModels().then((r) => r.models));
+  const models = useModelResource(() => api.listModels().then((r) => r.models));
   const settings = useResource(() => api.getSettings());
   // Admins only; for others it fails quietly and the Claude subscription is not offered.
   const cli = useResource(() => claudeCliApi.status().then((r) => r.claudeCli));
-  const codex = useResource(() => codexCliApi.status().then((r) => r.codexCli));
+  const codex = useModelResource(() => codexCliApi.status().then((r) => r.codexCli));
   const cursor = useResource(() => cursorCliApi.status().then((r) => r.cursorCli));
   const gemini = useResource(() => geminiCliApi.status().then((r) => r.geminiCli));
   const [tab, setTab] = useState<Tab>("persona");

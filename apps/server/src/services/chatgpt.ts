@@ -20,6 +20,7 @@ import {
   chatGptCallbackProblem,
   parseChatGptCallback,
 } from "@shipmate/core";
+import { codexCliVersion } from "@shipmate/crew";
 import { type Db, secrets } from "@shipmate/db";
 import type { SecretVault } from "@shipmate/providers";
 import { eq } from "drizzle-orm";
@@ -43,13 +44,13 @@ const REFRESH_TIMEOUT_MS = 30_000;
  */
 const PLAN_MODELS_URL = "https://chatgpt.com/backend-api/codex/models";
 /**
- * Sent as `client_version`: OpenAI leaves out models that need a newer Codex than this. Kept
- * at a recent Codex release; SHIPMATE_CODEX_CLIENT_VERSION overrides it.
+ * Sent as `client_version`: OpenAI leaves out models that need a newer Codex than this. Use the installed
+ * version unless overridden. Keep a fallback for installations without the CLI.
  */
 const PLAN_MODELS_CLIENT_VERSION = "0.174.0";
 const PLAN_MODELS_KEY = "chatgpt.models";
 /** How old the stored list may get before it is read again (on start, and on the Providers page). */
-const PLAN_MODELS_MAX_AGE_MS = 60 * 60 * 1000;
+const PLAN_MODELS_MAX_AGE_MS = 15 * 60 * 1000;
 const PLAN_MODELS_TIMEOUT_MS = 15_000;
 
 /** One model a ChatGPT plan can use, as OpenAI's live list gives it. */
@@ -111,6 +112,7 @@ export class ChatGptService {
   #lastError: string | null = null;
   /** When the plan's model list was last read from OpenAI (epoch ms). */
   #modelsAt = 0;
+  #modelsStale = true;
   #modelsReading: { generation: number; done: Promise<void> } | null = null;
   readonly #settings: SettingsService;
   readonly #oauth: OAuthAuth;
@@ -141,20 +143,20 @@ export class ChatGptService {
     if (await this.#load()) {
       this.#register();
       // In the background: a slow or failed read keeps the stored (or built-in) list.
-      void this.refreshModels().catch(() => {});
+      void this.refreshModels(true).catch(() => {});
     }
   }
 
   /**
-   * Read the plan's models from OpenAI again when the stored list is older than an hour (or
+   * Read the plan's models from OpenAI again when the stored list is older than 15 minutes (or
    * always, with `force`). On a change the provider is registered again with the new list.
    * Failures leave the list as it was.
    */
   async refreshModels(force = false): Promise<void> {
+    if (this.#modelsReading?.generation === this.#generation) return this.#modelsReading.done;
     if (!force && Date.now() - this.#modelsAt < PLAN_MODELS_MAX_AGE_MS) return;
     const cred = await this.#load();
-    // Like availability checks, reading the list never renews the sign-in; the next model call
-    // does, and the list is read on a later look.
+    // Routine discovery never renews an idle sign-in. Renewal triggers its own check.
     if (!cred || Date.now() >= cred.expires) return;
     // A read for an earlier sign-in is not this account's list: never share or keep it.
     const generation = this.#generation;
@@ -163,12 +165,14 @@ export class ChatGptService {
       try {
         const models = await fetchPlanModels(cred.access);
         if (generation !== this.#generation) return;
-        this.#modelsAt = Date.now();
-        if (!models.length) return;
+        if (!models.length) throw new Error("No picker models returned");
         await this.#settings.setJson(PLAN_MODELS_KEY, {
-          at: new Date(this.#modelsAt).toISOString(),
+          at: new Date().toISOString(),
           models,
         });
+        if (generation !== this.#generation) return;
+        this.#modelsAt = Date.now();
+        this.#modelsStale = false;
         const changed = JSON.stringify(models) !== JSON.stringify(livePlanModels);
         livePlanModels = models;
         if (changed && this.#registered) {
@@ -178,6 +182,7 @@ export class ChatGptService {
       } catch {
         // Try again on the next look rather than on every one.
         if (generation === this.#generation) {
+          this.#modelsStale = true;
           this.#modelsAt = Date.now() - PLAN_MODELS_MAX_AGE_MS + 5 * 60 * 1000;
         }
       } finally {
@@ -186,6 +191,17 @@ export class ChatGptService {
     })();
     this.#modelsReading = { generation, done };
     return done;
+  }
+
+  /** Owner-initiated discovery may renew the sign-in. Background checks never do. */
+  async checkModelsNow() {
+    const cred = await this.#load();
+    if (!cred) return;
+    if (Date.now() >= cred.expires) {
+      await this.accessToken();
+      // Renewal starts the discovery request in #store.
+      await this.#modelsReading?.done;
+    } else await this.refreshModels(true);
   }
 
   /** Whether `providerId` is ChatGPT and someone is signed in (counts as configured). */
@@ -205,6 +221,7 @@ export class ChatGptService {
       signedInAt: cred?.signedInAt ?? null,
       accessExpiresAt: cred ? new Date(cred.expires).toISOString() : null,
       providerId: CHATGPT_PROVIDER_ID,
+      modelsStale: this.#modelsStale || !cred || Date.now() >= cred.expires,
       models: cred
         ? this.runtime.getModels(CHATGPT_PROVIDER_ID).map((m) => `${m.provider}/${m.id}`)
         : [],
@@ -402,8 +419,9 @@ export class ChatGptService {
     this.#cred = cred;
     this.#lastError = null;
     this.#register();
-    // A new account can be on another plan: read its models.
-    if (newSignIn) void this.refreshModels(true).catch(() => {});
+    // Also catch up immediately after a real request renews an expired access token.
+    this.#modelsStale = true;
+    void this.refreshModels(true).catch(() => {});
   }
 
   async #load(): Promise<StoredCredential | null> {
@@ -553,7 +571,10 @@ export async function fetchPlanModels(
   accessToken: string,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<PlanModel[]> {
-  const version = process.env.SHIPMATE_CODEX_CLIENT_VERSION || PLAN_MODELS_CLIENT_VERSION;
+  const version =
+    process.env.SHIPMATE_CODEX_CLIENT_VERSION?.trim() ||
+    (await codexCliVersion()) ||
+    PLAN_MODELS_CLIENT_VERSION;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${accessToken}`,
     Accept: "application/json",

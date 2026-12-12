@@ -1,10 +1,11 @@
 import type { CodexCliStatusDto } from "@shipmate/core";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { errorMessage } from "../api.js";
 import { useThemeText } from "../appearance.js";
 import { isAdmin, useUser } from "../auth.js";
 import { describeStatus } from "../lib/claude-cli.js";
 import { codexCliApi } from "../lib/codex-cli.js";
-import { useResource } from "../lib/useResource.js";
+import { useModelResource } from "../lib/useResource.js";
 import { CliSignIn } from "./CliSignIn.js";
 import { CopyField } from "./CopyField.js";
 import { Badge, Button, Card, cx, ErrorText, focusRing } from "./ui.js";
@@ -28,7 +29,20 @@ function CodexCliStatusCard({
 }: {
   onStatus: ((status: CodexCliStatusDto) => void) | undefined;
 }) {
-  const res = useResource(() => codexCliApi.status().then((r) => r.codexCli));
+  const res = useModelResource(() => codexCliApi.status().then((r) => r.codexCli));
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function refresh() {
+    setChecking(true);
+    setError(null);
+    try {
+      res.setData((await codexCliApi.refresh()).codexCli);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setChecking(false);
+    }
+  }
   const t = useThemeText();
   const s = res.data;
   useEffect(() => {
@@ -45,11 +59,11 @@ function CodexCliStatusCard({
           {state && <Badge tone={state.tone}>{state.label}</Badge>}
           {s?.version && <Badge>v{s.version}</Badge>}
         </div>
-        <Button size="sm" onClick={() => void res.reload()}>
-          Check again
+        <Button size="sm" disabled={checking || res.loading} onClick={() => void refresh()}>
+          {checking ? "Checking…" : s?.signedIn ? "Refresh models" : "Check again"}
         </Button>
       </div>
-      <ErrorText>{res.error}</ErrorText>
+      <ErrorText>{error ?? res.error}</ErrorText>
       {s && (
         <>
           <p className="text-sm text-slate-600 dark:text-slate-300">
@@ -59,6 +73,13 @@ function CodexCliStatusCard({
           </p>
           {s.installed && !s.signedIn && (
             <CliSignIn provider="codex" signedIn={false} onDone={() => void res.reload()} />
+          )}
+          {s.signedIn && (
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              {s.modelsStale
+                ? "Showing saved or fallback models. Refresh to retry."
+                : `${s.models.length} models · Checks at startup and every 15 minutes.`}
+            </p>
           )}
           <details className="mt-3">
             <summary
@@ -71,7 +92,7 @@ function CodexCliStatusCard({
             </summary>
             <div className="mt-2 space-y-3">
               {s.installed && s.signedIn && (
-                <CliSignIn provider="codex" signedIn onDone={() => void res.reload()} />
+                <CliSignIn provider="codex" signedIn onDone={() => void refresh()} />
               )}
               <p className="text-sm text-slate-600 dark:text-slate-300">
                 Shipmate runs the official <code className="font-mono text-xs">codex</code> app and

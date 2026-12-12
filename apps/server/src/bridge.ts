@@ -103,7 +103,7 @@ import {
   onCrewDefault,
 } from "./claude-cli-turn.js";
 import { CLI_MCP_SERVER, CliToolServer } from "./cli-mcp.js";
-import { CodexCliTurns, codexModels } from "./codex-cli-turn.js";
+import { CodexCliTurns, codexConnected, codexModels } from "./codex-cli-turn.js";
 import { CursorCliTurns, type CursorTurnInput, cursorModels } from "./cursor-cli-turn.js";
 import type { EverydayTools } from "./everyday.js";
 import type { AttachmentService } from "./files/service.js";
@@ -4022,7 +4022,9 @@ export class Bridge {
       this.deps.providers.offered(available),
       refs.some((r) => r.startsWith("claude-code/")),
       [
-        ...(refs.some((r) => r.startsWith(`${CODEX_PROVIDER}/`)) ? codexModels() : []),
+        ...(codexConnected() || refs.some((r) => r.startsWith(`${CODEX_PROVIDER}/`))
+          ? codexModels()
+          : []),
         ...(refs.some((r) => r.startsWith(`${CURSOR_PROVIDER}/`)) ? cursorModels() : []),
         ...(refs.some((r) => r.startsWith(`${GEMINI_PROVIDER}/`)) ? geminiModels() : []),
       ],

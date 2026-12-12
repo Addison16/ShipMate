@@ -2,6 +2,7 @@ import type { CodexCliStatusDto } from "@shipmate/core";
 import { request } from "../api.js";
 
 export const codexCliApi = {
+  refresh: () => request<{ codexCli: CodexCliStatusDto }>("POST", "/api/codex-cli"),
   status: () => request<{ codexCli: CodexCliStatusDto }>("GET", "/api/codex-cli"),
 };
 

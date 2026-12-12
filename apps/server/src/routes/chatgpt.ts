@@ -17,6 +17,12 @@ export async function chatgptRoutes(app: FastifyInstance, s: Services) {
     return { chatgpt: await chatgpt.status() };
   });
 
+  app.post("/api/providers/chatgpt/models", async (req): Promise<Reply> => {
+    requireRole(req.user, "owner");
+    await chatgpt.checkModelsNow();
+    return { chatgpt: await chatgpt.status() };
+  });
+
   app.post("/api/providers/chatgpt/start", async (req): Promise<Reply> => {
     requireRole(req.user, "owner");
     return { chatgpt: await chatgpt.start() };

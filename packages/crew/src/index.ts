@@ -45,6 +45,7 @@ export {
   codexCliArgs,
   codexCliBin,
   codexCliStatus,
+  codexCliVersion,
   codexHome,
   codexModelList,
   codexRateLimits,

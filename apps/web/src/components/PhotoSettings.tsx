@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, request } from "../api.js";
 import { useThemeText } from "../appearance.js";
 import { useUser } from "../auth.js";
-import { useResource } from "../lib/useResource.js";
+import { useModelResource, useResource } from "../lib/useResource.js";
 import { Button, Card, ErrorText, SelectField } from "./ui.js";
 
 /** Settings → Photos: which model looks at photos when a crew member's own cannot. */
@@ -11,7 +11,7 @@ export function PhotoSettings() {
   const owner = useUser().role === "owner";
   const t = useThemeText();
   const settings = useResource(() => api.getSettings());
-  const models = useResource(() => api.listModels().then((r) => r.models));
+  const models = useModelResource(() => api.listModels().then((r) => r.models));
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);

@@ -78,10 +78,22 @@ export async function newCodexImages(options: {
 }
 
 /** What the signed-in Codex CLI last said it offers (see refreshCodexModels). */
-let codexLive: { at: number; models: CodexListedModel[] } | null = null;
+let codexLive: { stale: boolean; at: number; models: CodexListedModel[] } | null = null;
 let codexReading: Promise<void> | null = null;
 /** How old Codex's own list may get before it is asked again. */
-const CODEX_MODELS_MAX_AGE_MS = 60 * 60 * 1000;
+const CODEX_MODELS_MAX_AGE_MS = 15 * 60 * 1000;
+let signedIn = false;
+export function codexConnected() {
+  return signedIn;
+}
+
+export async function discoverCodex(force = false) {
+  const status = await codexCliStatus();
+  signedIn = status.signedIn;
+  if (signedIn) await refreshCodexModels({ force });
+  else resetCodexModels();
+  return { ...status, modelsStale: codexLive?.stale ?? true };
+}
 
 /**
  * Models a Codex crew member can pick (`codex/<id>`), newest first: the list the signed-in Codex
@@ -102,31 +114,41 @@ export function codexModels(): Array<{ ref: string; name: string }> {
 
 /**
  * Ask the signed-in Codex CLI for its model list (`model/list`) when the one kept is older than
- * an hour. Failures keep the last list (or the ChatGPT plan list).
+ * 15 minutes. Failures keep the last list (or the ChatGPT plan list).
  */
 export async function refreshCodexModels(
   options: { force?: boolean; list?: () => Promise<CodexListedModel[]> } = {},
 ): Promise<void> {
+  if (codexReading) return codexReading;
   if (!options.force && codexLive && Date.now() - codexLive.at < CODEX_MODELS_MAX_AGE_MS) return;
-  codexReading ??= (options.list ?? (() => codexModelList()))()
+  const generation = codexGeneration;
+  codexReading = (options.list ?? (() => codexModelList()))()
     .then((models) => {
-      codexLive = { at: Date.now(), models: models.length ? models : (codexLive?.models ?? []) };
+      if (generation !== codexGeneration) return;
+      if (!models.length) throw new Error("No visible Codex models");
+      codexLive = { at: Date.now(), models, stale: false };
     })
     .catch(() => {
+      if (generation !== codexGeneration) return;
       // Ask again in five minutes rather than on every look.
       codexLive = {
+        stale: true,
         at: Date.now() - CODEX_MODELS_MAX_AGE_MS + 5 * 60 * 1000,
         models: codexLive?.models ?? [],
       };
     })
     .finally(() => {
-      codexReading = null;
+      if (generation === codexGeneration) codexReading = null;
     });
   return codexReading;
 }
 
-/** For tests: forget Codex's list. */
+let codexGeneration = 0;
+/** Ignore late model lists after a sign-out. */
 export function resetCodexModels() {
+  codexGeneration++;
+  signedIn = false;
+  codexReading = null;
   codexLive = null;
 }
 

@@ -101,6 +101,17 @@ would have cost at API prices instead. An app signed in with an API key (for exa
 
 ## Picking models
 
+Shipmate checks the ChatGPT plan and Codex CLI model lists separately at startup and every
+15 minutes. Open pickers refresh every five minutes and when you return to the tab. New choices
+appear without changing any agent's selected model. Only models offered to the signed-in account
+can be discovered. The two accounts can have different lists.
+
+For an immediate check, open **Providers** and choose **Refresh models** on the relevant card.
+If the service is unavailable or returns no visible models, Shipmate keeps the last good list
+or uses a fallback. Background checks send no chat prompts and do not renew the ChatGPT access
+token. If it expired while idle, the next chat or an owner's manual refresh renews it and
+checks again. Update the installed Codex CLI if it is too old for a new model.
+
 - **The default model** (Settings → General) is what new agents and starters use. An agent set
   to `model: default` follows it when it changes, and **Put everyone on the crew default** moves
   existing agents over.

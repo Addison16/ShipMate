@@ -11,6 +11,7 @@ type Reply = { chatgpt: ChatGptStatusDto };
 /** Sign in with ChatGPT (owner only). No call ever receives a token. */
 export const chatgptApi = {
   status: () => request<Reply>("GET", "/api/providers/chatgpt").then((r) => r.chatgpt),
+  refresh: () => request<Reply>("POST", "/api/providers/chatgpt/models").then((r) => r.chatgpt),
   start: () => request<Reply>("POST", "/api/providers/chatgpt/start").then((r) => r.chatgpt),
   cancel: () => request<Reply>("DELETE", "/api/providers/chatgpt/start").then((r) => r.chatgpt),
   complete: (callbackUrl: string) =>

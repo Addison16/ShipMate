@@ -4,6 +4,7 @@ import { useCrewName, useThemeText } from "../appearance.js";
 import { useApprovals } from "../approvals.js";
 import { resolutionLabel } from "../lib/approvals.js";
 import { formatTime } from "../lib/format.js";
+import { enterAddsLine } from "../lib/keyboard.js";
 import { Button, cx, ErrorText, focusRing } from "./ui.js";
 
 /**
@@ -149,7 +150,7 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
 function QuestionCard({ approval, compact }: { approval: ApprovalDto; compact?: boolean }) {
   const { answering, errors, answer } = useApprovals();
   const who = useCrewName()(approval.crew.name);
-  const [own, setOwn] = useState<string | null>(null);
+  const [own, setOwn] = useState("");
   const ownId = useId();
   const busy = answering.includes(approval.id);
   const question = approval.question;
@@ -157,8 +158,8 @@ function QuestionCard({ approval, compact }: { approval: ApprovalDto; compact?: 
 
   const submitOwn = (e: FormEvent) => {
     e.preventDefault();
-    const text = own?.trim();
-    if (text) void answer(approval.id, "allow", text);
+    const text = own.trim();
+    if (text && !busy) void answer(approval.id, "allow", text);
   };
 
   return (
@@ -178,7 +179,7 @@ function QuestionCard({ approval, compact }: { approval: ApprovalDto; compact?: 
       <p className="mt-1 text-[0.95rem] font-medium break-words text-slate-900 dark:text-slate-50">
         {question.text}
       </p>
-      <ul className="mt-3 grid gap-2">
+      <ul className="mt-3 grid grid-cols-1 gap-2 empty:hidden">
         {question.options.map((o) => (
           <li key={o.label}>
             <button
@@ -186,7 +187,7 @@ function QuestionCard({ approval, compact }: { approval: ApprovalDto; compact?: 
               disabled={busy}
               onClick={() => void answer(approval.id, "allow", o.label)}
               className={cx(
-                "flex min-h-11 w-full flex-col justify-center rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-left shadow-xs transition duration-150 ease-out hover:border-accent-400 hover:bg-accent-50 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-accent-500 dark:hover:bg-slate-800",
+                "flex min-h-11 w-full flex-col justify-center rounded-lg wrap-anywhere border border-slate-200 bg-white px-3.5 py-2 text-left shadow-xs transition duration-150 ease-out hover:border-accent-400 hover:bg-accent-50 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-accent-500 dark:hover:bg-slate-800",
                 focusRing,
               )}
             >
@@ -198,41 +199,46 @@ function QuestionCard({ approval, compact }: { approval: ApprovalDto; compact?: 
           </li>
         ))}
       </ul>
-      {own === null ? (
+      <form onSubmit={submitOwn} className="mt-3">
+        <label
+          htmlFor={ownId}
+          className="mb-1 block cursor-text font-medium text-slate-800 dark:text-slate-100"
+        >
+          Type my answer
+        </label>
+        <textarea
+          id={ownId}
+          rows={2}
+          value={own}
+          maxLength={2000}
+          disabled={busy}
+          onChange={(e) => setOwn(e.target.value)}
+          onKeyDown={(e) => {
+            // Match the chat composer. Touch keyboards need Enter for a new line.
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              !enterAddsLine()
+            ) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+          className={cx(
+            "block w-full min-w-0 resize-y rounded-lg border border-control bg-white px-3 py-2 text-base text-slate-900 shadow-xs disabled:opacity-60 sm:text-sm dark:bg-slate-900 dark:text-slate-100",
+            focusRing,
+          )}
+        />
         <div className="mt-2 flex items-center justify-between gap-2">
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setOwn("")}>
-            Something else…
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void answer(approval.id, "deny")}
-          >
+          <Button variant="ghost" disabled={busy} onClick={() => void answer(approval.id, "deny")}>
             Skip
           </Button>
-        </div>
-      ) : (
-        <form onSubmit={submitOwn} className="mt-2 flex gap-2">
-          <label htmlFor={ownId} className="sr-only">
-            Your answer
-          </label>
-          <input
-            id={ownId}
-            // biome-ignore lint/a11y/noAutofocus: opened by the person to type right away
-            autoFocus
-            value={own}
-            maxLength={2000}
-            disabled={busy}
-            onChange={(e) => setOwn(e.target.value)}
-            placeholder="Type your answer"
-            className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-500 focus:border-accent-500 focus:outline-none dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 sm:text-sm"
-          />
           <Button type="submit" variant="primary" disabled={busy || !own.trim()}>
-            Send
+            Send answer
           </Button>
-        </form>
-      )}
+        </div>
+      </form>
       {busy && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">Sending…</p>}
       {errors[approval.id] && (
         <div className="mt-2">

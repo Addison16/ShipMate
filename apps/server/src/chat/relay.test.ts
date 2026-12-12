@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseApprovalReply } from "./relay.js";
+import { cardDetail, parseApprovalReply, parseQuestionReply } from "./relay.js";
 
 describe("typed approval answers", () => {
   it("reads approve, deny and always in plain words", () => {
@@ -28,5 +28,14 @@ describe("typed approval answers", () => {
     for (const t of ["yes please run it twice", "no idea", "approve the PR", "", "okay so"]) {
       expect(parseApprovalReply(t)).toBeNull();
     }
+  });
+});
+
+it("accepts a typed reply when the question has no suggested answers", () => {
+  const question = { text: "What should the game be called?", options: [] };
+  expect(cardDetail({ detail: "", question })).toBe("Type your answer.");
+  expect(parseQuestionReply("  The Night Shift  ", [])).toEqual({
+    decision: "allow",
+    answer: "The Night Shift",
   });
 });

@@ -148,9 +148,10 @@ Agents are told to ask the Assistant when a tool or server they need is missing.
 
 ## Questions and approvals
 
-- **Questions**: when an agent needs a decision it asks with a card of tap answers (plus
-  "Something else" and Skip), in the app and in Discord, Telegram and Slack. It carries on with
-  your answer.
+- **Questions** appear when an agent needs a decision. Tap a suggestion, type in the
+  **Type my answer** box on the question and choose **Send answer**, or choose **Skip**.
+  The agent continues in the same conversation. In Discord, Telegram and Slack, reply
+  to the question with your own words or pick a suggestion.
 - **Approvals**: consequential actions (sending, pushing, installing, changing an agent's
   permissions) wait for an Approve or Deny from the person who asked. Approve from the card, the
   phone notification, or by typing `approve`, `deny` or `always` in a chat app.

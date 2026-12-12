@@ -896,7 +896,7 @@ export interface ApprovalDto {
 
 export interface QuestionDto {
   text: string;
-  /** 2 to 6 choices, in the order the crew member gave them. */
+  /** Up to 6 suggested answers, in order, excluding prompts to type a reply. */
   options: Array<{ label: string; detail?: string }>;
 }
 /**

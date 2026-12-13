@@ -119,10 +119,10 @@ export function cutOffNote(
   const limit = output || model?.maxTokens || 0;
   const name = model?.name ?? "The model";
   const fix = selfHosted
-    ? " An owner can raise Longest reply for this server on the Providers page."
+    ? " Clear any Longest reply setting on the Providers page for unlimited replies within the available context. The server may impose its own limit."
     : " That is the most this model can write at once.";
   return {
     content: "This reply hit its length limit and stopped early.",
-    detail: `${name} stopped after ${limit.toLocaleString("en-US")} tokens, its limit for one reply. Thinking counts toward it.${fix} Tap Continue to pick up where it left off.`,
+    detail: `${name} stopped after ${limit.toLocaleString("en-US")} tokens. Thinking counts toward it.${fix} Tap Continue to pick up where it left off.`,
   };
 }

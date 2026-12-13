@@ -21,8 +21,30 @@ describe.skipIf(!db)("Apps in the chat", () => {
     throw new Error("timed out");
   };
 
+  const lookups: string[] = [];
   beforeAll(async () => {
-    t = await testApp(db as string);
+    t = await testApp(db as string, {
+      web: {
+        lookup: async () => ["93.184.216.34"],
+        fetch: async (input) => {
+          const url = String(input);
+          lookups.push(url);
+          if (url.startsWith("https://html.duckduckgo.com")) {
+            if (!url.includes("GPU")) return new Response("");
+            const path = url.includes("interface") ? "layout" : "rules";
+            return new Response(
+              `<div class="result"><a class="result__a" href="https://example.org/${path}">Reference</a><a class="result__snippet">Invented snippet</a></div>`,
+            );
+          }
+          const body = url.endsWith("/layout")
+            ? "Accessible controls show upgrade prices next to the purchase button."
+            : "The GPU power rating determines operating costs for each hour.";
+          return new Response(`<html><body><p>${body}</p></body></html>`, {
+            headers: { "content-type": "text/html" },
+          });
+        },
+      },
+    });
     const res = await t.app.inject({
       method: "POST",
       url: "/api/setup",
@@ -65,6 +87,89 @@ describe.skipIf(!db)("Apps in the chat", () => {
     ws.terminate();
     expect(prompt).toContain("## Apps in the chat");
     expect(prompt).toContain("export default function App()");
+  });
+
+  it("reads references before coding and reuses notes only for the selected app", async () => {
+    const { conversation } = (
+      await t.app.inject({
+        method: "POST",
+        url: "/api/conversations",
+        payload: {},
+        headers: { cookie },
+      })
+    ).json();
+    const [owner] = await t.app.db.select().from(users);
+    if (!owner) throw new Error("owner missing");
+    const send = (text: string) => t.app.services.bridge.send(owner, conversation.id, text);
+    lookups.length = 0;
+    const inputs: string[] = [];
+    const answer = (title: string) =>
+      fauxAssistantMessage(["```html", `<html><title>${title}</title></html>`, "```"].join("\n"));
+    t.faux.setResponses([
+      (ctx) => {
+        inputs.push(JSON.stringify(ctx));
+        lookups.push("synthesis");
+        return fauxAssistantMessage(
+          JSON.stringify({
+            decisions: [
+              {
+                source: 1,
+                decision: "Display cost per hour.",
+                check: "Advance the clock by an hour.",
+              },
+            ],
+          }),
+        );
+      },
+      (ctx) => {
+        inputs.push(JSON.stringify(ctx.messages.at(-1)));
+        lookups.push("build");
+        return answer("Rig");
+      },
+    ]);
+    await send("Build a GPU tycoon game for private-project-73.");
+    expect(lookups.filter((url) => url.startsWith("https://example.org/")).sort()).toEqual([
+      "https://example.org/layout",
+      "https://example.org/rules",
+    ]);
+    expect(lookups.slice(-2)).toEqual(["synthesis", "build"]);
+    expect(lookups.join(" ")).not.toContain("private-project");
+    expect(inputs[0]).toContain("operating costs");
+    expect(inputs[0]).not.toContain("Invented snippet");
+    expect(inputs[1]).toContain("Display cost per hour.");
+    expect(inputs[1]).toContain("Accessible controls");
+    const saved = (
+      await t.app.inject({
+        method: "GET",
+        url: `/api/conversations/${conversation.id}/messages`,
+        headers: { cookie },
+      })
+    )
+      .json()
+      .messages.at(-1);
+    expect(saved.meta.tools).toMatchObject([
+      { toolName: "app_research", summary: expect.stringContaining("incremental game") },
+      { toolName: "app_notes", summary: expect.stringContaining("https://example.org/rules") },
+      { toolName: "app_check" },
+    ]);
+    lookups.length = 0;
+    for (const [request, title] of [
+      ["Make an offline tip calculator", "Tip"],
+      ['Change the "Rig" app: add a timer', "Rig"],
+      ["Continue", "Rig"],
+    ] as const) {
+      t.faux.setResponses([
+        (ctx) => {
+          inputs.push(JSON.stringify(ctx.messages.at(-1)));
+          return answer(title);
+        },
+      ]);
+      await send(request);
+    }
+    expect(inputs[2]).not.toContain("cost per hour");
+    expect(inputs[3]).toContain("Display cost per hour.");
+    expect(inputs[4]).toContain("Display cost per hour.");
+    expect(lookups).toEqual([]);
   });
 
   it("publishes an app written as files onto the reply, for people in the chat only", async () => {

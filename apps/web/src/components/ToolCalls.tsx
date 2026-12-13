@@ -4,6 +4,8 @@ import { cx, focusRing } from "./ui.js";
 
 const passLabels = new Map([
   ["local_plan", "Plan"],
+  ["app_research", "Research plan"],
+  ["app_notes", "Design notes"],
   ["app_check", "App check"],
   ["app_repair", "Repair"],
   ["publish_app", "App build"],
@@ -34,8 +36,10 @@ export function ToolCalls({ tools }: { tools: ToolChip[] }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const id = useId();
   const cutoff = Math.max(0, tools.length - 2);
-  const earlier = tools.filter((tool, i) => i < cutoff && !tool.running);
-  const recent = tools.filter((tool, i) => i >= cutoff || tool.running);
+  const visible = (tool: ToolChip, i: number) =>
+    i >= cutoff || tool.running || tool.name === "app_notes" || tool.name === "app_research";
+  const earlier = tools.filter((tool, i) => !visible(tool, i));
+  const recent = tools.filter(visible);
   const failures = earlier.filter((tool) => tool.isError).length;
   const selected = tools.find((tool) => tool.id === selectedId);
   const label = (tool: ToolChip) => passLabels.get(tool.name) ?? tool.name;
@@ -116,7 +120,7 @@ export function ToolCalls({ tools }: { tools: ToolChip[] }) {
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="font-mono font-medium [overflow-wrap:anywhere]">{selected.name}</p>
+                <p className="font-mono font-medium [overflow-wrap:anywhere]">{label(selected)}</p>
                 <p className={cx("mt-1", selected.isError && "text-red-700 dark:text-red-300")}>
                   {status(selected)}
                 </p>

@@ -13,6 +13,30 @@ that remembers my checks", and the reply shows an app card. Tap **Open** to use 
 - If the app breaks, a red bar shows the error. **Fix it** puts the error in the message box
   for the agent.
 
+## Research before building
+
+Try **Build a GPU tycoon game with power bills, upgrades and saved progress.** For recognized
+app requests in a personal chat, open these two entries above the reply.
+
+- **Research plan** shows what to check before coding. A tycoon game needs production rates,
+  upgrade costs and progress feedback. A calculator needs formulas, units and worked examples.
+- **Design notes** keeps relevant page excerpts with their URLs, any selected attachment page,
+  proposed decisions, open questions and checks to try. Use **Change…** or **Fix it** to reuse
+  that app's notes in this conversation, even after building another app. **Continue** uses
+  the preceding reply. Include “research again” in a change request to refresh the references.
+
+When search and page reading are enabled, Shipmate runs two short searches for behavior and
+interface design. These automatic queries use built-in public topic names and design terms.
+The agent can use permitted tools to check specifics. Automatic research respects crew permissions
+and skips the web in private and group chats or when you specify **offline** or **no web**.
+With missing or inaccessible references, the notes flag the gaps and the agent is asked to
+clarify important unknowns. The app itself still runs offline.
+
+On Shipmate's built-in engine, a successful read can add one short, metered call to the answering
+model to connect evidence with design decisions and tests. CLI engines and local models with
+reasoning **Off** use excerpts and built-in checks directly. Source matches can be incomplete.
+Check important assumptions and calculations against the original references.
+
 ## Planning and debugging
 
 Try **Make a game where I tap falling stars, save my best score and restart after three misses.**

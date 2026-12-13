@@ -15,6 +15,8 @@ describe("planning a chat app", () => {
     "I’d like a puzzle game",
     "build a tiny app",
     "Create a tip calculator",
+    "Build a GPU tycoon",
+    "Make an HVAC simulator",
     'Change the "Orbits" app: add levels',
     'The "Orbits" app shows this error:\nundefined\nPlease fix it.',
   ])("plans %s with the allowed file tools visible", (prompt) => {
@@ -22,7 +24,15 @@ describe("planning a chat app", () => {
     expect(effortFor("auto", prompt)).not.toBe("direct");
     expect(effortFor("off", prompt)).toBe("direct");
     const tools = new LocalTools(prompt, false);
-    for (const name of ["ask_person", "write", "edit", "read", "publish_app"])
+    for (const name of [
+      "ask_person",
+      "write",
+      "edit",
+      "read",
+      "publish_app",
+      "search_web",
+      "read_web_page",
+    ])
       expect(tools.visible(name)).toBe(true);
     expect(new LocalTools(prompt, false, false).visible("publish_app")).toBe(false);
   });

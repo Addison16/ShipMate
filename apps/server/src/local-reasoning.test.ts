@@ -96,6 +96,7 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     t = await testApp(db as string, {
       openrouterFetch: async () => Response.json({ data: {} }),
       web: {
+        fetch: async () => new Response(""),
         lookup: async () => ["93.184.216.34"],
         fetchPage: async () =>
           new Response(new Uint8Array(tinyPdf("Cover", "", "QX17 service table")), {
@@ -160,6 +161,7 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       expect(await send(id, "Make me a game")).toBe(good);
       expect(streamed).toBe(good);
       expect(calls[0]).toContain("playable loop");
+      for (const input of calls) expect(input).toContain("Trace one legal move");
       expect(calls[1]).toContain("Map the main interaction");
       expect(calls[1]).toContain('"name":"publish_app"');
       expect(calls[2]).toContain("JavaScript syntax error");
@@ -167,6 +169,8 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       expect(calls[3]).toContain("points=0");
       expect(calls[3]).not.toContain("points=;");
       expect(phases).toEqual([
+        "app_research",
+        "app_notes",
         "local_plan",
         "app_check",
         "app_repair",
@@ -176,6 +180,8 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       expect(await usage(id)).toHaveLength(4);
       const saved = (await api("GET", `/api/conversations/${id}/messages`)).json().messages.at(-1);
       expect(saved.meta.tools).toMatchObject([
+        { toolName: "app_research" },
+        { toolName: "app_notes", summary: expect.stringContaining("no usable page") },
         { toolName: "local_plan" },
         { toolName: "app_check", isError: true },
         { toolName: "app_repair", isError: false },
@@ -198,6 +204,8 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       expect(await usage(id)).toHaveLength(1);
       const saved = (await api("GET", `/api/conversations/${id}/messages`)).json().messages.at(-1);
       expect(saved.meta.tools).toMatchObject([
+        { toolName: "app_research" },
+        { toolName: "app_notes" },
         { toolName: "app_check", isError: true, summary: expect.stringContaining("missing.js") },
       ]);
     } finally {

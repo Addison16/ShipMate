@@ -48,13 +48,13 @@ describe("ProviderBinder", () => {
     };
     await binder.sync([local]);
     expect(rt.getModel("local", "strata")?.contextWindow).toBe(524288);
-    // A long reply with thinking needs room: a quarter of the context, up to 32K.
-    expect(rt.getModel("local", "strata")?.maxTokens).toBe(32768);
+    // No separate output cap, including for contexts above 128K.
+    expect(rt.getModel("local", "strata")?.maxTokens).toBe(524288);
     expect(rt.getModel("local", "small")?.contextWindow).toBe(32768);
-    expect(rt.getModel("local", "small")?.maxTokens).toBe(8192);
+    expect(rt.getModel("local", "small")?.maxTokens).toBe(32768);
     await binder.sync([{ ...local, contextWindow: 8192 }]);
     expect(rt.getModel("local", "strata")?.contextWindow).toBe(8192);
-    expect(rt.getModel("local", "strata")?.maxTokens).toBe(2048);
+    expect(rt.getModel("local", "strata")?.maxTokens).toBe(8192);
   });
 
   it("uses the owner's longest reply, but never more than the context", async () => {
@@ -74,6 +74,8 @@ describe("ProviderBinder", () => {
     await binder.sync([local]);
     expect(rt.getModel("local", "strata")?.maxTokens).toBe(65536);
     expect(rt.getModel("local", "small")?.maxTokens).toBe(32768);
+    await binder.sync([{ ...local, maxOutput: null }]);
+    expect(rt.getModel("local", "strata")?.maxTokens).toBe(524288);
   });
 
   it("sets runtime keys for API-key kinds", async () => {

@@ -6,6 +6,13 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Research before app builds.** Open **Research plan** and **Design notes** to see the
+  behavior and interface checks, sources and assumptions that guide the build and later fixes.
+  [How research works](docs/chat-apps.md#research-before-building).
+- **Unlimited local replies by default.** Local models can use the available context for a
+  reply. To remove a saved cap, choose **Use unlimited** and **Save sizes** on the provider card.
+  [Reply limits](docs/models-and-engines.md#how-long-a-reply-can-be).
+
 - **ChatGPT and Codex discovery.** Shipmate checks both lists at startup and every 15 minutes,
   detects the installed Codex version, and updates open model pickers. Use **Refresh models**
   on either provider card for an immediate check.

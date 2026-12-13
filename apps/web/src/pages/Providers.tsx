@@ -475,16 +475,29 @@ function ContextSize({
         <TextField
           className="max-w-xs"
           label="Longest reply (tokens)"
-          hint="Thinking counts too. Raise it if replies stop partway."
+          hint="Leave blank for unlimited replies within the model’s remaining context. Thinking counts too."
           inputMode="numeric"
-          placeholder="Up to 32K"
+          placeholder="Unlimited"
           value={replyText}
           onChange={(e) => setReplyText(e.target.value.replace(/[^0-9]/g, ""))}
         />
         {!replyValid && <ErrorText>Use a whole number of at least 256.</ErrorText>}
-        <Button type="submit" size="sm" disabled={busy || !valid || !replyValid || !dirty}>
-          Save sizes
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" size="sm" disabled={busy || !valid || !replyValid || !dirty}>
+            Save sizes
+          </Button>
+          {replyText && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setReplyText("")}
+            >
+              Use unlimited
+            </Button>
+          )}
+        </div>
       </form>
       {provider.models.length > 0 && (
         <details className="mt-1">
@@ -510,7 +523,9 @@ function ContextSize({
                 return (
                   <li key={m} className="break-words">
                     <span className="font-mono text-xs">{m}</span>: {tokenSize(size)} ({source})
-                    {longest ? `, replies up to ${tokenSize(longest)}` : ""}
+                    {provider.maxOutput && longest
+                      ? `, replies up to ${tokenSize(longest)}`
+                      : ", no reply cap"}
                   </li>
                 );
               })}
@@ -520,8 +535,8 @@ function ContextSize({
               chat; too low and long chats end early.
             </p>
             <p>
-              Servers don't say how long a reply may be, so Shipmate allows a quarter of the
-              context, up to 32K. A reply can never be longer than the context.
+              Unlimited lets the model use the space left after chat history, tools and a safety
+              margin. The server can still enforce its own output limit.
             </p>
           </div>
         </details>

@@ -68,6 +68,9 @@ function SocketDot() {
   );
 }
 
+// On short screens scroll the whole menu so the update and account controls leave room for links.
+const navListClass = "relative flex-1 px-2 [@media(min-height:32rem)]:overflow-y-auto";
+
 function NavLinks({ current, onNavigate }: { current: string; onNavigate?: () => void }) {
   const user = useUser();
   const words = useThemeWords();
@@ -398,12 +401,12 @@ export function Shell() {
                   />
                   <nav
                     aria-label="Main"
-                    className="slide-over-panel absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-white pt-[env(safe-area-inset-top)] pb-[var(--safe-bottom)] shadow-xl dark:bg-slate-900"
+                    className="slide-over-panel absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col overflow-y-auto bg-white pt-[env(safe-area-inset-top)] pb-[var(--safe-bottom)] shadow-xl dark:bg-slate-900"
                   >
                     <div className="flex items-center justify-between px-4 py-3">
                       <Brand />
                     </div>
-                    <div className="relative flex-1 overflow-y-auto px-2">
+                    <div className={navListClass}>
                       <NavLinks current={activeNav} onNavigate={() => setDrawer(false)} />
                     </div>
                     {notice}
@@ -415,7 +418,7 @@ export function Shell() {
               {/* Sidebar on wide screens */}
               <nav
                 aria-label="Main"
-                className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900"
+                className="hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900"
               >
                 <div className="space-y-3 px-3 py-4">
                   <div className="px-1">
@@ -423,7 +426,7 @@ export function Shell() {
                   </div>
                   <QuickJumpButton onOpen={openJump} />
                 </div>
-                <div className="relative flex-1 overflow-y-auto px-2">
+                <div className={navListClass}>
                   <NavLinks current={activeNav} />
                 </div>
                 {notice}

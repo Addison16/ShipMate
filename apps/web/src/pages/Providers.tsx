@@ -373,6 +373,17 @@ function ProviderCard({
               }
             />
           )}
+          {owner && provider.models.length > 0 && (
+            <AppAgents
+              provider={provider}
+              busy={busy !== null}
+              onSave={(model, limit) =>
+                void run("app-agents", () =>
+                  api.updateProvider(provider.id, { appAgents: { model, limit } }),
+                )
+              }
+            />
+          )}
           {owner && (
             <ContextSize
               provider={provider}
@@ -398,7 +409,77 @@ function serverSaysPhotos(provider: ProviderDto): string {
   return "some";
 }
 
-/** Whether a self-hosted server's models get photos: the server's answer, or the owner's. */
+function AppAgents({
+  provider,
+  busy,
+  onSave,
+}: {
+  provider: ProviderDto;
+  busy: boolean;
+  onSave: (model: string, limit: number) => void;
+}) {
+  return (
+    <details className="max-w-xl pt-3">
+      <summary className={cx("cursor-pointer rounded text-sm font-medium", focusRing)}>
+        App building agents
+      </summary>
+      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+        Start with a working app, then assign each feature to a separate agent on this model. Enable
+        “Let it start helper agents” for crew members without full access. Extra requests use time
+        and memory.
+      </p>
+      <div className="mt-3 space-y-3">
+        {provider.models.map((model) => {
+          const limit =
+            provider.appAgentLimits && Object.hasOwn(provider.appAgentLimits, model)
+              ? (provider.appAgentLimits[model] ?? 0)
+              : 0;
+          const slots = provider.modelSlots?.[model];
+          return (
+            <div
+              key={model}
+              className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"
+            >
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-accent-600"
+                  disabled={busy}
+                  checked={limit > 0}
+                  onChange={(e) => onSave(model, e.target.checked ? 1 : 0)}
+                />
+                <span className="min-w-0 break-words font-mono">{model}</span>
+              </label>
+              {limit > 0 && (
+                <SelectField
+                  className="mt-2 max-w-sm"
+                  label="Feature agents"
+                  disabled={busy}
+                  value={limit}
+                  onChange={(e) => onSave(model, Number(e.target.value))}
+                  hint={
+                    slots
+                      ? `Server reports ${slots} ${slots === 1 ? "slot" : "slots"}. ${slots < limit ? `Using ${slots} at a time.` : ""}`
+                      : "Concurrency unknown. Use Sequential unless this server can handle simultaneous requests."
+                  }
+                >
+                  <option value={1}>Sequential · one at a time</option>
+                  {[2, 3, 4, 5, 6].map((n) => (
+                    <option key={n} value={n} disabled={!!slots && n > slots}>
+                      Parallel · up to {n}
+                    </option>
+                  ))}
+                </SelectField>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+/** Whether a self-hosted server's models get photos. */
 function PhotoSupport({
   provider,
   busy,

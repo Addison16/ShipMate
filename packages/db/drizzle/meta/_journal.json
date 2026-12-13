@@ -218,6 +218,13 @@
       "when": 1796507766919,
       "tag": "0030_provider_vision",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797134083919,
+      "tag": "0031_local_app_agents",
+      "breakpoints": true
     }
   ]
 }

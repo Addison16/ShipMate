@@ -16,6 +16,8 @@ describe("planning a chat app", () => {
     "build a tiny app",
     "Create a tip calculator",
     "Build a GPU tycoon",
+    "Build a landing page",
+    "Create an interactive web page",
     "Make an HVAC simulator",
     'Change the "Orbits" app: add levels',
     'The "Orbits" app shows this error:\nundefined\nPlease fix it.',

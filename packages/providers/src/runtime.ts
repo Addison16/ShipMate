@@ -16,6 +16,7 @@ export interface ProviderRecord {
   modelContexts?: Record<string, number>;
   /** Longest reply (tokens) the owner set for every model on this provider; null means no owner limit. */
   maxOutput?: number | null;
+  appAgentLimits?: Record<string, number>;
   /** The owner's answer to "can these models see photos"; null means ask the server. */
   vision?: boolean | null;
   /** Per model id, whether the server said it can see images. */
@@ -153,6 +154,8 @@ export async function probeModels(
 }
 
 export interface LocalCapabilities {
+  /** Concurrent inference requests, independent of parallel tool calls. */
+  slots?: number;
   tools?: boolean;
   thinking?: boolean;
 }
@@ -164,6 +167,8 @@ export function capabilitiesOf(model: unknown): LocalCapabilities | undefined {
   const m = model as Record<string, unknown>;
   const caps = m.capabilities;
   const flags: LocalCapabilities = {};
+  if (Number.isSafeInteger(m.max_concurrent_requests) && Number(m.max_concurrent_requests) > 0)
+    flags.slots = Number(m.max_concurrent_requests);
   if (Array.isArray(caps)) {
     if (caps.includes("tools") || caps.includes("completion")) flags.tools = caps.includes("tools");
     if (caps.includes("thinking")) flags.thinking = true;
@@ -280,6 +285,16 @@ export async function probeServer(
       if (!Object.keys(capabilities[single] ?? {}).length) delete capabilities[single];
     }
   }
+  // llama.cpp exposes the server's actual inference slots through /props.
+  if (single && (llama.has(single) || props)) {
+    const slots = (await properties())?.total_slots;
+    if (Number.isSafeInteger(slots) && Number(slots) > 0) {
+      capabilities[single] = {
+        ...capabilities[single],
+        slots: Math.min(Number(slots), capabilities[single]?.slots ?? Infinity),
+      };
+    }
+  }
   for (const [id, tools] of explicitTools) capabilities[id] = { ...capabilities[id], tools };
   return {
     models,
@@ -309,6 +324,7 @@ export function visionOf(m: unknown): boolean | undefined {
 }
 
 interface ServerProperties {
+  total_slots?: unknown;
   default_generation_settings?: { n_ctx?: unknown };
   modalities?: { vision?: unknown };
   chat_template_caps?: { supports_tools?: unknown; supports_tool_calls?: unknown };

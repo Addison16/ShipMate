@@ -175,6 +175,8 @@ export const providers = pgTable("providers", {
   modelContexts: jsonb("model_contexts").$type<Record<string, number>>().notNull().default({}),
   /** Self-hosted kinds: longest reply (tokens, thinking included) the owner set; null = no owner limit. */
   maxOutput: integer("max_output"),
+  /** Per local model. Missing means off, 1 runs in sequence, 2–6 permit parallel app agents. */
+  appAgentLimits: jsonb("app_agent_limits").$type<Record<string, number>>().notNull().default({}),
   /** Self-hosted kinds: whether the models can see photos, as the owner set it; null = the server's. */
   vision: boolean("vision"),
   /** Self-hosted kinds: per model id, whether the server said it can see images. */

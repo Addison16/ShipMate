@@ -194,6 +194,75 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     }
   });
 
+  it("meters each local app agent and gives only the lead agent tools and publication rights", async () => {
+    const yaml = (await api("GET", "/api/crew/captain")).json().crew.manifestYaml as string;
+    const edit = (helpers: boolean) =>
+      api("PUT", "/api/crew/captain", {
+        // Full access grants helper permission regardless of the individual toggle.
+        manifestYaml: [
+          yaml.replace(/^(helpers|fullAccess):.*$/gm, ""),
+          "fullAccess: false",
+          `helpers: ${helpers}`,
+        ].join("\n"),
+      });
+    const limit = vi.spyOn(t.app.services.providers, "appAgentLimit").mockReturnValue(1);
+    const base = [
+      "```html",
+      "<html><title>Tap</title><button>Tap</button><script>let n=0</script></html>",
+      "```",
+    ].join("\n");
+    const integrated = base.replace("Tap</button>", "Play</button>");
+    const inputs: string[] = [];
+    const capture = (output: string) => (ctx: unknown) => {
+      inputs.push(JSON.stringify(ctx));
+      return reply(output);
+    };
+    try {
+      expect((await edit(true)).statusCode).toBe(200);
+      const id = await create();
+      t.faux.setResponses([
+        reply("malformed plan"),
+        capture(`${base}\n<features>["score counter","reset button"]</features>`),
+        capture("scoreDraft: n++"),
+        capture("resetDraft: n=0"),
+        capture(integrated),
+      ]);
+      expect(await send(id, "Make an offline game")).toBe(integrated);
+      expect(inputs[0]).toContain("base app agent");
+      expect(inputs[0]).toContain("Trace one legal move");
+      expect(inputs[1]).toContain("score counter");
+      expect(inputs[2]).toContain("scoreDraft");
+      expect(inputs[3]).toContain("resetDraft");
+      expect(inputs[3]).toContain("publish_app");
+      for (const input of inputs.slice(0, 3)) expect(input).not.toContain("toolsAdded");
+      expect(await usage(id)).toEqual(Array(5).fill("faux/m"));
+      const saved = (await api("GET", `/api/conversations/${id}/messages`)).json().messages.at(-1);
+      expect(saved.meta.tools.map((t: { toolName: string }) => t.toolName)).toEqual([
+        "app_research",
+        "app_notes",
+        "local_plan",
+        "app_base",
+        "app_feature",
+        "app_feature",
+        "app_team",
+        "app_check",
+      ]);
+      expect(JSON.stringify(saved)).not.toMatch(/scoreDraft|resetDraft/);
+      const solo = await create();
+      t.faux.setResponses([reply("malformed plan"), reply(integrated)]);
+      expect(await send(solo, "Make an offline game. Work alone.")).toBe(integrated);
+      expect(await usage(solo)).toHaveLength(2);
+      expect((await edit(false)).statusCode).toBe(200);
+      const disabled = await create();
+      t.faux.setResponses([reply("malformed plan"), reply(integrated)]);
+      expect(await send(disabled, "Make an offline game")).toBe(integrated);
+      expect(await usage(disabled)).toHaveLength(2);
+    } finally {
+      limit.mockRestore();
+      await api("PUT", "/api/crew/captain", { manifestYaml: yaml });
+    }
+  });
+
   it("checks an inline app with reasoning off without calling a second model", async () => {
     await settings({ localReasoning: "off" });
     const id = await create();

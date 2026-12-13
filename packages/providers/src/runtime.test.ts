@@ -276,6 +276,9 @@ describe("probeServer", () => {
       (await probe({ chat_template_caps: { supports_tools: true, supports_tool_calls: false } }))
         .capabilities,
     ).toEqual({ q: { tools: false } });
+    expect((await probe({ total_slots: 1 })).capabilities).toEqual({ q: { slots: 1 } });
+    expect((await probe({ total_slots: 4 })).capabilities).toEqual({ q: { slots: 4 } });
+    expect((await probe({ total_slots: -1 })).capabilities).toBeUndefined();
     expect((await probe()).capabilities).toBeUndefined();
   });
 

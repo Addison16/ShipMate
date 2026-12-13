@@ -200,6 +200,13 @@ describe.skipIf(!db)("Shipmate server", () => {
     expect(
       models.find((m: { ref: string }) => m.ref === "anthropic/claude-sonnet-5-5")?.available,
     ).toBe(true);
+    expect(
+      (
+        await api("PATCH", `/api/providers/${res.json().provider.id}`, {
+          appAgents: { model: "test", limit: 1 },
+        })
+      ).statusCode,
+    ).toBe(400);
     await api("DELETE", `/api/providers/${res.json().provider.id}`);
     const ollama = await api("POST", "/api/providers", { kind: "ollama", models: ["qwen3:8b"] });
     expect(ollama.json().provider.baseUrl).toBe("http://localhost:11434/v1");
@@ -232,6 +239,36 @@ describe.skipIf(!db)("Shipmate server", () => {
     expect(kinds.find((k: { kind: string }) => k.kind === "claude-code-cli").auth).toBe("external");
     const cli = await api("POST", "/api/providers", { kind: "claude-code-cli" });
     expect(cli.statusCode).toBe(400);
+  });
+
+  it("stores app agents only for an owner's selected local model and preserves other limits", async () => {
+    const id = (
+      await api("POST", "/api/providers", {
+        kind: "openai-compatible",
+        label: "DraftEngine",
+        models: ["local-a", "local-b"],
+      })
+    ).json().provider.id;
+    const set = (model: string, limit: number) =>
+      api("PATCH", `/api/providers/${id}`, { appAgents: { model, limit } });
+    try {
+      expect((await set("local-a", 7)).statusCode).toBe(400);
+      expect((await set("missing", 1)).statusCode).toBe(400);
+      expect((await set("local-a", 6)).json().provider.appAgentLimits).toEqual({ "local-a": 6 });
+      expect((await set("local-b", 1)).json().provider.appAgentLimits).toEqual({
+        "local-a": 6,
+        "local-b": 1,
+      });
+      const providers = t.app.services.providers;
+      await providers.sync();
+      const model = providers.runtime.getModel("draftengine", "local-a");
+      if (!model) throw new Error("missing model");
+      expect(providers.appAgentLimit(model)).toBe(6);
+      expect((await set("local-a", 0)).json().provider.appAgentLimits).toEqual({ "local-b": 1 });
+      expect(providers.appAgentLimit(model)).toBe(0);
+    } finally {
+      await api("DELETE", `/api/providers/${id}`);
+    }
   });
 
   it("validates crew edits", async () => {

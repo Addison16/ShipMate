@@ -37,6 +37,35 @@ model to connect evidence with design decisions and tests. CLI engines and local
 reasoning **Off** use excerpts and built-in checks directly. Source matches can be incomplete.
 Check important assumptions and calculations against the original references.
 
+## Local app agents
+
+1. As owner, open **Providers** and expand **App building agents** on an Ollama or
+   OpenAI-compatible server. Check each model you want to use. Every model starts off.
+2. Choose **Sequential** to finish one feature at a time and pass the changes to the next
+   agent. Choose **Parallel** to work on independent features simultaneously, with a maximum
+   of two to six agents. The setting saves immediately.
+3. In the crew member's settings, turn on **Let it start helper agents** if needed.
+   Full access already includes this permission. Use that crew member and local model
+   in a one-to-one chat, then ask for a new app.
+
+Shipmate uses the answering model and its thinking level for each agent. After research,
+the base agent drafts the smallest working app and splits the remaining work into features.
+Shipmate checks the base code before launching a dedicated agent for each feature. Parallel
+agents share the same starting version. The lead integrates the changes, handles any missing
+work, debugs the result and delivers one app. Open **App agents** for status. The extra
+requests count toward usage. Stopping the turn cancels outstanding drafts.
+
+The agents have no tools or file access. They can work even if the model doesn't support
+tool calls. The lead keeps the crew's usual permissions. Existing apps use the normal change
+and repair workflow. Say **work alone** in a new build request to skip the automatic team.
+
+Start with Sequential if the server's capacity is unknown. Parallel requests need more
+memory. Shipmate respects reported inference slots, including llama.cpp's `total_slots`.
+If a server rejects simultaneous requests as busy, it finishes that batch, retries rejected
+features once in sequence and keeps the rest of that build sequential. A server can also queue
+requests internally. If context is too small or the base code fails its check, the lead
+continues on its own.
+
 ## Planning and debugging
 
 Try **Make a game where I tap falling stars, save my best score and restart after three misses.**

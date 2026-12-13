@@ -48,6 +48,7 @@ export class ApprovalService {
     summary?: string;
     /** Asked every time: the card offers Approve and Decline only. */
     everyTime?: boolean;
+    serverChange?: ApprovalDto["serverChange"];
   }): Promise<ApprovalAnswer> {
     const dto: ApprovalDto = {
       id: randomUUID(),
@@ -60,6 +61,7 @@ export class ApprovalService {
         input.summary ??
         `${input.crew.name} wants to run ${input.toolName}${summaryOf(input.args)}`,
       detail: JSON.stringify(input.args, null, 2).slice(0, 20_000),
+      ...(input.serverChange ? { serverChange: input.serverChange } : {}),
       ...(input.everyTime ? { everyTime: true } : {}),
       createdAt: new Date().toISOString(),
     };
@@ -100,7 +102,10 @@ export class ApprovalService {
   }
 
   #wait(dto: ApprovalDto, userId: string, resolve: Pending["resolve"]) {
-    const timer = setTimeout(() => this.#settle(dto.id, "deny", "expired"), this.timeoutMs);
+    const wait = dto.serverChange
+      ? Math.min(this.timeoutMs, Date.parse(dto.serverChange.expires) - Date.now())
+      : this.timeoutMs;
+    const timer = setTimeout(() => this.#settle(dto.id, "deny", "expired"), wait);
     timer.unref?.();
     this.#pending.set(dto.id, { dto, userId, resolve, timer });
     this.emit(userId, { type: "approval_request", approval: dto });

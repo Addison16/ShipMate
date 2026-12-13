@@ -1,0 +1,126 @@
+# Server management
+
+Use one agent to investigate a stopped container, propose a documented fix and wait for your approval. **All agents start off**, including the Assistant. You can try inspection without enabling changes anywhere.
+
+A small [Bash connector](../deploy/hosts/shipmate-host.sh) runs on each managed Linux host. It makes outbound requests to Shipmate. You don't need to open a new inbound port, give your agent an SSH login, mount a server folder into Shipmate or expose the Docker socket. Keep the connector and its credentials outside every agent's workspace.
+
+**Start on a test workload.** This is an initial implementation tested with simulated platform commands. Verify the detected version and data against your own admin console. Have a working backup and a separate way into the host before allowing changes. Don't target Shipmate itself, its database, your reverse proxy or anything you need to recover access.
+
+## What can I delegate?
+
+| Choose this platform | Put in `targets` | Changes available with approval |
+| --- | --- | --- |
+| Unraid | Exact Docker container names, such as `media-test` | Start, stop, restart, launch a restricted standalone container, optionally capture host diagnostics |
+| Docker Engine on another Linux host | Exact container names | Start, stop, restart, restricted launch |
+| Proxmox VE | `vm:101` for a VM or `ct:100` for an LXC guest on this node | Start or request a graceful shutdown with the native guest tool |
+| TrueNAS Apps | Exact installed app IDs | Start, stop, redeploy with the native Apps API |
+
+An enabled agent can inspect version, uptime, one-minute load, available and total memory, disk use for one path and selected workload states. For Docker this includes health (if configured), restart count, exit code and the out-of-memory flag. On Unraid the connector also reads [array state and disk counts](https://github.com/unraid/api/blob/c3cd86c6d0b8520bafd824245f1ef31dec681efd/api/src/core/types/states/var.ts) when available. Missing data means **unknown**. Check the Unraid Main tab before acting on any storage warning.
+
+The connector has no general shell or file editor. It cannot change arrays, pools, shares, host networking, credentials, OS packages or templates, delete workloads, reboot a server or read raw logs. For a Docker VM running on Proxmox, pair the **VM** separately as Docker Engine to manage its containers. Use the native option on each appliance. Other operating systems and hypervisors need their own adapters.
+
+## 1. Pair one server
+
+1. Sign in as the Shipmate **owner** over HTTPS or a trusted local loopback connection. Use a build that includes **Server management**. Go to **Agents** (Crew) → choose the agent → **Settings** → **Server management**.
+2. Select **Connect a server**. Name it something unique like `tower`, choose **Unraid** or the matching platform, then **Create connector**. Pairing gives no agent access.
+3. Select **Copy private JSON**. Save it on the managed host as described below before selecting **Done**. Shipmate stores only a hash of the token. Keep the JSON out of chat, screenshots, shared clipboards, command history and source control. If lost or exposed, disconnect and pair again.
+
+## 2. Set up the host read-only
+
+Use a trusted local terminal. The host needs Bash, jq, curl, GNU-style `timeout`, `stat`, `sha256sum`, `df`, standard Linux text utilities and the relevant native tools. For Unraid use the host Docker CLI and optionally `diagnostics`. Proxmox uses `pveversion`, `qm` and `pct`. TrueNAS uses `midclt` with the job-based Apps methods. Run under a trusted account with the minimum necessary permissions. Docker access is highly privileged even when Shipmate is configured for inspection. If your appliance lacks a prerequisite, stop and check vendor support before changing the base OS.
+
+Choose a **new, private directory** on a persistent filesystem that enforces Unix permissions. On Unraid use a dedicated, non-exported share outside appdata, project paths and container mappings. Avoid the flash drive for the token. Verify no other user or container can write to the directory or its parents. The example assumes you already set up a private share named `shipmate-admin`. Adjust it for your host.
+
+```bash
+umask 077
+cd /mnt/user/shipmate-admin || exit 1
+mkdir -m 700 tower && cd tower || exit 1
+nano connector.json
+```
+
+Paste the private JSON using your local editor. Keep the generated token and platform. Edit the other fields to match your host. For example, if Shipmate runs on this Unraid host and publishes its UI on port 3000, a read-only configuration looks like this.
+
+```json
+{
+  "url": "http://127.0.0.1:3000",
+  "token": "KEEP-THE-GENERATED-TOKEN-HERE",
+  "platform": "unraid",
+  "changes": false,
+  "targets": ["media-test"],
+  "images": [],
+  "diagnostics": false,
+  "disk": "/mnt/user"
+}
+```
+
+- **url** is the Shipmate origin as reached **from this host**. Use the actual published port. For another host use a direct HTTPS origin such as `https://shipmate.example.com` with a trusted certificate. Only `127.0.0.1` permits plain HTTP. Paths, redirects and insecure TLS are unsupported. A reverse proxy must forward the Authorization header privately to `/api/host-connector/poll`.
+- **targets** lists up to 80 existing workload names. Start with a single expendable workload. No wildcard. An empty list is fine for host monitoring. **disk** selects a mounted directory for a single percentage from `df`. It grants no browsing or write access.
+- Leave **changes**, **images** and **diagnostics** as shown. Save the file, clear your clipboard and choose **Done** in Shipmate.
+
+Download [shipmate-host.sh](../deploy/hosts/shipmate-host.sh) from the **same tag or commit** as your Shipmate build. Review it and transfer it into this directory. Never pipe a network download directly into a privileged shell. Run the following from that directory.
+
+```bash
+chmod 600 connector.json shipmate-host.sh
+bash ./shipmate-host.sh ./connector.json --check
+```
+
+`--check` only prints a local report. Confirm the exact platform, OS or engine version, expected workload names, disk usage and **changes false**. It can print workload identifiers, so keep the output private. Compare with the actual admin console. If anything is missing or wrong, stop here.
+
+```bash
+bash ./shipmate-host.sh ./connector.json --once
+bash ./shipmate-host.sh ./connector.json
+```
+
+The first command sends a report. **Once changes are enabled, even `--once` can pick up approved work.** The second runs in the foreground and polls about every ten seconds. Leave it running while testing. Stop with Ctrl+C. For unattended use, configure your host's supported service runner to start exactly one copy of the second command after storage and the platform services are available. Use absolute paths, a trusted PATH and the same file owner. Do not put the token in a startup command. Restart the connector after editing the JSON.
+
+## 3. Verify isolation before allowing changes
+
+1. Wait for **Online** in the agent's settings. Open **Connector details** and check the workload list. Select **Inspect only**. All other agents stay **Off** for this server.
+2. In a normal one-on-one web chat with that agent, ask *“Check tower. Which containers look unhealthy? Report disk use, array warnings and possible causes. Don't change anything.”*
+3. Confirm the answer against your dashboard. Check a second agent's settings to verify it is **Off**. The tools are unavailable in delegated tasks, routines, groups, disappearing private chats, project chats and messaging integrations. Use an engine that supports Shipmate tools.
+4. If inspection is all you need, leave the connector read-only. The owner can still see the reports in settings even with every agent off.
+
+## 4. Allow one reviewed change
+
+1. Check your backup, a maintenance window and the recovery steps for this workload. Stop the connector. Set `"changes": true` in the private JSON. Run `--check` again and restart it. Keep **Let agents read public web pages** enabled in Shipmate's Web search settings. Shipmate needs outbound HTTPS to the official documentation.
+2. Set **Manage with approval** on the one agent and server you want. This is independent of Full access, tool permissions and MCP. Never give an agent separate admin credentials, host mounts or management tools that could bypass this boundary.
+3. Ask *“Investigate media-test on tower. If restarting is appropriate, show the evidence for my installed version and request approval. Verify the result.”*
+4. Read the card in the signed-in app. Check the agent, server, version, precise target, operation, impact, reason and official sources. Open the links. **Decline your first test** and confirm nothing happened. For a real change ask again, check the fresh plan and approve once. There is no persistent approval for server actions.
+5. Confirm the result in Shipmate and in the native dashboard. Check the actual service too. A successful command alone cannot establish that an app is healthy. Review the audit log for agent access and change outcomes.
+
+### Launching a new Docker container
+
+On Unraid and Docker Engine, add an exact, reviewed Docker Hub image to `images` on the host. Use a trusted publisher and preferably an immutable `namespace/image@sha256:…` digest verified with the publisher. Explicit tags other than `latest` are supported but can move. Review the image's documentation, default entrypoint, data storage and network requirements first. Restart the connector and confirm the entry under **Connector details**.
+
+Ask *“On tower, launch the allowed image as sm-preview. Use its documented TCP port and publish only on 127.0.0.1:18080. Explain the impact before asking for approval.”*
+
+- Launch uses a new `sm-` name, the image defaults, a maximum of one published loopback TCP port (host port 1024–65535), no host mounts, no supplied secrets, no custom command, no added capabilities and no automatic restart. It drops all capabilities, sets no-new-privileges and requests limits of one CPU, 512 MiB and 256 PIDs. Some images will fail under these limits. Network egress is still possible. An image may create anonymous volumes or consume disk space.
+- Containers launched by this pairing have a connector-specific label. They become visible to agents granted this server and eligible for approved lifecycle changes. Removing an image from `images` blocks new launches of it. To retire access to previously launched containers, disconnect and re-pair with an explicit list of targets.
+- This creates a **standalone Docker container**. It doesn't install an Unraid Community App, save an Unraid template or configure persistent appdata. For an app that needs these features, use the [Unraid Docker guide](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/) to install it manually, then allow its exact container name. Keep real databases and other stateful apps out of the launch test.
+
+### Capturing Unraid diagnostics
+
+Enable `"diagnostics": true` separately with changes enabled. Check flash free space first. Ask *“Capture diagnostics on tower for local review.”* An approved request runs the [Unraid diagnostics command](https://docs.unraid.net/unraid-os/troubleshooting/diagnostics/capture-diagnostics-and-logs/). The archive stays under `/boot/logs`. Review its contents for sensitive information before sharing anything.
+
+## How the documentation check works
+
+Shipmate chooses the official sources from the detected version and requested action. The model cannot substitute a URL. A plan includes matched excerpts and links. A match verifies that a reference is available and contains the expected text. It cannot prove a particular repair is appropriate for your configuration.
+
+| Platform | Evidence required for each plan |
+| --- | --- |
+| Unraid | [Release notes](https://docs.unraid.net/unraid-os/release-notes/7.2.3/) for the **exact installed version** (7.2.3 is an example) plus the matching command in the current Unraid container or diagnostics guide. Launch also checks the [Docker run reference](https://docs.docker.com/reference/cli/docker/container/run/). Unraid's operational guides are shared across releases. |
+| Linux Docker Engine | Exact engine version in its [major-series release notes](https://docs.docker.com/engine/release-notes/28/) and the corresponding CLI reference. |
+| Proxmox VE | [Admin guide listing](https://www.proxmox.com/en/downloads/proxmox-virtual-environment/documentation/proxmox-ve-admin-guide-for-9-x) for the installed major series and a successful help check for that verb on the installed `qm` or `pct`. |
+| TrueNAS Apps | [Job-based API method](https://api.truenas.com/v25.10/api_methods_app.start.html) for the installed major.minor series and action. |
+
+Missing guidance, changed document locations, unsupported version formats and failed downloads block changes. Never switch an appliance to the generic Docker setting to work around a failed check. A plan lasts at most five minutes within one chat turn. The connector checks the policy, version and applicable workload identity and state again before acting. Identity is the Docker ID, a Proxmox configuration fingerprint or a TrueNAS app ID, version and state fingerprint. Avoid simultaneous manual edits, particularly guest or app replacement.
+
+## Troubleshooting and rollback
+
+- **Offline or no targets** — A report expires after 45 seconds. Verify the connector is running, clocks agree, file ownership and permissions are correct, the disk is mounted, CLI tools work locally and the origin and port are reachable. Check exact names and native IDs. An invalid token requires re-pairing.
+- **Changes blocked** — Check both permission switches, source availability, platform version, online status and target state. Inspect again after a host upgrade. Never substitute the latest release notes for a missing version.
+- **Timeout, failed or unknown** — Check the host before doing anything else. Shipmate sends an approved job at most once and waits up to 150 seconds. A command or native job may still have run. Inspect the workload and native task log. Don't automatically retry.
+- **Undo** — Reverse a start or stop only if appropriate, with a new approval. A restart, shutdown or redeploy can interrupt users and has no automatic rollback. Restore state from your app backup if needed. For a test launch, stop it and use your native container manager to remove only that verified test container. Check its volumes separately. Remove obsolete diagnostics locally after review.
+- **Revoke** — Set the agent to **Off**. For an emergency stop the connector, then choose **Connector details → Disconnect for all agents** to invalidate the token. Already picked-up work may finish. Remove the startup entry and private JSON when decommissioning. After restoring a Shipmate database backup, review restored grants and rotate tokens before restarting connectors.
+
+Treat Shipmate as a trusted administrator when host changes are enabled. The connector enforces its local scope, while Shipmate enforces owner approval and checks sources. Protect the app, owner login, proxy, connector files and backups accordingly. Reports are held in memory. Tool results and source excerpts can reach the selected model provider and chat history. Audit records include decisions and change details. Avoid sharing administrative chats.

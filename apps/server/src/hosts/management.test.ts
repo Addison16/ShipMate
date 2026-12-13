@@ -1,0 +1,354 @@
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import type { ServerEvent } from "@shipmate/core";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { SettingsService } from "../services/settings.js";
+import { WebService } from "../services/web.js";
+import { TEST_DATABASE_URL, testApp } from "../testing.js";
+import { Change, officialGuidance, type Report, validateChange } from "./policy.js";
+
+const workload = { name: "media", state: "running", identity: "b".repeat(64) };
+const report: Report = {
+  platform: "unraid",
+  version: "7.2.3",
+  targets: [workload],
+  policy: "a".repeat(64),
+  changes: true,
+  images: ["nginx:1.27"],
+  diagnostics: false,
+  load: 0.3,
+  uptimeSeconds: 1234,
+  availableMiB: 5000,
+  totalMiB: 8000,
+  diskUsedPercent: 55,
+};
+const change = { host: "tower", target: "media", action: "restart" } as const;
+const reason = "Restart the unhealthy container using the documented restart operation.";
+const page = (text: string) => new Response(text, { headers: { "content-type": "text/html" } });
+const lookup = async () => ["93.184.216.34"];
+const fakeWeb = (text: string) =>
+  new WebService({ getJson: async () => null } as unknown as SettingsService, {
+    lookup,
+    fetch: async () => page(text),
+  });
+
+describe("server action policy", () => {
+  it("checks the server's local policy and rejects unsafe or incomplete launches", () => {
+    const launch = {
+      host: "tower",
+      action: "launch",
+      image: "nginx:1.27",
+      target: "sm-demo",
+    } as const;
+    expect(validateChange(report, launch).identity).toBe("new");
+    for (const invalid of [
+      { image: "nginx:latest" },
+      { target: "--network=host" },
+      { mount: "/mnt/user" },
+      { hostPort: 80 },
+      { command: "bash" },
+    ]) {
+      expect(Change.safeParse({ ...launch, ...invalid }).success).toBe(false);
+    }
+    for (const invalid of [{ target: "media" }, { image: "other:1" }, { containerPort: 80 }]) {
+      expect(() => validateChange(report, { ...launch, ...invalid })).toThrow();
+    }
+    expect(() => validateChange({ ...report, changes: false }, change)).toThrow(/read-only/);
+    expect(() =>
+      validateChange(report, { ...change, target: "server", action: "diagnostics" }),
+    ).toThrow();
+    expect(() =>
+      validateChange(
+        { ...report, diagnostics: true },
+        { ...change, target: "server", action: "diagnostics" },
+      ),
+    ).not.toThrow();
+  });
+  it("refuses wrong versions, wrong actions and redirects away from official pages", async () => {
+    for (const text of [
+      "Version 7.2.30 docker restart",
+      "Version 7.2.3 docker start",
+      "Version 7.2.3-rc.1 docker restart",
+    ]) {
+      await expect(officialGuidance(fakeWeb(text), report, change)).rejects.toThrow(/verify/);
+    }
+    const web = new WebService({ getJson: async () => null } as unknown as SettingsService, {
+      lookup,
+      fetch: async () => Response.redirect("https://example.com/", 302),
+    });
+    await expect(officialGuidance(web, report, change)).rejects.toThrow(/moved/);
+  });
+  it("ties each platform to its native operations and versioned references", async () => {
+    const pve: Report = {
+      ...report,
+      platform: "proxmox",
+      version: "9.0.3",
+      targets: [{ ...workload, name: "ct:100", commands: ["shutdown"] }],
+    };
+    const shutdown = { ...change, action: "shutdown", target: "ct:100" } as const;
+    expect(() => validateChange(pve, { ...shutdown, action: "start" })).toThrow();
+    expect(validateChange(pve, shutdown).identity).toBe(workload.identity);
+    expect(
+      await officialGuidance(fakeWeb("Proxmox VE Admin Guide for 9.x"), pve, shutdown),
+    ).toMatchObject([
+      { url: expect.stringContaining("9-x") },
+      { excerpt: expect.stringContaining("pct help shutdown") },
+    ]);
+    const nas: Report = { ...report, platform: "truenas", version: "25.10.1" };
+    expect(() => validateChange(nas, change)).toThrow();
+    expect(
+      await officialGuidance(fakeWeb("app.redeploy This method is a job."), nas, {
+        ...change,
+        action: "redeploy",
+      }),
+    ).toMatchObject([{ url: "https://api.truenas.com/v25.10/api_methods_app.redeploy.html" }]);
+    expect(
+      await officialGuidance(
+        fakeWeb("28.3.1 Docker container restart [OPTIONS]"),
+        { ...report, platform: "docker", version: "28.3.1" },
+        change,
+      ),
+    ).toHaveLength(2);
+  });
+});
+
+describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
+  let t: Awaited<ReturnType<typeof testApp>>;
+  let cookie = "",
+    admin = "",
+    id = "",
+    token = "",
+    userId = "",
+    crewId = "";
+  const api = (
+    method: "POST" | "PUT" | "DELETE" | "GET",
+    url: string,
+    body?: object,
+    as = cookie,
+  ) => t.app.inject({ method, url, headers: { cookie: as }, ...(body ? { payload: body } : {}) });
+  const poll = (r = report, result?: object, credential = token) =>
+    t.app.inject({
+      method: "POST",
+      url: "/api/host-connector/poll",
+      headers: { authorization: `Bearer ${credential}` },
+      payload: { report: r, result },
+    });
+  const path = "/api/crew/captain/hosts";
+  const grant = (access: string) => api("PUT", `${path}/${id}`, { access });
+  const tools = () =>
+    t.app.services.hosts.forTurn({
+      userId,
+      crew: { id: crewId, slug: "captain", name: "Captain" },
+      active: async () => true,
+      conversationId: "test-chat",
+    });
+  beforeAll(async () => {
+    t = await testApp(TEST_DATABASE_URL as string, {
+      web: {
+        lookup,
+        fetch: async (url) =>
+          page(
+            String(url).includes("release-notes")
+              ? "Version 7.2.3 2025-12-18"
+              : "To restart, use docker restart container-name",
+          ),
+      },
+    });
+    const first = await api("POST", "/api/setup", {
+      email: "owner@example.com",
+      displayName: "Owner",
+      password: "correct horse",
+    });
+    cookie = String(first.headers["set-cookie"]).split(";")[0] ?? "";
+    userId = first.json().user.id;
+    crewId = (await t.app.services.crew.row("captain")).id;
+    await api("PUT", "/api/settings", { defaultModel: "faux/m" });
+    await api("POST", "/api/users", {
+      email: "admin@example.com",
+      displayName: "Admin",
+      password: "correct horse",
+      role: "admin",
+    });
+    admin =
+      String(
+        (
+          await api(
+            "POST",
+            "/api/auth/login",
+            { email: "admin@example.com", password: "correct horse" },
+            "",
+          )
+        ).headers["set-cookie"],
+      ).split(";")[0] ?? "";
+    ({ id, token } = (
+      await api("POST", "/api/hosts", { name: "tower", platform: "unraid" })
+    ).json());
+  });
+  afterAll(async () => {
+    await t?.app.close();
+  });
+
+  it("starts off even for the Captain, keeps credentials out of settings and blocks non-owners", async () => {
+    expect(token).toMatch(/^[a-f0-9]{64}$/);
+    expect(tools()).toBeUndefined();
+    expect((await api("GET", path)).body).not.toContain(token);
+    expect(JSON.stringify(await t.app.services.settings.getJson("managedHosts"))).not.toContain(
+      token,
+    );
+    expect((await api("GET", path, undefined, admin)).statusCode).toBe(403);
+    expect((await api("PUT", `${path}/${id}`, { access: "manage" }, admin)).statusCode).toBe(403);
+    expect((await poll(report, undefined, "invalid")).statusCode).toBe(401);
+    expect((await poll({ ...report, platform: "docker" })).statusCode).toBe(409);
+    expect((await poll()).statusCode).toBe(200);
+    await grant("inspect");
+    expect(tools()?.manage).toBe(false);
+    expect(await tools()?.status()).toMatchObject([
+      { version: "7.2.3", access: "inspect", online: true },
+    ]);
+    await expect(tools()?.plan(change)).rejects.toThrow(/permission/);
+    expect((await api("GET", "/api/crew/shipwright/hosts")).json().hosts[0].access).toBe("off");
+    await grant("off");
+  });
+
+  it("gives full-access agents no implicit rights, checks sources before approval, delivers once and revokes in a cached session", async () => {
+    await poll();
+    let chat = (await api("POST", "/api/conversations", {})).json().conversation;
+    const ws = await t.app.injectWS("/api/ws", { headers: { cookie } });
+    const events: ServerEvent[] = [];
+    ws.on("message", (raw: Buffer) => events.push(JSON.parse(raw.toString())));
+    const start = () => {
+      events.length = 0;
+      ws.send(
+        JSON.stringify({
+          type: "send",
+          conversationId: chat.id,
+          text: "Check the media container on tower",
+        }),
+      );
+    };
+    const done = () =>
+      vi.waitFor(() => expect(events.some((e) => e.type === "status" && !e.busy)).toBe(true), {
+        timeout: 7000,
+      });
+    const visible = async () => {
+      let names: string[] = [];
+      t.faux.setResponses([
+        (ctx) => {
+          const live = new Set<string>();
+          for (const message of ctx.messages)
+            if (message.role === "system") {
+              for (const tool of message.toolsRemoved ?? []) live.delete(tool.name);
+              for (const tool of message.toolsAdded ?? []) live.add(tool.name);
+            }
+          names = [...live].filter((n) => n.startsWith("server_"));
+          return fauxAssistantMessage("Done.");
+        },
+      ]);
+      start();
+      await done();
+      return names;
+    };
+    try {
+      await grant("off");
+      expect(await visible()).toEqual([]);
+      await grant("inspect");
+      expect(await visible()).toEqual(["server_status"]);
+      await grant("manage");
+      t.faux.setResponses([
+        fauxAssistantMessage([fauxToolCall("server_status", {})]),
+        fauxAssistantMessage([fauxToolCall("server_plan", change)]),
+        (ctx) => {
+          const latest = ctx.messages.at(-1);
+          const data = latest?.role === "toolResult" ? latest.content[0] : null;
+          if (data?.type !== "text") throw new Error("Plan missing");
+          return fauxAssistantMessage([
+            fauxToolCall("server_apply", { planId: JSON.parse(data.text).planId, reason }),
+          ]);
+        },
+        fauxAssistantMessage("Done."),
+      ]);
+      start();
+      const approvals = t.app.services.approvals;
+      await vi.waitFor(() => expect(approvals.list(userId)).toHaveLength(1), { timeout: 6000 });
+      const card = approvals.list(userId)[0];
+      if (!card) throw new Error("Approval missing");
+      expect(card).toMatchObject({
+        everyTime: true,
+        toolName: "server.change",
+        serverChange: { reason },
+      });
+      expect(t.app.services.push.approvalPayload(userId, card)).not.toHaveProperty("approval");
+      expect(card.detail).toContain("docs.unraid.net/unraid-os/release-notes/7.2.3/");
+      expect((await poll()).json().job).toBeNull();
+      approvals.decide(userId, card.id, "allow");
+      const job = await vi.waitFor(async () => {
+        const picked = (await poll()).json().job;
+        expect(picked).toMatchObject({ change, identity: workload.identity });
+        return picked;
+      });
+      expect((await poll()).json().job).toBeNull();
+      await poll(report, { id: job.id, ok: true });
+      await done();
+      expect((await api("GET", "/api/audit")).body).toContain("→ media — completed");
+      await grant("off");
+      expect(await visible()).toEqual([]);
+      const direct = { kind: "direct", crewSlug: "shipwright" };
+      const agentPath = `/api/crew/shipwright/hosts/${id}`;
+      chat = (await api("POST", "/api/conversations", direct)).json().conversation;
+      await api("PUT", agentPath, { access: "inspect" });
+      expect(await visible()).toEqual(["server_status"]);
+      chat = (await api("POST", "/api/conversations", { ...direct, private: true })).json()
+        .conversation;
+      expect(await visible()).toEqual([]);
+      await api("PUT", agentPath, { access: "off" });
+    } finally {
+      ws.terminate();
+    }
+  });
+
+  it("rejects old reports and expired plans even if the connector comes back", async () => {
+    await grant("manage");
+    await poll();
+    const turn = tools();
+    if (!turn) throw new Error("Missing tools");
+    const { planId } = (await turn.plan(change)) as { planId: string };
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 301000);
+    try {
+      await expect(turn.plan(change)).rejects.toThrow(/offline/);
+      await poll();
+      await expect(turn.apply(planId, reason)).rejects.toThrow(/expired/);
+      expect(t.app.services.approvals.list(userId)).toHaveLength(0);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("cannot reuse plans, change targets or keep permission while waiting", async () => {
+    for (const scenario of ["deny", "revoked", "replaced", "upgraded", "always"]) {
+      await grant("manage");
+      await poll();
+      const turn = tools();
+      if (!turn) throw new Error("Missing tools");
+      const { planId } = (await turn.plan(change)) as { planId: string };
+      await expect(tools()?.apply(planId, reason)).rejects.toThrow(/plan/);
+      const apply = turn.apply(planId, reason);
+      const approvals = t.app.services.approvals;
+      await vi.waitFor(() => expect(approvals.list(userId)).toHaveLength(1));
+      if (scenario === "revoked") await grant("off");
+      if (scenario === "replaced")
+        await poll({ ...report, targets: [{ ...workload, identity: "c".repeat(64) }] });
+      if (scenario === "upgraded") await poll({ ...report, version: "7.2.4" });
+      approvals.decide(
+        userId,
+        approvals.list(userId)[0]?.id ?? "",
+        scenario === "deny" || scenario === "always" ? scenario : "allow",
+      );
+      expect(await apply).toMatchObject({
+        outcome: scenario === "deny" || scenario === "always" ? "declined" : "cancelled",
+      });
+      await expect(turn.apply(planId, reason)).rejects.toThrow(/plan/);
+      expect((await poll()).json().job).toBeNull();
+    }
+    await api("DELETE", `/api/hosts/${id}`);
+    expect((await poll()).statusCode).toBe(401);
+  });
+});

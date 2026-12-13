@@ -29,6 +29,7 @@ import { fileRoutes } from "./routes/files.js";
 import { geminiCliRoutes } from "./routes/gemini-cli.js";
 import { healthRoutes } from "./routes/health.js";
 import { hostedAppRoutes } from "./routes/hosted-apps.js";
+import { HOST_POLL, hostRoutes } from "./routes/hosts.js";
 import { limitRoutes } from "./routes/limits.js";
 import { listRoutes } from "./routes/lists.js";
 import { localAiRoutes } from "./routes/local-ai.js";
@@ -60,6 +61,7 @@ import { createServices } from "./services.js";
 
 /** Routes reachable without signing in. */
 const PUBLIC = new Set([
+  HOST_POLL, // Authenticated with a per-host bearer token.
   "/api/auth/me",
   "/api/auth/login",
   "/api/auth/logout",
@@ -207,6 +209,7 @@ export async function buildApp(
     services.localAi.close();
     await services.watches.stop();
     services.shipyard.jobs.stop();
+    services.hosts.close();
     services.approvals.close();
     await services.discord.stop();
     await services.telegram.stop();
@@ -259,6 +262,7 @@ export async function buildApp(
   await userRoutes(app, services);
   await providerRoutes(app, services);
   await crewRoutes(app, services);
+  await hostRoutes(app, services);
   await conversationRoutes(app, services);
   await limitRoutes(app, services);
   await openrouterRoutes(app, services);

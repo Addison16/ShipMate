@@ -7,6 +7,7 @@ import { Avatar } from "../components/Avatar.js";
 import { ExportCrewButton, ImportCrewPage } from "../components/CrewBundle.js";
 import { openDirectChat } from "../components/CrewChat.js";
 import { CrewSettings } from "../components/CrewSettings.js";
+import { HostAccessCard } from "../components/HostAccessCard.js";
 import { NavIcon } from "../components/icons.js";
 import { ModelSelect } from "../components/ModelSelect.js";
 import { CrewPetCard, PetSprite } from "../components/Pet.js";
@@ -503,6 +504,9 @@ function CrewDetail({ slug }: { slug: string }) {
               <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
                 Model, tools, approvals and the rest are in the Settings tab.
               </p>
+            )}
+            {tab === "settings" && user.role === "owner" && (
+              <HostAccessCard key={crew.slug} slug={crew.slug} />
             )}
             {tab === "settings" && (crew.pet || admin) && (
               <CrewPetCard

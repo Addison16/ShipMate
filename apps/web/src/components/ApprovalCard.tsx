@@ -21,6 +21,8 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
   const isPending = pending.some((a) => a.id === approval.id);
   const busy = answering.includes(approval.id);
   const everyTime = approval.everyTime || approval.toolName === "approve_crew_member";
+  // Names such as "Bridge" may be literal container names. Keep the reviewed target exact.
+  const summary = approval.serverChange ? approval.summary : t(approval.summary);
 
   if (approval.question) {
     // Once answered, the note the crew member leaves in the conversation shows the answer.
@@ -34,7 +36,7 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
         <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
         <span className="max-w-[80%] text-center">
           {everyTime ? (
-            t(approval.summary)
+            summary
           ) : (
             <>
               <span className="font-mono">{approval.toolName}</span> for {who}
@@ -83,9 +85,27 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
         </time>
       </div>
       {approval.summary && (
-        <p className="mt-1 break-words text-amber-900 dark:text-amber-100/90">
-          {t(approval.summary)}
-        </p>
+        <p className="mt-1 break-words text-amber-900 dark:text-amber-100/90">{summary}</p>
+      )}
+      {approval.serverChange && (
+        <div className="mt-2 space-y-2 break-words rounded-lg bg-white/60 p-3 text-sm dark:bg-slate-950/40">
+          <p className="font-medium">{approval.serverChange.impact}</p>
+          <p>Agent’s assessment · {approval.serverChange.reason}</p>
+          <p className="text-xs font-semibold">
+            Official references · Expires {formatTime(approval.serverChange.expires)}
+          </p>
+          {approval.serverChange.urls.map((url) => (
+            <a
+              key={url}
+              className="block break-all text-xs underline"
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {url}
+            </a>
+          ))}
+        </div>
       )}
       {approval.detail && (
         <div className="mt-2">

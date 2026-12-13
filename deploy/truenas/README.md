@@ -1,5 +1,10 @@
 # Shipmate on TrueNAS SCALE
 
+To let a specific agent inspect selected Apps or request a start, stop or redeploy through the native Apps API,
+follow the [read-only setup for server management](../../docs/server-management.md).
+This optional connector runs on the host. It requires no new mounts in Shipmate.
+
+
 Shipmate runs as a custom app: the Shipmate container plus PostgreSQL, from the
 [docker-compose.yml](docker-compose.yml) in this folder. It targets TrueNAS SCALE 24.10
 (Electric Eel) or newer, where apps are Docker Compose.

@@ -1,4 +1,12 @@
-import type { HealthCheckDto, HealthStatus } from "@shipmate/core";
+import type { HealthCheckDto, HealthStatus, ReleaseStatusDto } from "@shipmate/core";
+
+/** Never prompt on a failed check, even if the server kept an earlier release for Health. */
+export function availableUpdate(status: ReleaseStatusDto | null, dismissed: string | null) {
+  if (!status) return null;
+  const { enabled, error, updateAvailable, latest } = status.release;
+  if (!enabled || error || !updateAvailable || !latest || latest.version === dismissed) return null;
+  return { current: status.version, latest: latest.version };
+}
 
 /** Badge tone per check status. */
 export const STATUS_TONE = { ok: "ok", warn: "warn", fail: "danger" } as const;

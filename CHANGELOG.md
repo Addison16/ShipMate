@@ -6,6 +6,10 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Update notices.** Owners and admins can review a newer GitHub release from the
+  desktop sidebar or mobile menu and dismiss it until the next release.
+  [How update notices work](docs/health-and-updates.md).
+
 - **Local app agents.** Opt in by model to build a small first version, then implement
   features in sequence or with up to six parallel agents. The lead checks and delivers
   the integrated app. [Setup and engine limits](docs/chat-apps.md#local-app-agents).

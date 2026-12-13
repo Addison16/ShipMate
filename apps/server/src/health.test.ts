@@ -408,6 +408,7 @@ describe("address check", () => {
 describe.skipIf(!db)("the Health page", () => {
   let t: Awaited<ReturnType<typeof testApp>>;
   let github: Server;
+  let githubRequests = 0;
   let models: Server;
   let modelsUrl = "";
   let ownerCookie = "";
@@ -430,6 +431,7 @@ describe.skipIf(!db)("the Health page", () => {
 
   beforeAll(async () => {
     github = createServer((_req, res) => {
+      githubRequests++;
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -474,6 +476,24 @@ describe.skipIf(!db)("the Health page", () => {
     await t?.app.close();
     await close(github);
     await close(models);
+  });
+
+  it("shares cached release status with the sidebar, limited to admins and owners", async () => {
+    const url = "/api/health/release";
+    const before = githubRequests;
+    expect((await api("GET", url, undefined, "")).statusCode).toBe(401);
+    expect((await api("GET", url, undefined, memberCookie)).statusCode).toBe(403);
+    expect(githubRequests).toBe(before);
+
+    const sidebar = (await api("GET", url, undefined, adminCookie)).json();
+    expect(sidebar).toEqual({
+      version: SHIPMATE_VERSION,
+      release: expect.objectContaining({ updateAvailable: true }),
+    });
+    const after = githubRequests;
+    expect((await api("GET", `${url}?refresh=1`)).json()).toEqual(sidebar);
+    expect((await health()).release).toEqual(sidebar.release);
+    expect(githubRequests).toBe(after);
   });
 
   it("shows the version, a newer release and the checks", async () => {

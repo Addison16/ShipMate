@@ -1,6 +1,17 @@
 # Health and updates
 
-Owners and admins find **Health** under Manage. It shows:
+When a newer GitHub release is available, owners and admins see **Update available** in
+the sidebar. On phones, a dot on the menu button points to the same notice. Choose
+**Review update** to see the release notes and update options. Opening the notice
+never starts an update. Dismissing it hides that version for your account in this
+browser. The next new release will appear automatically.
+
+Shipmate checks when you open the app, return to the tab and every 15 minutes while
+it's visible. These checks share the server's six-hour GitHub cache and skip diagnostics.
+For an immediate GitHub check, open **Settings → Health and updates** and choose
+**Check again**.
+
+## What the Health page shows
 
 - **The running version** and the latest release on GitHub, with a link to its release notes.
   The check is cached for six hours (sooner after a failure), and a failed check (offline,

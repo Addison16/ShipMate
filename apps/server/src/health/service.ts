@@ -1,4 +1,4 @@
-import type { HealthDto } from "@shipmate/core";
+import type { HealthDto, ReleaseStatusDto } from "@shipmate/core";
 import { HttpError } from "../auth.js";
 import { type HealthDeps, runChecks, type SeenAddress } from "./checks.js";
 import type { ReleaseChecker } from "./releases.js";
@@ -15,15 +15,20 @@ export class HealthService {
     private readonly version: string,
   ) {}
 
+  async releaseStatus(refresh = false): Promise<ReleaseStatusDto> {
+    return { version: this.version, release: await this.releases.check(refresh) };
+  }
+
   async report(refresh = false, seen?: SeenAddress): Promise<HealthDto> {
-    const [release, checks] = await Promise.all([
-      this.releases.check(refresh),
+    const [status, checks] = await Promise.all([
+      this.releaseStatus(refresh),
       runChecks(this.deps, seen),
     ]);
-    const { self: _self, ...update } = await this.updater.plan(release.latest?.version ?? null);
+    const { self: _self, ...update } = await this.updater.plan(
+      status.release.latest?.version ?? null,
+    );
     return {
-      version: this.version,
-      release,
+      ...status,
       checks,
       update,
       checkedAt: new Date().toISOString(),

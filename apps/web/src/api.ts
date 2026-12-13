@@ -49,6 +49,7 @@ import type {
   ProviderLimitDto,
   ProvidersResponse,
   PullRequestDto,
+  ReleaseStatusDto,
   SessionDto,
   SettingsDto,
   SetupRequest,
@@ -307,6 +308,7 @@ export const api = {
     request<UsageResponse>("GET", `/api/usage?month=${enc(month)}&scope=${scope}`),
 
   // health and updates
+  releaseStatus: () => request<ReleaseStatusDto>("GET", "/api/health/release"),
   health: (refresh = false) =>
     request<{ health: HealthDto }>("GET", `/api/health${refresh ? "?refresh=1" : ""}`),
   startUpdate: () =>

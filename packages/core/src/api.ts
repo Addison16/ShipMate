@@ -1556,9 +1556,13 @@ export interface LogsDto {
   restarts: RestartDto[];
 }
 
-export interface HealthDto {
+/** GET /api/health/release (admin) shares the release cache without running diagnostics. */
+export interface ReleaseStatusDto {
   version: string;
   release: ReleaseCheckDto;
+}
+
+export interface HealthDto extends ReleaseStatusDto {
   checks: HealthCheckDto[];
   update: UpdatePlanDto;
   checkedAt: string;

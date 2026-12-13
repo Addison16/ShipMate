@@ -5,6 +5,12 @@ import { requireRole } from "../auth.js";
 import type { Services } from "../services.js";
 
 export async function healthRoutes(app: FastifyInstance, s: Services) {
+  // Sidebar reads cannot force GitHub refreshes or trigger provider and Docker checks.
+  app.get("/api/health/release", async (req) => {
+    requireRole(req.user, "admin");
+    return s.health.releaseStatus();
+  });
+
   app.get("/api/health", async (req): Promise<{ health: HealthDto }> => {
     requireRole(req.user, "admin");
     const { refresh } = z.object({ refresh: z.enum(["0", "1"]).optional() }).parse(req.query);

@@ -43,6 +43,7 @@ import { RunningAppsProvider } from "./RunningApps.js";
 import { SettingsLayout } from "./SettingsLayout.js";
 import { Toasts } from "./Toasts.js";
 import { TopBarSlot } from "./TopBar.js";
+import { UpdateNotice, useUpdateNotice } from "./UpdateNotice.js";
 import { cx, focusRing } from "./ui.js";
 
 function SocketDot() {
@@ -66,6 +67,9 @@ function SocketDot() {
     </span>
   );
 }
+
+// On short screens scroll the whole menu so the update and account controls leave room for links.
+const navListClass = "relative flex-1 px-2 [@media(min-height:32rem)]:overflow-y-auto";
 
 function NavLinks({ current, onNavigate }: { current: string; onNavigate?: () => void }) {
   const user = useUser();
@@ -222,6 +226,8 @@ export function Shell() {
   const [jump, setJump] = useState(false);
   const [topBarSlot, setTopBarSlot] = useState<HTMLElement | null>(null);
   const section = route[0] ?? "";
+  const update = useUpdateNotice(section === "health");
+  const notice = update && <UpdateNotice {...update} onNavigate={() => setDrawer(false)} />;
   const settingsSection = settingsSectionFor(route);
   const openJump = useCallback(() => {
     setDrawer(false);
@@ -323,7 +329,12 @@ export function Shell() {
       page = <NotFound />;
   }
   // Settings screens other than the overview get the grouped settings list beside them.
-  if (settingsSection) page = <SettingsLayout current={settingsSection}>{page}</SettingsLayout>;
+  if (settingsSection)
+    page = (
+      <SettingsLayout current={settingsSection} updateAvailable={!!update}>
+        {page}
+      </SettingsLayout>
+    );
   // Each place fades in when you arrive. Keyed by place, not by item, so moving between chats or
   // settings sections keeps the page (and its scroll) instead of replaying the animation.
   const pageKey = settingsSection ? "settings-section" : section;
@@ -340,17 +351,23 @@ export function Shell() {
                 {/* Menu on the left, the side it slides in from. */}
                 <button
                   type="button"
-                  aria-label="Open navigation"
+                  aria-label={update ? "Open navigation, update available" : "Open navigation"}
                   aria-expanded={drawer}
                   onClick={() => setDrawer(true)}
                   className={cx(
-                    "-ml-2 rounded-md p-2 hover:bg-slate-100 dark:hover:bg-slate-800",
+                    "relative -ml-2 rounded-md p-2 hover:bg-slate-100 dark:hover:bg-slate-800",
                     focusRing,
                   )}
                 >
                   <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
                     <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" strokeWidth="1.8" />
                   </svg>
+                  {update && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1 right-1 size-2 rounded-full bg-accent-600 ring-2 ring-white dark:bg-accent-400 dark:ring-slate-900"
+                    />
+                  )}
                 </button>
                 {/* The open chat's name sits here (see TopBarTitle); otherwise it stays empty. */}
                 <div ref={setTopBarSlot} className="min-w-0 flex-1" />
@@ -384,14 +401,15 @@ export function Shell() {
                   />
                   <nav
                     aria-label="Main"
-                    className="slide-over-panel absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-white pt-[env(safe-area-inset-top)] pb-[var(--safe-bottom)] shadow-xl dark:bg-slate-900"
+                    className="slide-over-panel absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col overflow-y-auto bg-white pt-[env(safe-area-inset-top)] pb-[var(--safe-bottom)] shadow-xl dark:bg-slate-900"
                   >
                     <div className="flex items-center justify-between px-4 py-3">
                       <Brand />
                     </div>
-                    <div className="relative flex-1 overflow-y-auto px-2">
+                    <div className={navListClass}>
                       <NavLinks current={activeNav} onNavigate={() => setDrawer(false)} />
                     </div>
+                    {notice}
                     <UserBox />
                   </nav>
                 </div>
@@ -400,7 +418,7 @@ export function Shell() {
               {/* Sidebar on wide screens */}
               <nav
                 aria-label="Main"
-                className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900"
+                className="hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900"
               >
                 <div className="space-y-3 px-3 py-4">
                   <div className="px-1">
@@ -408,9 +426,10 @@ export function Shell() {
                   </div>
                   <QuickJumpButton onOpen={openJump} />
                 </div>
-                <div className="relative flex-1 overflow-y-auto px-2">
+                <div className={navListClass}>
                   <NavLinks current={activeNav} />
                 </div>
+                {notice}
                 <div className="px-2 pb-2">
                   <ApprovalTray variant="sidebar" />
                 </div>

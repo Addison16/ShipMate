@@ -10,7 +10,15 @@ import { cx, focusRing } from "./ui.js";
  * A settings screen with its neighbours one click away: a grouped list on wide screens, a
  * "Settings" back link on phones. The overview itself (#/settings) renders without it.
  */
-export function SettingsLayout({ current, children }: { current: string; children: ReactNode }) {
+export function SettingsLayout({
+  current,
+  updateAvailable,
+  children,
+}: {
+  current: string;
+  updateAvailable: boolean;
+  children: ReactNode;
+}) {
   const user = useUser();
   const t = useThemeText();
   const sections = visibleSections(user);
@@ -64,6 +72,11 @@ export function SettingsLayout({ current, children }: { current: string; childre
                             <NavIcon name={s.icon} size={16} />
                           </span>
                           {t(s.label)}
+                          {s.id === "health" && updateAvailable && (
+                            <span className="ml-auto rounded-full bg-accent-100 px-2 py-0.5 text-xs font-medium text-accent-800 dark:bg-accent-500/20 dark:text-accent-200">
+                              New
+                            </span>
+                          )}
                         </a>
                       </li>
                     );

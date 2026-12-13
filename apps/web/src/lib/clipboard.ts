@@ -26,8 +26,10 @@ export async function copyText(
   area.style.position = "fixed";
   area.style.opacity = "0";
   area.style.pointerEvents = "none";
-  doc.body.appendChild(area);
   const active = doc.activeElement as HTMLElement | null;
+  // A modal makes the rest of the document inert, including a textarea on the body.
+  const parent = active?.closest?.("dialog[open]") ?? doc.body;
+  parent.appendChild(area);
   try {
     area.select();
     area.setSelectionRange(0, text.length);

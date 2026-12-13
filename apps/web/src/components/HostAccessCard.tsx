@@ -1,17 +1,11 @@
-import {
-  HOST_PLATFORMS,
-  type HostAccess,
-  type HostDto,
-  type HostPlatform,
-  type MaintenancePolicy,
-} from "@shipmate/core";
+import type { HostAccess, HostDto, HostPlatform, MaintenancePolicy } from "@shipmate/core";
 import { useState } from "react";
 import { errorMessage, request } from "../api.js";
-import { copyText } from "../lib/clipboard.js";
 import { useResource } from "../lib/useResource.js";
 import { MaintenanceEditor } from "./MaintenanceEditor.js";
 import { ServerHelpButton } from "./ServerHelp.js";
-import { Badge, Button, Card, ErrorText, Muted, SelectField, TextField } from "./ui.js";
+import { ServerWizard } from "./ServerWizard.js";
+import { Badge, Button, Card, ErrorText, Muted, SelectField } from "./ui.js";
 
 const platforms: Record<HostPlatform, string> = {
   unraid: "Unraid",
@@ -20,19 +14,12 @@ const platforms: Record<HostPlatform, string> = {
   truenas: "TrueNAS Apps",
 };
 type List = { hosts: HostDto[] };
-const guide = "https://github.com/Addison16/ShipMate/blob/main/docs/server-management.md";
-
 export function HostAccessCard({ slug }: { slug: string }) {
   const path = `/api/crew/${encodeURIComponent(slug)}/hosts`;
   const servers = useResource(() => request<List>("GET", path), [path], 15_000);
-  const [name, setName] = useState("");
-  const [platform, setPlatform] = useState<HostPlatform>("unraid");
-  const [native, setNative] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [config, setConfig] = useState("");
-  const [copied, setCopied] = useState(false);
   const [adding, setAdding] = useState(false);
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -45,42 +32,6 @@ export function HostAccessCard({ slug }: { slug: string }) {
     } finally {
       setBusy(false);
     }
-  }
-  async function add() {
-    const { token } = await request<{ token: string }>("POST", "/api/hosts", { name, platform });
-    setConfig(
-      JSON.stringify(
-        {
-          url: location.origin,
-          token,
-          platform,
-          changes: false,
-          targets: [],
-          images: [],
-          diagnostics: false,
-          ...(platform === "unraid" && native
-            ? {
-                unraidApi: {
-                  url: "https://tower.example.com/graphql",
-                  keyFile: "/home/shipmate-connector/unraid.key",
-                  array: false,
-                },
-              }
-            : {
-                disk: platform === "unraid" ? "/mnt/user" : "/",
-                ...(["unraid", "docker"].includes(platform)
-                  ? { logAnalysis: false, checkPorts: false, autoRestart: [] }
-                  : {}),
-              }),
-        },
-        null,
-        2,
-      ),
-    );
-    setCopied(false);
-    setAdding(false);
-    setName("");
-    await servers.reload();
   }
   async function grant(host: HostDto, access: HostAccess) {
     if (
@@ -124,10 +75,8 @@ export function HostAccessCard({ slug }: { slug: string }) {
           Open dashboard
         </a>
         <ServerHelpButton
-          platform={adding || config ? platform : servers.data?.hosts[0]?.platform}
-          native={
-            adding || config ? platform === "unraid" && native : servers.data?.hosts[0]?.native
-          }
+          platform={servers.data?.hosts[0]?.platform}
+          native={servers.data?.hosts[0]?.native}
         />
       </div>
       <Muted>
@@ -204,7 +153,7 @@ export function HostAccessCard({ slug }: { slug: string }) {
               <Button
                 variant="danger"
                 size="sm"
-                disabled={busy || !!config}
+                disabled={busy}
                 onClick={() => void run(() => remove(host))}
               >
                 Disconnect for all agents
@@ -213,113 +162,17 @@ export function HostAccessCard({ slug }: { slug: string }) {
           </details>
         </section>
       ))}
-      {config ? (
-        <section className="space-y-2 rounded-lg bg-accent-50 p-3 dark:bg-accent-500/10">
-          <h3 className="font-medium">Save this connector configuration now</h3>
-          <p className="text-sm">
-            This is the only copy of the token. Keep it out of chats and shared folders. Set the
-            server’s reachable HTTPS URL or use HTTP on 127.0.0.1, then open Help for setup
-            instructions. Changes start disabled.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="primary"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await copyText(config);
-                  setCopied(true);
-                })
-              }
-            >
-              {copied ? "Copied" : "Copy private JSON"}
-            </Button>
-            <Button
-              onClick={() => {
-                if (copied || window.confirm("Discard the only copy of this token?")) setConfig("");
-              }}
-            >
-              Done
-            </Button>
-          </div>
-        </section>
-      ) : adding ? (
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(add);
+      <Button aria-haspopup="dialog" disabled={busy} onClick={() => setAdding(true)}>
+        Connect a server
+      </Button>
+      {adding && (
+        <ServerWizard
+          slug={slug}
+          onClose={() => {
+            setAdding(false);
+            void servers.reload();
           }}
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <TextField
-              label="Server name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              maxLength={40}
-              pattern="[a-z][a-z0-9\-]*"
-              placeholder="tower"
-              hint="Start with a lowercase letter. Use lowercase letters, numbers and hyphens."
-            />
-            <SelectField
-              label="Platform"
-              value={platform}
-              onChange={(e) => setPlatform(e.target.value as HostPlatform)}
-            >
-              {HOST_PLATFORMS.map((p) => (
-                <option key={p} value={p}>
-                  {platforms[p]}
-                </option>
-              ))}
-            </SelectField>
-          </div>
-          {platform === "unraid" && (
-            <div>
-              <SelectField
-                label="Connection method"
-                value={native ? "api" : "host"}
-                onChange={(e) => setNative(e.target.value === "api")}
-              >
-                <option value="host">On Unraid · Local Docker tools</option>
-                <option value="api">Native Unraid API · Remote connector</option>
-              </SelectField>
-              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                {native
-                  ? "Use a dedicated API key on a trusted Linux machine. Supports inspection and approved lifecycle actions."
-                  : "Run on the server for diagnostics, controlled launches, configuration backups and recovery."}{" "}
-                {native && (
-                  <a
-                    href={guide.replace("server-management.md", "unraid-api.md")}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline"
-                  >
-                    API setup ↗
-                  </a>
-                )}
-              </p>
-            </div>
-          )}
-          <div className="flex gap-2">
-            <Button variant="primary" type="submit" disabled={busy}>
-              Create connector
-            </Button>
-            <Button disabled={busy} onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <Button
-          disabled={busy}
-          onClick={() => {
-            setNative(false);
-            setAdding(true);
-          }}
-        >
-          Connect a server
-        </Button>
+        />
       )}
     </Card>
   );

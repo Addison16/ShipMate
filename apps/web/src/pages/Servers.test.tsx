@@ -67,7 +67,8 @@ describe("Servers dashboard", () => {
       expect(html).toContain('aria-haspopup="dialog"');
       expect(html).toContain("Help</button>");
       expect(html).toContain("Server help</h2>");
-      expect(html).not.toContain("Create a read-only connector");
+      expect(html).toContain("Connect a server");
+      expect(html).not.toContain("Copy one-time code");
     }
   });
   it("bundles the help topics and shows the relevant local setup instructions", () => {
@@ -88,7 +89,9 @@ describe("Servers dashboard", () => {
         "Troubleshooting",
         instruction,
         "Inspect only",
-        "bash ./shipmate-host.sh ./connector.json --check",
+        "Copy setup command",
+        "One-time code (hidden)",
+        "Get setup command",
       ])
         expect(html).toContain(text);
       if (!native) expect(html).not.toContain("unraid-api.sh");
@@ -97,7 +100,8 @@ describe("Servers dashboard", () => {
   it("offers read-only onboarding before pairing", () => {
     const html = render();
     expect(html).toContain("Connect your first server");
-    expect(html).toContain("#/crew/captain/settings");
+    expect(html).toContain("Connect a server");
+    expect(html).toContain("Run one command");
     expect(html).not.toContain("Server Doctor");
   });
   it("links pending server changes to their original chat and excludes other approvals", () => {

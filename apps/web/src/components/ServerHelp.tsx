@@ -9,23 +9,23 @@ type Props = { platform?: HostPlatform; native?: boolean };
 const methods: Record<Connection, [string, string]> = {
   unraid: [
     "Unraid · On the host",
-    "Run on Unraid with local Docker tools. Use a private, non-exported directory away from the flash drive and appdata. List exact container names in targets.",
+    "Use local Docker tools. In Unraid → Shares → Add Share, create shipmate-admin with SMB and NFS export off. Keep it outside container mappings. Use Terminal in the Unraid toolbar.",
   ],
   api: [
     "Unraid · Native API",
-    "Use a trusted Linux machine. In Unraid → Settings → Management Access → API Keys, grant INFO and DOCKER read access to a dedicated key. Save it as a separate mode-600 file. Set unraidApi.keyFile to its absolute path and unraidApi.url to the HTTPS /graphql endpoint. List exact container names in targets.",
+    "Use a trusted Linux machine. In Unraid → Settings → Management Access → API Keys, grant INFO and DOCKER read access to a dedicated key. The installer adds unraid-api.sh. Check the HTTPS destination before entering your key in the Linux terminal. Keep it out of Shipmate.",
   ],
   docker: [
     "Docker Engine",
-    "Run on the Linux Docker host. In targets, list exact container names. Set disk to the mounted path you want to monitor.",
+    "Run on the Linux Docker host. List exact Docker container names. The wizard monitors the root filesystem.",
   ],
   proxmox: [
     "Proxmox VE",
-    "Run on the node that owns the guests. In targets, use vm:101 for VM 101 or ct:100 for container 100. Pair a Docker VM separately to see its apps.",
+    "Run on the node that owns the guests. Use vm:101 for VM 101 or ct:100 for container 100. Pair a Docker VM separately to see its apps.",
   ],
   truenas: [
     "TrueNAS Apps",
-    "Run on the TrueNAS host with midclt available. In targets, use the exact installed app IDs shown by TrueNAS Apps.",
+    "Run on the TrueNAS host with midclt available. Use the exact installed app IDs shown by TrueNAS Apps.",
   ],
 };
 
@@ -101,47 +101,35 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
       guide: api ? "unraid-api" : undefined,
       steps: [
         [
-          "Create a read-only connector",
+          "Open the connection wizard",
           <>
-            Open{" "}
-            <strong>
-              {words.crew} → {words.captain} → Settings → Server management
-            </strong>
-            . Choose <strong>Connect a server</strong>, name it, select the platform and create the
-            connector. Choose <strong>Copy private JSON</strong> before leaving.
+            Go to <strong>Servers → Connect a server</strong>. Choose your platform and name the
+            server. When Shipmate runs on this host, enter the published web port. For a different
+            machine, enter its direct HTTPS address.
           </>,
         ],
         [
-          "Save the private files",
+          "Start with read-only access",
           <>
-            Save the JSON as <code>connector.json</code> in a private directory. Keep changes off.
-            Use the HTTPS address reachable from the connector or HTTP on 127.0.0.1. Keep the token
-            out of chat. {methods[method][1]}
+            Enter exact names or leave the list blank for host status only. Keep{" "}
+            <strong>Read status only</strong>. Choose <strong>Get setup command</strong>.{" "}
+            {methods[method][1]}
           </>,
         ],
         [
-          "Verify the local report",
+          "Run the connector on the host",
           <>
-            Get <code>shipmate-host.sh</code>
-            {api && (
-              <>
-                {" "}
-                and <code>unraid-api.sh</code>
-              </>
-            )}{" "}
-            from <code>deploy/hosts</code> in the matching Shipmate release. Review the scripts and
-            put them beside the JSON. Run these commands in that directory.
-            <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-950 p-3 text-xs leading-5 text-teal-100">{`chmod 600 connector.json shipmate-host.sh${api ? " unraid-api.sh" : ""}
-bash ./shipmate-host.sh ./connector.json --check`}</pre>
+            Choose <strong>Copy setup command</strong>, paste in the host terminal and press Enter.
+            Wait for <strong>One-time code (hidden)</strong>. Copy and paste the code there within
+            ten minutes. Follow the prompts. Save the restart command for the next reboot.
           </>,
         ],
         [
-          "Start and confirm",
+          "Check the first live report",
           <>
-            Compare the version and workload list with your server. Confirm <code>changes</code> is
-            false, then run <code>bash ./shipmate-host.sh ./connector.json</code>. Leave it running.
-            Once the server shows <strong>Online</strong>, grant <strong>Inspect only</strong> to
-            one agent.
+            Compare the version and workload names with your host. Grant{" "}
+            <strong>Inspect only</strong> to one agent or finish with access off. The installer
+            writes the private files for you.
           </>,
         ],
       ],
@@ -169,8 +157,10 @@ bash ./shipmate-host.sh ./connector.json --check`}</pre>
         [
           "Review changes individually",
           <>
-            Check backups first. Stop the connector, set <code>changes</code> to true, check the
-            configuration and restart it. Native Unraid also needs Docker update permission. Choose{" "}
+            Check backups first. In the wizard, select{" "}
+            <strong>Allow approved workload actions</strong> and confirm the names in the terminal.
+            An existing read-only installation requires enabling <code>changes</code> locally and
+            restarting it. Native Unraid also needs Docker update permission. Choose{" "}
             <strong>Manage with approval</strong>. Verify the target, impact and official references
             before approving each chat change.
           </>,
@@ -316,8 +306,11 @@ bash ./shipmate-host.sh ./connector.json --check`}</pre>
           "Offline or awaiting connector",
           <>
             Confirm the process is running. Check the Shipmate address, certificate, file
-            permissions and host clock. Run the local check in <strong>Connect a server</strong>. A
-            report expires after 45 seconds.
+            permissions and host clock. A report expires after 45 seconds. From the private
+            directory run
+            <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-950 p-3 text-xs text-teal-100">
+              bash ./shipmate-host.sh ./connector.json --check
+            </pre>
           </>,
         ],
         [

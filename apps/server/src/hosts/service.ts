@@ -166,9 +166,8 @@ export class HostService {
     this.#writes = write.catch(() => {});
     return write;
   }
-  async pair(name: string, platform: HostPlatform) {
+  async pair(name: string, platform: HostPlatform, id: string = randomUUID()) {
     const token = randomBytes(32).toString("hex");
-    const id = randomUUID();
     await this.#edit((hosts) => {
       if (hosts.some((h) => h.name === name))
         throw new HttpError(409, "Choose a unique server name.");

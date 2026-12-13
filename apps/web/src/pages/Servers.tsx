@@ -1,7 +1,6 @@
 import type { HostPlatform, ServerDetail } from "@shipmate/core";
 import { useState } from "react";
 import { request } from "../api.js";
-import { useThemeWords } from "../appearance.js";
 import { useApprovals } from "../approvals.js";
 import { type IconName, NavIcon } from "../components/icons.js";
 import { ServerAccess } from "../components/ServerAccess.js";
@@ -9,6 +8,7 @@ import { ServerHelpButton } from "../components/ServerHelp.js";
 import { ServerHistory, ServerOverview } from "../components/ServerOverview.js";
 import { ServerPlanner } from "../components/ServerPlanner.js";
 import { ServerRack } from "../components/ServerRack.js";
+import { ServerWizard } from "../components/ServerWizard.js";
 import {
   Button,
   Card,
@@ -41,6 +41,7 @@ type ServerList = { hosts: ServerDetail[] };
 
 export function ServersPage() {
   const list = useResource(() => request<ServerList>("GET", "/api/servers"), [], 15_000);
+  const [connecting, setConnecting] = useState(false);
   const [selected, setSelected] = useState("");
   const waiting = useApprovals().pending.filter((a) => a.serverChange);
   const hosts = list.data?.hosts ?? [];
@@ -74,16 +75,16 @@ export function ServersPage() {
               <span className="hidden sm:inline">{list.loading ? "Refreshing…" : "Refresh"}</span>
             </Button>
             {host && (
-              <a
+              <Button
+                aria-haspopup="dialog"
                 aria-label="Connect a server"
-                className={cx(link, "px-1 py-2")}
-                href={href("/crew/captain/settings")}
+                variant="primary"
+                onClick={() => setConnecting(true)}
               >
                 <span>
                   Connect<span className="hidden sm:inline"> a server</span>
                 </span>
-                <NavIcon name="chevron" size={15} />
-              </a>
+              </Button>
             )}
           </>
         }
@@ -152,15 +153,24 @@ export function ServersPage() {
               <ServerView key={host.id} host={host} saved={list.setData} />
             </>
           ) : (
-            <FirstServer />
+            <FirstServer connect={() => setConnecting(true)} />
           ))}
       </div>
+      {connecting && (
+        <ServerWizard
+          slug="captain"
+          onClose={(id) => {
+            setConnecting(false);
+            if (id) setSelected(id);
+            void list.reload();
+          }}
+        />
+      )}
     </Page>
   );
 }
 
-function FirstServer() {
-  const words = useThemeWords();
+function FirstServer({ connect }: { connect: () => void }) {
   return (
     <>
       <div
@@ -176,15 +186,17 @@ function FirstServer() {
             choose which agents can see each server.
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
-            <a
+            <button
+              type="button"
+              aria-haspopup="dialog"
               className={cx(
                 "rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[#102945] hover:bg-slate-100",
                 focusRing,
               )}
-              href={href("/crew/captain/settings")}
+              onClick={connect}
             >
-              Open server settings
-            </a>
+              Connect a server
+            </button>
             <a
               className={cx(
                 "rounded text-sm font-medium text-white underline underline-offset-4",
@@ -206,12 +218,12 @@ function FirstServer() {
         <ol className="grid gap-5 @2xl:grid-cols-3">
           {[
             [
-              "Pair a host",
-              `Open Server management under ${words.captain} settings. Create a connector and save its private configuration on your host.`,
+              "Choose your server",
+              "Select a platform and the workloads you want to see. The wizard builds a private configuration for you.",
             ],
             [
-              "Check the report",
-              "Keep changes off. Verify the detected version and allowed workloads before leaving the connector running.",
+              "Run one command",
+              "Paste the command in the host terminal. Enter the one-time code and check the detected version.",
             ],
             [
               "Choose an agent",

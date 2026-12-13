@@ -6,6 +6,10 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **[Guided server connection](docs/server-management.md#connect-with-the-wizard).** Connect directly
+  from Servers or an agent’s settings. The wizard checks the host, installs the matching connector
+  using a one-time code and verifies the first live report. All agent access starts off.
+
 - **[Server management](docs/server-management.md).** Owners can grant individual agents
   inspection or approval-based management of Unraid, Linux Docker, Proxmox VE guests and
   TrueNAS Apps. Chat changes need official references and a new approval. All access starts off.

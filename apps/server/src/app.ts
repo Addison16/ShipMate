@@ -13,6 +13,7 @@ import { HttpError, type UserRow } from "./auth.js";
 import { CLI_MCP_PATH, cliMcpRoutes } from "./cli-mcp.js";
 import { discoverCodex } from "./codex-cli-turn.js";
 import type { Config } from "./config.js";
+import { HOST_INSTALLER, HOST_SETUP } from "./hosts/setup.js";
 import { API_V1_PREFIX, apiKeyRoutes } from "./routes/api-keys.js";
 import { approvalRoutes, DecisionSchema } from "./routes/approvals.js";
 import { authRoutes } from "./routes/auth.js";
@@ -62,6 +63,8 @@ import { createServices } from "./services.js";
 /** Routes reachable without signing in. */
 const PUBLIC = new Set([
   HOST_POLL, // Authenticated with a per-host bearer token.
+  HOST_SETUP, // One-time owner-issued pairing code in the Authorization header.
+  HOST_INSTALLER, // Public release scripts only.
   "/api/auth/me",
   "/api/auth/login",
   "/api/auth/logout",

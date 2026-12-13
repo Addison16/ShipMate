@@ -44,6 +44,7 @@ import { profileRoutes } from "./routes/profiles.js";
 import { promptRoutes } from "./routes/prompts.js";
 import { providerRoutes } from "./routes/providers.js";
 import { pushRoutes } from "./routes/push.js";
+import { serverFileRoutes } from "./routes/server-files.js";
 import { shipyardRoutes } from "./routes/shipyard.js";
 import { skillRoutes } from "./routes/skills.js";
 import { slackRoutes } from "./routes/slack.js";
@@ -266,6 +267,7 @@ export async function buildApp(
   await providerRoutes(app, services);
   await crewRoutes(app, services);
   await hostRoutes(app, services);
+  await app.register(async (scope) => serverFileRoutes(scope, services, config));
   await conversationRoutes(app, services);
   await limitRoutes(app, services);
   await openrouterRoutes(app, services);

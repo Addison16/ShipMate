@@ -7,11 +7,12 @@ import {
   setupProblem,
 } from "@shipmate/core";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { errorMessage, request } from "../api.js";
+import { ApiError, errorMessage, request } from "../api.js";
 import { useThemeWords } from "../appearance.js";
 import { copyText } from "../lib/clipboard.js";
 import { useResource } from "../lib/useResource.js";
 import { type IconName, NavIcon } from "./icons.js";
+import { ContainerSelection, type Scope, ServerScope } from "./ServerScope.js";
 import {
   Badge,
   Button,
@@ -90,46 +91,77 @@ function CopyButton({
   );
 }
 
-function instructions(plan: HostSetup) {
-  if (plan.apiUrl)
-    return (
-      <>
-        Use the trusted Linux machine that will contact Unraid. Create a dedicated key with INFO
-        read and, for containers, DOCKER read. Enter the key only at the separate host prompt after
-        checking the destination.{" "}
-        <a className="underline" href={`${guide}unraid-api.md`} target="_blank" rel="noreferrer">
-          Key permissions ↗
-        </a>
-      </>
-    );
-  switch (plan.platform) {
-    case "unraid":
-      return (
-        <>
-          In Unraid, open <strong>Shares → Add Share</strong>. Name it{" "}
-          <strong>shipmate-admin</strong> and leave SMB and NFS export off. Keep it outside
-          container mappings. If it already exists, check that it’s private. Open{" "}
-          <strong>Terminal (&gt;_)</strong> in the top toolbar, outside the Docker container.
-        </>
-      );
-    case "docker":
-      return "Open the Linux Docker host terminal with an account that can inspect Docker containers.";
-    case "proxmox":
-      return "In Proxmox, select the node that owns these guests and open Shell. Use the node shell even if Shipmate runs inside a guest.";
-    case "truenas":
-      return "Open the TrueNAS host shell with midclt available. Use an account with a private, persistent home directory.";
-  }
+function StepTitle({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <h3 className="flex items-center gap-2 font-semibold">
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-teal-700 text-xs text-white dark:bg-teal-300 dark:text-slate-950">
+        {n}
+      </span>
+      {children}
+    </h3>
+  );
+}
+
+function TerminalStep({ plan }: { plan: HostSetup }) {
+  const localUnraid = plan.platform === "unraid" && !plan.apiUrl;
+  const title = plan.apiUrl
+    ? "Open the Linux relay terminal"
+    : {
+        unraid: "Unraid → Terminal (>_)",
+        docker: "Open the Linux Docker host terminal",
+        proxmox: "Proxmox → Node → Shell",
+        truenas: "TrueNAS → System → Shell",
+      }[plan.platform];
+  return (
+    <div className="space-y-2">
+      <StepTitle n={1}>{title}</StepTitle>
+      {localUnraid ? (
+        <div className="space-y-1 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          <p>
+            <strong>Use the top toolbar.</strong> Avoid the Docker console.
+          </p>
+          <p>
+            First, go to <strong>Shares → Add Share</strong>. Create or check{" "}
+            <code className="font-bold">shipmate-admin</code>.
+          </p>
+          <p>
+            <strong>SMB &amp; NFS export off.</strong> Keep it outside container mappings.
+          </p>
+        </div>
+      ) : plan.apiUrl ? (
+        <p>
+          Use a dedicated key with INFO read and DOCKER read for containers.{" "}
+          <strong>Check the destination before entering the key in the terminal.</strong>{" "}
+          <a className="underline" href={`${guide}unraid-api.md`} target="_blank" rel="noreferrer">
+            Key permissions ↗
+          </a>
+        </p>
+      ) : (
+        <Muted>
+          {plan.platform === "proxmox"
+            ? "Choose the node that owns the guests."
+            : plan.platform === "docker"
+              ? "Use an account with access to Docker."
+              : "Use a private, persistent home directory and an account with midclt."}
+        </Muted>
+      )}
+    </div>
+  );
 }
 
 function Install({
   plan,
   ticket,
   progress,
+  busy,
+  confirm,
   back,
 }: {
   plan: HostSetup;
   ticket: Pairing;
   progress: ReturnType<typeof useResource<SetupProgress>>;
+  busy: boolean;
+  confirm: (targets: string[]) => void;
   back: () => void;
 }) {
   const manual = "json" in ticket;
@@ -137,7 +169,20 @@ function Install({
   const expired = !manual && progress.data?.pending === false && !paired;
   return (
     <>
-      {manual ? (
+      {progress.data?.containers ? (
+        <ContainerSelection
+          containers={progress.data.containers}
+          changes={plan.changes}
+          busy={busy}
+          confirm={confirm}
+        />
+      ) : progress.data?.selected ? (
+        <Tip icon="terminal">
+          <strong>Selection saved. Return to the terminal</strong> to finish the local check
+          {plan.changes ? " and confirm the selected workloads" : ""}.{" "}
+          {plan.logViewer && !!plan.targets.length && "Review the log sharing prompt there."}
+        </Tip>
+      ) : manual ? (
         <>
           <Tip icon="key">
             Save this private configuration now. This is the only copy of your connector token. Keep
@@ -171,16 +216,10 @@ function Install({
         </Tip>
       ) : (
         <>
-          <div className="space-y-1.5">
-            <h3 className="font-semibold">1. Open the host terminal</h3>
-            <p>{instructions(plan)}</p>
-          </div>
+          <TerminalStep plan={plan} />
           <div className="space-y-2">
-            <h3 className="font-semibold">2. Paste the command and press Enter</h3>
-            <p>
-              Downloads and verifies this Shipmate version’s connector, saves private files and
-              starts it in the background.
-            </p>
+            <StepTitle n={2}>Paste the command and press Enter</StepTitle>
+            <Muted>This verifies and installs the connector on the host.</Muted>
             <div className="flex flex-wrap items-center gap-3">
               <CopyButton label="Copy setup command" value={ticket.command} primary />
               <a
@@ -202,10 +241,10 @@ function Install({
             </details>
           </div>
           <div className="space-y-2">
-            <h3 className="font-semibold">3. Wait for “One-time code (hidden)”</h3>
+            <StepTitle n={3}>Wait for “One-time code (hidden)”</StepTitle>
             <p>
-              Paste only at that prompt, then press Enter. Nothing appears as you type. Follow the
-              prompts and keep this window open.
+              <strong>Paste the code only at this prompt.</strong> Typing stays hidden. Press Enter
+              and follow the prompts.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <CopyButton label="Copy one-time code" value={ticket.code} />
@@ -214,17 +253,27 @@ function Install({
               </span>
             </div>
           </div>
+          {plan.discover && (
+            <Tip icon="search">
+              <strong>Return here to choose containers.</strong> Keep the terminal open while you
+              select names.
+            </Tip>
+          )}
         </>
       )}
       <ErrorText>{progress.error}</ErrorText>
-      {!expired && (
+      {!expired && !progress.data?.containers && (
         <div
           role="status"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium dark:bg-slate-800"
         >
           <span className="flex items-center gap-2">
             <span className="size-2 rounded-full bg-amber-500 motion-safe:animate-pulse" />
-            {paired?.lastSeen ? "Report expired" : "Waiting for a live report"}
+            {paired?.lastSeen
+              ? "Report expired"
+              : plan.discover && !progress.data?.selected
+                ? "Waiting for container names"
+                : "Waiting for a live report"}
           </span>
           <Button
             size="sm"
@@ -236,7 +285,7 @@ function Install({
           </Button>
         </div>
       )}
-      {!expired && (
+      {!expired && !progress.data?.containers && (
         <details className="text-sm">
           <summary className="cursor-pointer font-medium">Still waiting?</summary>
           <p className="mt-2">
@@ -248,7 +297,7 @@ function Install({
         </details>
       )}
       {!paired && !manual && (
-        <Button onClick={back}>
+        <Button disabled={busy} onClick={back}>
           <NavIcon name="back" size={16} />
           Back to settings
         </Button>
@@ -257,7 +306,15 @@ function Install({
   );
 }
 
-export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: string) => void }) {
+export function ServerWizard({
+  slug,
+  onClose,
+  existing,
+}: {
+  slug: string;
+  onClose: (id?: string) => void;
+  existing: string[];
+}) {
   const words = useThemeWords();
   const modal = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -275,7 +332,10 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
     location.protocol === "https:" ? location.origin : "",
   );
   const [tower, setTower] = useState("");
+  const [scope, setScope] = useState<Scope>("host");
+  const [confirmed, setConfirmed] = useState<string[] | null>(null);
   const [targets, setTargets] = useState("");
+  const [logs, setLogs] = useState(false);
   const [changes, setChanges] = useState(false);
   const [ticket, setTicket] = useState<Pairing | null>(null);
   const [busy, setBusy] = useState(false);
@@ -289,22 +349,39 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
   const live = !!ticket && host?.id === ticket.id && host.online;
   const step = live ? 3 : ticket ? 2 : access ? 1 : 0;
   const unraid = platform === "unraid" && !native;
+  const stage = progress.data?.containers
+    ? "choose"
+    : progress.data?.selected
+      ? "confirmed"
+      : String(step);
   const plan: HostSetup = {
     name: name.trim(),
     platform,
-    changes,
+    changes: scope !== "host" && changes,
+    ...(logs && scope !== "host" && !native && (platform === "docker" || unraid)
+      ? { logViewer: true }
+      : {}),
+    ...(scope === "discover" ? { discover: true } : {}),
     url: local ? `http://127.0.0.1:${port}` : origin.trim().replace(/\/$/, ""),
-    targets: targets
-      .split(/[,\n]/)
-      .map((x) => x.trim())
-      .filter(Boolean),
+    targets:
+      scope === "manual"
+        ? targets
+            .split(/[,\n]/)
+            .map((x) => x.trim())
+            .filter(Boolean)
+        : (confirmed ?? progress.data?.selected ?? []),
     ...(native ? { apiUrl: `${tower.trim().replace(/(\/graphql)?\/?$/, "")}/graphql` } : {}),
   };
   const agent = slug === "captain" ? words.captain : slug;
-  const problem =
-    !local && !plan.url.startsWith("https://")
+  const problem = existing.includes(plan.name)
+    ? `The name “${plan.name}” is already paired. Choose another server name or review the existing connection.`
+    : !local && !plan.url.startsWith("https://")
       ? "Use HTTPS when connecting from another machine."
-      : setupProblem(access ? plan : { ...plan, targets: [], changes: false });
+      : setupProblem(
+          access
+            ? plan
+            : { ...plan, targets: [], changes: false, logViewer: false, discover: false },
+        );
   const intro = useRef<HTMLElement>(null);
   const unexpected =
     live &&
@@ -320,11 +397,15 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
     return () => el?.close();
   }, []);
   useEffect(() => {
-    if (intro.current?.dataset.step === String(step)) {
+    if (intro.current?.dataset.step === stage) {
       intro.current.scrollTop = 0;
       intro.current.focus({ preventScroll: true });
     }
-  }, [step]);
+  }, [stage]);
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -332,6 +413,7 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
     try {
       await action();
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && !ticket) setAccess(false);
       setError(errorMessage(e));
     } finally {
       setBusy(false);
@@ -339,6 +421,7 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
   }
   async function create(manual = false) {
     if (problem) {
+      if (existing.includes(plan.name)) setAccess(false);
       setError(problem);
       return;
     }
@@ -348,7 +431,12 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
       return;
     }
     if (!manual) {
-      setTicket(await request<SetupTicket>("POST", "/api/hosts/setup", plan));
+      const created = await request<SetupTicket>("POST", "/api/hosts/setup", plan, 20_000);
+      if (!created?.command || !created.code || !created.id)
+        throw new Error(
+          "Shipmate did not return a setup command. Check your version, sign-in and proxy.",
+        );
+      setTicket(created);
       return;
     }
     const { id, token } = await request<{ id: string; token: string }>("POST", "/api/hosts", {
@@ -443,10 +531,13 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
       </header>
       <section
         ref={intro}
-        data-step={step}
+        data-step={stage}
         tabIndex={-1}
         aria-label={stages[step]}
-        className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 text-sm leading-relaxed outline-none [overflow-wrap:anywhere] sm:p-6"
+        className={cx(
+          "min-h-0 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 text-sm leading-relaxed outline-none [overflow-wrap:anywhere] sm:px-6 sm:pt-6",
+          ticket ? "pb-4 sm:pb-6" : "scroll-pb-24",
+        )}
       >
         {ticket ? (
           live ? (
@@ -517,11 +608,20 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
             <Install
               ticket={ticket}
               progress={progress}
+              busy={busy}
+              confirm={(names) =>
+                void run(async () => {
+                  await request("PUT", `${path(ticket)}/targets`, { targets: names }, 20_000);
+                  setConfirmed(names);
+                  progress.setData({ pending: true, host: null, selected: names });
+                })
+              }
               plan={plan}
               back={() =>
                 void run(async () => {
                   await revoke();
                   setTicket(null);
+                  setConfirmed(null);
                   progress.setData({ pending: true, host: null });
                 })
               }
@@ -529,7 +629,9 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
           )
         ) : (
           <form
-            className="space-y-4"
+            className="space-y-3"
+            inert={busy}
+            onChange={() => setError(null)}
             onSubmit={(e) => {
               e.preventDefault();
               if (!busy) void run(() => create());
@@ -546,6 +648,8 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
                       setPlatform(p);
                       setNative(false);
                       setLocal(p === "unraid" || p === "docker");
+                      setScope("host");
+                      setLogs(false);
                       setTargets("");
                       setChanges(false);
                       setName(p === "unraid" ? "tower" : p);
@@ -576,6 +680,8 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
                     onChange={(e) => {
                       const n = e.target.value === "api";
                       setNative(n);
+                      setScope("host");
+                      setLogs(false);
                       setLocal(!n);
                       setChanges(false);
                       setError(null);
@@ -636,9 +742,8 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
                 <Tip icon="servers">
                   {local ? (
                     <>
-                      The connector will reach Shipmate at <strong>{plan.url}</strong> from{" "}
-                      {unraid ? "Unraid" : "the host"}. Your browser can still use the normal
-                      network address.
+                      From {unraid ? "Unraid" : "the host"} → <strong>{plan.url}</strong>.<br />
+                      Keep using your usual address in the browser.
                     </>
                   ) : (
                     "The connector calls Shipmate directly. Keep its certificate trusted and forward the Authorization header through any proxy."
@@ -652,75 +757,120 @@ export function ServerWizard({ slug, onClose }: { slug: string; onClose: (id?: s
                   <Badge>{labels[platform]}</Badge>
                   <Muted>{plan.url}</Muted>
                 </div>
-                <TextAreaField
-                  label={
-                    platform === "proxmox"
-                      ? "Guest IDs (optional)"
-                      : platform === "truenas"
-                        ? "App IDs (optional)"
-                        : "Container names (optional)"
-                  }
-                  rows={2}
-                  value={targets}
-                  onChange={(e) => setTargets(e.target.value)}
-                  placeholder={platform === "proxmox" ? "vm:101, ct:100" : "media-test, demo"}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  hint={
-                    (unraid ? "Use the exact names from Unraid’s Docker tab. " : "") +
-                    "Separate names with commas or new lines. Leave blank for host status only."
-                  }
+                <ServerScope
+                  platform={platform}
+                  scope={scope}
+                  select={(choice) => {
+                    setScope(choice);
+                    setLogs(false);
+                    setChanges(false);
+                    setError(null);
+                  }}
                 />
-                <SelectField
-                  label="What can the connector do?"
-                  value={changes ? "changes" : "read"}
-                  onChange={(e) => setChanges(e.target.value === "changes")}
-                >
-                  <option value="read">Read status only (recommended)</option>
-                  <option value="changes">Allow approved workload actions</option>
-                </SelectField>
+                {scope === "manual" && (
+                  <TextAreaField
+                    label={
+                      platform === "proxmox"
+                        ? "Guest IDs"
+                        : platform === "truenas"
+                          ? "App IDs"
+                          : "Container names"
+                    }
+                    rows={2}
+                    value={targets}
+                    onChange={(e) => setTargets(e.target.value)}
+                    placeholder={platform === "proxmox" ? "vm:101, ct:100" : "media-test, demo"}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    hint="Separate entries with commas or new lines."
+                  />
+                )}
+                {scope !== "host" && (
+                  <SelectField
+                    label="What can the connector do?"
+                    value={changes ? "changes" : "read"}
+                    onChange={(e) => setChanges(e.target.value === "changes")}
+                  >
+                    <option value="read">Read status only (recommended)</option>
+                    <option value="changes">Allow approved workload actions</option>
+                  </SelectField>
+                )}
+                {scope !== "host" && (unraid || platform === "docker") && (
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <input
+                      className="mt-1 size-4 shrink-0 accent-accent-700"
+                      type="checkbox"
+                      checked={logs}
+                      onChange={(e) => setLogs(e.target.checked)}
+                    />
+                    <span>
+                      <strong>Allow on-demand Docker logs</strong>
+                      <span className="block text-xs leading-5 text-slate-600 dark:text-slate-300">
+                        Owners can request recent lines for selected containers. Logs may contain
+                        secrets. Confirm in the terminal.
+                      </span>
+                    </span>
+                  </label>
+                )}
                 <Tip icon="key">
-                  {changes
-                    ? "You’ll also confirm the list in the terminal. You must grant management to an agent separately and approve each requested action."
-                    : "All agents start off. You can give one agent inspection access after the first report. No edits, restarts or new deployments."}
+                  {changes ? (
+                    "Confirm the list in the terminal, then grant management to an agent separately. Each chat change needs your approval."
+                  ) : (
+                    <>
+                      <strong>Read-only.</strong> All agents start off.
+                    </>
+                  )}
                 </Tip>
-                <details>
-                  <summary className="cursor-pointer text-xs font-medium">
-                    Advanced · Manual installation
-                  </summary>
-                  <p className="my-2 text-xs">
-                    For an existing runner, create a read-only private JSON file and install the
-                    matching scripts yourself.
-                  </p>
-                  <Button disabled={busy || changes} onClick={() => void run(() => create(true))}>
-                    Create connector
-                  </Button>
-                </details>
+                {scope !== "discover" && !changes && !logs && (
+                  <details>
+                    <summary className="cursor-pointer text-xs font-medium">
+                      Advanced · Manual installation
+                    </summary>
+                    <p className="my-2 text-xs">
+                      For an existing runner, create a read-only private JSON file and install the
+                      matching scripts yourself.
+                    </p>
+                    <Button disabled={busy || changes} onClick={() => void run(() => create(true))}>
+                      Create connector
+                    </Button>
+                  </details>
+                )}
               </>
             )}
-            <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
-              {access ? (
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    setError(null);
-                    setAccess(false);
-                  }}
-                >
-                  <NavIcon name="back" size={15} />
-                  Back
-                </Button>
-              ) : (
-                <Muted>Step 1 of 4</Muted>
+            <div className="sticky bottom-0 z-10 space-y-2 border-t border-slate-200 bg-white py-3 dark:border-slate-700 dark:bg-slate-900">
+              {error && (
+                <div ref={feedback}>
+                  <ErrorText>{error}</ErrorText>
+                </div>
               )}
-              <Button variant="primary" type="submit" disabled={busy}>
-                {access ? "Get setup command" : "Continue"}
-                <NavIcon name="chevron" size={16} />
-              </Button>
+              <div className="flex items-center justify-between gap-2">
+                {access ? (
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setAccess(false);
+                    }}
+                  >
+                    <NavIcon name="back" size={15} />
+                    Back
+                  </Button>
+                ) : (
+                  <Muted>Step 1 of 4</Muted>
+                )}
+                <Button variant="primary" type="submit" disabled={busy}>
+                  {busy ? "Working…" : access ? "Get setup command" : "Continue"}
+                  <NavIcon name="chevron" size={16} />
+                </Button>
+              </div>
             </div>
           </form>
         )}
-        <ErrorText>{error}</ErrorText>
+        {ticket && error && (
+          <div ref={feedback}>
+            <ErrorText>{error}</ErrorText>
+          </div>
+        )}
       </section>
     </dialog>
   );

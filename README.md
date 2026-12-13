@@ -4,7 +4,7 @@
 Assistant or give different agents their own models, tools, and jobs. Run a local model on
 your own hardware, connect a cloud provider, or use both on the same server.
 
-[Install](#quick-start) · [Connect a model](#connect-a-model) · [Try it](#your-first-chat) · [Features](#what-it-does) · [User guide](docs/README.md) · [Updates](#versions-and-updates)
+[Install](#quick-start) · [Connect a model](#connect-a-model) · [Try it](#your-first-chat) · [Features](#what-it-does) · [Connect a server](docs/server-management.md#connect-with-the-wizard) · [User guide](docs/README.md) · [Updates](#versions-and-updates)
 
 > This page follows `main`. The [stable Docker image](#versions-and-updates) can be a few
 > changes behind. Check the [changelog](CHANGELOG.md) for unreleased features.
@@ -18,6 +18,7 @@ Choose **one** installation path. Have Docker running with Linux containers enab
 | Use an API key, a supported plan, or a model server you already run | [One Docker container](#one-docker-container) |
 | Run a local model without an API key | [Docker Compose with Ollama](docs/getting-started.md#install-with-ollama) |
 | Install on a NAS | [Unraid](deploy/unraid/README.md) or [TrueNAS SCALE](deploy/truenas/README.md) |
+| Connect an existing server to an agent | [Unraid commands](docs/server-management.md#shipmate-runs-on-this-unraid-server) · [Other platforms](docs/server-management.md#connect-with-the-wizard) · [Required access](docs/server-management.md#folders-and-permissions) |
 | Work on Shipmate's source code | [Development setup](#develop) |
 
 ### One Docker container
@@ -91,6 +92,8 @@ answered. The router can choose a different one for the next message.
 | [Research](docs/documents-and-web-search.md) | Search saved manuals and public pages, read searchable PDFs, and ask for page references. |
 | [Agents](docs/agents.md) and [background tasks](docs/background-tasks.md) | Add a starter agent, give it a model, skills, and tools, then hand it a job. Follow its task card while you keep chatting. |
 | [Servers dashboard](docs/server-management.md) | Inspect Unraid, Docker, Proxmox VE and TrueNAS Apps. Review Server Doctor findings, protect workloads and set [alerts and recovery policies](docs/server-management.md#monitoring-and-automatic-recovery) per agent. [Connect with the wizard](docs/server-management.md#connect-with-the-wizard) using a host command and a one-time code. |
+| [Container controls](docs/server-management.md#server-charts-and-container-controls) | Add workloads, graph CPU, GPU, memory and disk use, view opt-in logs and review start, stop or restart requests. [Send Discord alerts](docs/server-management.md#discord-alerts). |
+| [Server files](docs/server-management.md#share-a-file-temporarily) | Browse a dedicated read-only folder and create revocable links to individual files for an hour, a day or a week. |
 | [Docker app planner](docs/app-planner.md) | Check releases and ports, download Unraid templates and review [rollback options](docs/server-recovery.md). Choose [native Unraid API access](docs/unraid-api.md) for remote monitoring. |
 | [Lists and routines](docs/routines-and-lists.md) | Manage shared lists, build a daily briefing, or run jobs on a schedule or trigger. |
 | [Projects](docs/shipyard.md) | Work on a local project or connect GitHub. Assign an issue, follow a draft pull request through CI, and optionally have a second agent review it. You decide when to merge. |

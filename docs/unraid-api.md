@@ -13,23 +13,62 @@ Native mode doesn't support automatic restarts, image changes, local backups, ro
 
 ## Guided installation
 
-Open **Servers → Connect a server** and choose **Unraid → Native Unraid API**. Enter your Unraid HTTPS address and the location of Shipmate relative to the Linux relay. Start with read-only access. [Run the wizard command](server-management.md#connect-with-the-wizard) on the relay. At the second hidden prompt, check the destination and enter a dedicated key with the permissions below. The installer saves both credentials privately on the relay. If you used the wizard, skip the manual file steps.
+> [!IMPORTANT]
+> **Paste commands in the Linux relay terminal.** Keep the relay’s home directory private and persistent. You need the [base tools](server-management.md#check-the-route-to-shipmate). No Docker CLI, socket, appdata mount or Unraid share is required.
+
+1. **On the relay**, [test the address of Shipmate](server-management.md#check-the-route-to-shipmate).
+2. **In Unraid**, open [Settings → Management Access → API Keys](https://docs.unraid.net/API/how-to-use-the-api/). Create a dedicated [read-only key](#key-permissions). Grant **INFO** for host status. Add **DOCKER** for container discovery or manual names.
+3. **In Shipmate**, open **Servers → Connect a server → Unraid → Native Unraid API · Linux relay**. Give the connection an unused name and fill in the two addresses.
+
+| Wizard field | What the relay needs |
+| --- | --- |
+| **Unraid HTTPS address** | Unraid WebGUI origin such as `https://tower.example.com`. Shipmate adds `/graphql`. |
+| **Where does Shipmate run?** | Choose **On the Linux relay** if Shipmate’s published port works there on loopback. Otherwise use the **Shipmate** HTTPS address. |
+
+4. **Choose Continue.** Select **Host status only** or **Find containers automatically**. You can also choose **Enter container names** to use exact names from the Unraid Docker tab. Keep **Read status only** where shown.
+5. **Get setup command → Copy setup command.** Paste in the **relay terminal**. Complete the prompts within ten minutes.
+
+> [!CAUTION]
+> **Two prompts, two different secrets.** At `One-time code (hidden)`, paste the code from Shipmate. At `Unraid API key (hidden)`, check the displayed Unraid address before pasting the dedicated key. Stop if it is wrong. Never paste the key into Shipmate, a chat or a shell command.
+
+6. **Using discovery?** Leave the terminal open. In Shipmate, check the containers you want or use **Select all**, then **Confirm selection**. [See discovery limits and v0.6.7 instructions](server-management.md#finish-setup).
+7. **Check Online.** Compare the detected version and names with the Unraid WebGUI. Save the restart command. [Verify agent access](server-management.md#3-verify-isolation-before-allowing-changes). The wizard has created the files on the relay. Skip the manual steps.
+
+<details>
+<summary>Verify relay file permissions without printing credentials</summary>
+
+Paste this on the relay under the account that ran setup.
+
+```bash
+(
+  for dir in "$HOME"/.shipmate-*; do
+    test -f "$dir/unraid.key" || continue
+    stat -c '%a %U %n' -- "$dir" "$dir/unraid.key" "$dir/connector.json"
+  done
+)
+```
+
+Look for `700` on the directory, `600` on each file and your relay user as owner. [Check the local report](server-management.md#after-a-reboot) to verify the key and workload permissions.
+
+</details>
+
+## Key permissions
+
+| Unraid permission | Why grant it |
+| --- | --- |
+| `INFO` · `READ_ANY` | OS and API versions, uptime, memory and CPU |
+| `DOCKER` · `READ_ANY` | Required for discovery or selected container names, states, images and ports. Omit for **Host status only**. |
+| `ARRAY` and `VARS` · `READ_ANY` | Optional. Set `unraidApi.array` to `true` for array capacity and missing, disabled or invalid disk counts. |
+| `DOCKER` · `UPDATE_ANY` | Only when you are ready for approved changes. Leave off initially. |
+
+**Protect the API key.** Unraid's Docker permissions can apply to all containers. The connector filters exact primary names locally. An attacker with the key could use its permissions directly. Keep both credentials out of chat, command history, container settings and version control.
 
 ## Pair the connector
 
 1. For manual installation, follow [the pairing instructions](server-management.md#1-pair-one-server) to create an **Unraid** connector in Shipmate. Choose **Native Unraid API**. Leave access **Off**. Keep the generated JSON private.
 2. On the Linux machine, use an unprivileged account and a new private directory owned by that account. Install the same prerequisites as the host connector, including Bash, curl, jq and standard Linux utilities. Docker is unnecessary.
 3. Review and save [shipmate-host.sh](../deploy/hosts/shipmate-host.sh) and [unraid-api.sh](../deploy/hosts/unraid-api.sh) from the **same release or commit** as Shipmate. Put the two files side by side in the private directory. Keep that directory outside all shared paths and agent workspaces.
-4. In Unraid, open **Settings → Management Access → API Keys**. Create a dedicated key using [Unraid's instructions](https://docs.unraid.net/API/how-to-use-the-api/). The connector sends it in the `x-api-key` header. It doesn't need an administrator role, your Unraid password or a GraphQL sandbox.
-
-| Unraid permission | Why grant it |
-| --- | --- |
-| `INFO` · `READ_ANY` | OS and API versions, uptime, memory and CPU |
-| `DOCKER` · `READ_ANY` | Required for selected container names, states, images and published ports. Omit with an empty target list. |
-| `ARRAY` and `VARS` · `READ_ANY` | Optional. Set `unraidApi.array` to `true` for array capacity and missing, disabled or invalid disk counts. |
-| `DOCKER` · `UPDATE_ANY` | Only when you are ready for approved changes. Leave off initially. |
-
-**Protect the API key.** Unraid's Docker permissions can apply to all containers. The connector filters exact primary names locally. An attacker with the key could use its permissions directly. Keep both credentials out of chat, command history, container settings and version control.
+4. Create the dedicated key as in [guided installation](#guided-installation).
 
 ## Store both credentials locally
 
@@ -65,17 +104,29 @@ The top-level URL is the Shipmate origin. The nested URL must point directly to 
 
 ## Verify before enabling changes
 
-Run these one at a time. Stop if the output differs from Unraid's WebGUI.
+**Manual installations only.** From the private directory, read Unraid without sending a report to Shipmate. This prints only the fields to compare.
 
 ```bash
-bash ./shipmate-host.sh ./connector.json --check
+(
+  set -o pipefail
+  bash ./shipmate-host.sh ./connector.json --check |
+    jq -e '{native, version, changes, workloads: [.targets[].name]}'
+)
+```
+
+Confirm `native: true`, `changes: false`, your OS version and the selected names. If they match, send **one** report. When changes are enabled, even a single poll can pick up approved work.
+
+```bash
 bash ./shipmate-host.sh ./connector.json --once
+```
+
+Check for **Online**. Start a single foreground copy only if everything matches. Stop with Ctrl+C.
+
+```bash
 bash ./shipmate-host.sh ./connector.json
 ```
 
-- **Check** reads Unraid, prints a local report and sends nothing to Shipmate. Confirm `native: true`, `changes: false`, the OS version and only your listed containers. The output includes container IDs. Keep it private.
-- **Once** sends a report to Shipmate. With changes enabled it can also execute an approved job. The last command polls continuously. Stop it with Ctrl+C.
-- Set the intended agent to **Inspect only** and compare its report with Unraid. The reported disk percentage covers array data disks when array reporting is enabled. Unavailable metrics remain unknown. No monitoring data comes from the machine running the connector itself.
+Set the intended agent to **Inspect only**. Compare its report with Unraid. Disk use covers array data disks when array reporting is enabled. Unavailable metrics remain unknown. No monitoring data comes from the relay itself.
 
 For changes, stop the connector, review backups and dependencies, enable `DOCKER` · `UPDATE_ANY` on the dedicated key, set `changes` to `true` and restart. Grant **Manage with approval** to only the intended agent. Test a decline first. Verify the server, exact container, release notes and action in each approval. Check the native dashboard after each operation. For restart, the [native Docker restart mutation](https://github.com/unraid/api/commit/b58120ca1ef484b68d81dffd72d5a307fefca24f) requires Unraid **API 4.36.0 or newer**. Earlier or unrecognized API versions cannot restart through this adapter. The connector never substitutes a sequence of stops and starts.
 

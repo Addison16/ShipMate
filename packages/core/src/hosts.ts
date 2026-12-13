@@ -38,7 +38,16 @@ export interface MaintenancePolicy {
   restartTargets: string[];
 }
 
+export interface ServerSample {
+  at: number;
+  cpu?: number | undefined;
+  gpu?: number | undefined;
+  memory?: number | undefined;
+  disk?: number | undefined;
+}
+
 export interface ServerWorkload {
+  logs?: boolean | undefined;
   name: string;
   state: string;
   health?: string | undefined;
@@ -60,7 +69,15 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
   protectedTargets: string[];
   notes: string;
   agents: Array<{ slug: string; name: string; access: HostAccess; policy: MaintenancePolicy }>;
+  connectorSha?: string | undefined;
+  configurationCheck?: string | undefined;
+  discord?: { mode: "critical" | "all" | "only" } | undefined;
+  cpuCount?: number | undefined;
   cpuPercent?: number | undefined;
+  gpuCount?: number | undefined;
+  gpuPercent?: number | undefined;
+  samples?: ServerSample[] | undefined;
+  nativeRestart?: boolean | undefined;
   load?: number | undefined;
   uptimeSeconds?: number | undefined;
   availableMiB?: number | undefined;

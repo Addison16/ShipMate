@@ -9,6 +9,10 @@ The app's words depend on your style. The plain style (the default) says Assista
 Chat, Routines and Projects; the ship style says Captain, Crew, Bridge, Watches and Shipyard.
 These docs use the plain words.
 
+## Connect a server
+
+Already installed? [Choose your terminal](server-management.md#connect-with-the-wizard), [copy container names](server-management.md#copy-container-names) or [check the folder mappings](server-management.md#folders-and-permissions). For an existing connector, [check the route](server-management.md#check-the-route-to-shipmate) or [find its private directory](server-management.md#after-a-reboot).
+
 ## Using Shipmate
 
 - [chat.md](chat.md): everything you can do in a chat: files, voice, private and group chats,

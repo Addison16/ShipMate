@@ -24,6 +24,35 @@ the address you opened matches `SHIPMATE_URL`, and whether the proxy's https rea
 | Timeouts | Shipmate pings the WebSocket every 25 s, so the usual 60 s idle timeouts are fine |
 | Buffering | nothing streams over plain HTTP; replies stream over the WebSocket |
 
+### Server connector routes
+
+If the connector runs on the same host as Shipmate, first [test the published loopback port](server-management.md#check-the-route-to-shipmate). Remote connectors need a trusted HTTPS route to **Shipmate**. Keep the appliance admin interface private.
+
+| Route on Shipmate | What the connector needs |
+| --- | --- |
+| `GET /healthz` | JSON response for the optional reachability check |
+| `GET /api/host-connector/setup.sh` | Unmodified installer from this Shipmate instance |
+| `GET` and `POST /api/host-connector/setup` | One-time setup authorization for preview and activation |
+| `POST /api/host-connector/poll` | Continuing reports and delivery of already approved work |
+
+Forward the `Authorization` header privately. Keep it out of logs and disable caching on the connector routes. An interactive sign-in page, redirect or HTML error response can block the connector even when the browser works. Keep existing access controls intact. If your proxy requires interactive login, use an approved private route instead.
+
+**Check from the connector machine.** Enter the HTTPS address of Shipmate. This sends no credentials and saves no installer.
+
+```bash
+(
+  printf 'Shipmate HTTPS address  '
+  IFS= read -r url || exit 1
+  [[ $url =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || exit 1
+  for route in healthz api/host-connector/setup.sh api/host-connector/setup; do
+    curl -qsS --noproxy '*' --max-time 10 -o /dev/null \
+      -w "$route  HTTP %{http_code}  %{content_type}\n" "${url%/}/$route" || exit 1
+  done
+)
+```
+
+Expect **200 JSON**, **200 plain text**, then **401 JSON**. The last request deliberately omits the setup code. A 401 alone does not prove the proxy forwards credentials. [Finish the wizard](server-management.md#finish-setup) to confirm authentication. Never put a token into this check.
+
 ### Trusting the proxy
 
 Shipmate believes `X-Forwarded-*` headers only from proxies listed in `SHIPMATE_TRUST_PROXY`.

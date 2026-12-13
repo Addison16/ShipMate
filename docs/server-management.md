@@ -1,40 +1,334 @@
 # Server management
 
-Use one agent to investigate a stopped container, propose a documented fix and wait for your approval. **All agents start off**, including the Assistant. You can try inspection without enabling changes anywhere.
+Open **Servers → Connect a server** as the owner. Keep Shipmate installed where it is. A [connector](../deploy/hosts/shipmate-host.sh) on your host or relay calls Shipmate. **All agents start off**, including the Assistant.
 
-A small [Bash connector](../deploy/hosts/shipmate-host.sh) runs on the managed Linux host or, for [native Unraid API mode](unraid-api.md), on a separate trusted Linux machine. It makes outbound requests to Shipmate. You don't need to open a new inbound port, give your agent an SSH login, mount a server folder into Shipmate or expose the Docker socket. Keep the connector and its credentials outside every agent's workspace.
-
-**Start on a test workload.** The connector has been tested with simulated platform commands and API responses. Verify the detected version and data against your own admin console. Have a working backup and a separate way into the host before allowing changes. Don't target Shipmate itself, its database, your reverse proxy or anything you need to recover access.
+[Add workloads and view logs](#server-charts-and-container-controls) · [Discord alerts](#discord-alerts) · [Temporary file links](#share-a-file-temporarily)
 
 ## Connect with the wizard
 
-Sign in as the **owner** over HTTPS or a trusted loopback connection. Open **Servers → Connect a server**. You can also start from **Agents → select an agent → Settings → Server management**. The wizard installs a matching connector and creates its private settings. No configuration editor is needed.
+> [!TIP]
+> **Want just the server’s health?** Choose **Host status only → Get setup command**. No names needed.
+>
+> **Want Docker containers too?** Choose **Find containers automatically**. The checklist appears **after** you run the command.
 
-![Unraid selected in the connection wizard with local web port 3000](images/servers-wizard.png)
+Use the copy button on each code block. Paste into Bash on the machine shown below.
+
+| Your server | Where to paste | Open the steps |
+| --- | --- | --- |
+| Unraid with Docker | **>_** in the top toolbar | [Unraid on the host](#shipmate-runs-on-this-unraid-server) |
+| Unraid through its API | Trusted Linux machine with HTTPS access to Unraid | [Native API relay](unraid-api.md#guided-installation) |
+| Docker on Linux or inside a VM | Machine running Docker Engine | [Linux Docker](#linux-docker-engine) |
+| Proxmox VMs and LXC guests | **Node → Shell** on the node that owns them | [Proxmox VE](#proxmox-ve) |
+| TrueNAS Apps | **System → Shell** on TrueNAS | [TrueNAS Apps](#truenas-apps) |
+
+[Folders and permissions](#folders-and-permissions) · [Test the address](#check-the-route-to-shipmate) · [Finish setup](#finish-setup) · [After a reboot](#after-a-reboot) · [Troubleshoot](#troubleshooting-and-rollback)
 
 ### Shipmate runs on this Unraid server
 
-1. **Server.** Choose **Unraid → On Unraid · Local Docker tools**. Give it a unique name such as `tower`. Choose **On this Unraid server**. In Unraid, open **Docker → Shipmate → Edit** and find the host port mapped to container port 3000. If the mapping is `8100 → 3000`, enter **8100**. The connector uses `http://127.0.0.1:8100` from the host. Keep using your usual address in the browser.
-2. **Access.** Copy one exact test container name from the Docker tab, or leave the list blank to monitor just the server. Keep **Read status only** for the first test. Select **Get setup command**.
-3. **Private storage.** In Unraid, open [Shares → Add Share](https://docs.unraid.net/unraid-os/using-unraid-to/manage-storage/shares/). Create `shipmate-admin` once. Leave SMB and NFS export off. Verify that no other user, app, container or agent can write there, including through a mapping of its parent directory. Never mount this share into Shipmate. The wizard creates a new private subdirectory and leaves existing installations alone.
-4. **Install.** Open [Terminal](https://docs.unraid.net/unraid-os/system-administration/advanced-tools/command-line-interface/) from the top of the Unraid web interface. The Shipmate container console cannot perform this step. Select **Review installer** to inspect the release scripts. Select **Copy setup command**, paste into the host terminal and press Enter. Wait for **One-time code (hidden)** before pasting the code. Press Enter and follow the prompts. Keep the wizard open. Only confirm the share if it is private.
-5. **Verify.** Wait for the live version and workload list, then compare both with Unraid. Save **Copy restart command** for the next reboot. Finish with all agents off or select **Inspect only** for the displayed agent. [Check what it can see](#3-verify-isolation-before-allowing-changes) before granting wider access.
+#### 1. Find the Shipmate host port
 
-[See the mobile wizard](images/servers-wizard-mobile.png). If you already know you need start, stop or restart, select **Allow approved workload actions** at step 2 with a test container. Confirm the exact workload list on the host. This still requires [an agent grant and individual approval](#4-allow-one-reviewed-change). The wizard leaves image launches, diagnostics, backups and automatic restarts disabled.
+**In Unraid**, open [Terminal **>_**](https://docs.unraid.net/unraid-os/system-administration/advanced-tools/command-line-interface/) in the top toolbar. The Docker container’s **Console** is the wrong place. Paste this block.
+
+```bash
+(
+  test -r /etc/unraid-version || { echo 'Open >_ at the top of Unraid.'; exit 1; }
+  cat /etc/unraid-version
+  docker --context default ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+)
+```
+
+Find the **Shipmate** row. Read the number **before the arrow** under **PORTS**. For `0.0.0.0:8100->3000/tcp`, enter **8100**.
+
+#### 2. Create a private share
+
+In [Shares → Add Share](https://docs.unraid.net/unraid-os/using-unraid-to/manage-storage/shares/), paste this name. If it exists, check its settings.
+
+```text
+shipmate-admin
+```
+
+> [!IMPORTANT]
+> Set **SMB Export → No** and **NFS Export → No**. Leave this share out of appdata, container mappings and agent workspaces. It holds the connector’s private token.
+>
+> Check [which folders containers can reach](#folders-and-permissions). If a container can see `/mnt/user` or the share, resolve that access first or use the [API relay](unraid-api.md#guided-installation).
+
+<details>
+<summary>Check the share path in Unraid Terminal</summary>
+
+```bash
+(
+  dir=/mnt/user/shipmate-admin
+  if test -d "$dir" && test -w "$dir" && test ! -L "$dir"; then
+    echo 'Directory found. Check exports and Docker mappings before confirming.'
+  else
+    echo 'Check that storage is mounted and shipmate-admin is a writable directory, not a symlink.'
+  fi
+)
+```
+
+This only checks the path. Verify exports in **Shares**.
+
+</details>
+
+#### 3. Fill in the wizard
+
+**In Shipmate**, sign in as the owner over HTTPS or trusted loopback. Open **Servers → Connect a server**.
+
+| Field | Choose or enter |
+| --- | --- |
+| Platform / connection method | **Unraid** → **On Unraid · Local Docker tools** |
+| Server name | An unused lowercase name such as `tower` |
+| Where does Shipmate run? | **On this Unraid server** |
+| Shipmate host port | Your number from step 1. The template defaults to `3000`. |
+
+Choose **Continue**, then [finish setup](#finish-setup). If Shipmate runs elsewhere, choose [the HTTPS route](#check-the-route-to-shipmate) in place of the local port.
+
+<details>
+<summary>Show the Unraid wizard on desktop and mobile</summary>
+
+![Unraid with the default host port](images/servers-wizard.png)
+
+[Phone layout](images/servers-wizard-mobile.png) · [Where to paste](images/servers-install.png) · [Container checklist](images/servers-checklist.png)
+
+</details>
+
+### Finish setup
+
+Open **Servers → Connect a server** or **Agents → choose one agent → Settings → Server management → Connect a server**. After the server and address, choose **Continue**.
+
+#### Choose what to monitor
+
+| On the Access screen | What happens |
+| --- | --- |
+| **Host status only** (default) | Read host health. Skip container names and workload actions. |
+| **Find containers automatically** | On Unraid or Linux Docker, the connector sends a one-time list of running and stopped container names for you to choose from. |
+| **Enter container names** | [Copy exact names](#copy-container-names) to skip sending a list of all containers. |
+| **Enter guest IDs** or **Enter app IDs** | Paste the first column from the [Proxmox](#proxmox-ve) or [TrueNAS](#truenas-apps) command. |
+
+For your first test, keep **Read status only** where shown. **[Allow on-demand Docker logs](#server-charts-and-container-controls)** is a separate option for local Unraid and Linux Docker. Leave it off until you need it.
+
+> [!NOTE]
+> **Still seeing “Container names (optional)” in v0.6.7?** Use an unused server name and **Read status only**. Leave names blank for host health, or [copy the names](#copy-container-names). That version has no checklist. Approved workload actions require at least one name.
+
+#### Run the command and return to Shipmate
+
+1. **Shipmate** → **Get setup command**. Choose **Review installer**, then **Copy setup command**. Keep this window open.
+2. **Host terminal** → Paste the command and press **Enter**. It checks the installer against the copy on your Shipmate server.
+3. **Wait for `One-time code (hidden)`** → Choose **Copy one-time code** in Shipmate. Paste it at that prompt and press **Enter**. Nothing appears while you paste. On Unraid, type `yes` only after checking share privacy. The [API relay](unraid-api.md#guided-installation) asks for its key separately.
+4. **Using discovery?** Leave the terminal open. Return to **Choose containers** in Shipmate. Check a few names or **Select all**, then **Confirm selection**. For read-only setup you can also **Continue with host status only**.
+5. **Back in the terminal**, check the names. If you enabled logs, type `logs` only at the log prompt. If you enabled changes, review the listed workloads before typing `allow`.
+6. **Look for Online** → Compare the version and names with the host dashboard. **Save the restart command** for the next reboot. Finish with access off or choose **Inspect only** for one agent.
+
+> [!IMPORTANT]
+> **Finish within 10 minutes.** The command comes from your own wizard. Paste the code only at the hidden prompt. Keep it out of chat and shell history. If it expires, choose **Back to settings** and request a new command and code.
+
+<details>
+<summary>What does discovery share? What happens when I add containers later?</summary>
+
+The checklist sends names only to Shipmate. It is visible in the owner session that started setup. Agents receive no access from discovery. Only confirmed names go into the connector configuration.
+
+Discovery supports up to 1,000 eligible names. Each name must be at most 63 characters, start with a letter or digit, and use only letters, digits, periods, underscores or hyphens. Choose up to 80. **Select all** appears when the whole list fits. Use manual names for larger inventories.
+
+Discovery runs once. New containers you create elsewhere stay outside the list. To change it later, stop the connector, edit `targets` in its private `connector.json`, [check the report](#after-a-reboot) and restart. Containers [launched by this pairing](#launching-a-new-docker-container) are tracked separately.
+
+</details>
+
+**Test in a one-on-one web chat** with the agent you allowed to inspect.
+
+```text
+Which servers and workloads can you actually see? Report the detected version, last report time and any unhealthy workloads. Flag missing data. Make no changes.
+```
+
+**Still offline?** [Check the address and tools](#check-the-route-to-shipmate).
+
+> [!WARNING]
+> **Before enabling changes**, test on a disposable workload. These paths were tested with simulated commands and API responses. Verify results on your own host. Keep backups and another way into the server. Leave out Shipmate, its database, your proxy and anything needed for recovery.
+>
+> To try changes, choose **Allow approved workload actions** and confirm the selected names in the terminal. [Enable an agent separately](#4-allow-one-reviewed-change) for chat requests. Launches, diagnostics, backups and automatic starts stay off.
+
+### Folders and permissions
+
+**No extra mount in the Shipmate container is needed for server management.** The [connector](../deploy/hosts/shipmate-host.sh) uses local tools or an API key on its own machine. It needs no inbound connector port, SSH password or agent shell access.
+
+| Location or permission | Who needs it | What to do |
+| --- | --- | --- |
+| `/mnt/user/appdata/shipmate` → `/data` | Shipmate app on Unraid | Keep the existing Data mapping. This holds chats, settings and the bundled database. |
+| `/mnt/user/shipmate-admin` | Unraid host connector only | Keep private. The installer creates a mode-700 folder here and stores its token in a mode-600 file. |
+| `/mnt/user` | Unraid host connector | Reads disk usage on the host. No Docker path mapping for this is required. |
+| `$HOME/.shipmate-NAME-ID` | Linux, Proxmox, TrueNAS or API relay account | Use a private, persistent home with Unix permissions. The installer creates this folder. Keep it outside application datasets and shared folders. |
+| Docker CLI on Unraid or Linux | Trusted connector account | Needs access to the local default engine. [Docker daemon access is powerful](https://docs.docker.com/engine/security/) even with a read-only Shipmate policy. |
+| `/var/run/docker.sock` inside Shipmate | Optional local Shipyard sandboxes and one-click updates | Omit for a connector-only setup. Existing users should check those features before removing it. |
+| Workload data, media, flash drive and host root | No mapping for server checks | Select names or IDs in the wizard. Do not add broad mounts, use privileged mode or loosen file permissions to make pairing work. |
+| Agent access | Only the agent you select | **Inspect only** reads reports. **Manage with approval** also needs local permission and individual approval for each chat change. |
+
+**Check a container’s folder access.** In Unraid Terminal or on the Linux Docker host, paste the block below. At the prompt, enter a container name or press **Enter** for `Shipmate`. The command prints [mount mappings](https://docs.docker.com/reference/cli/docker/inspect/) without environment variables.
+
+```bash
+(
+  printf 'Shipmate container name [Shipmate]  '
+  IFS= read -r name || exit 1
+  docker --context default container inspect \
+    --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}' \
+    -- "${name:-Shipmate}"
+)
+```
+
+Read each line as **host folder → container folder**, for example `/mnt/user/appdata/shipmate -> /data`. Repeat for other containers. Look for broad mappings such as `/mnt/user` that also expose the connector folder.
+
+### Copy container names
+
+**Manual option for Unraid and Linux Docker.** In the host terminal, copy this command to [list running and stopped containers](https://docs.docker.com/reference/cli/docker/container/ls/). Automatic discovery skips this step.
+
+```bash
+docker --context default ps -a --format '{{.Names}}'
+```
+
+Choose **Enter container names**. Paste up to 80 exact names, one per line or separated by commas. Capitalization matters. Keep only the containers you want an enabled agent to see. [Finish setup](#finish-setup).
 
 ### Other configurations
 
-| Installation | What to choose |
-| --- | --- |
-| Shipmate on another machine, including inside a VM or guest | Choose **On another machine or behind HTTPS** and enter a direct trusted Shipmate HTTPS address reachable from the connector. A proxy must forward the Authorization header for `/api/host-connector/` without logging it or redirecting the request. |
-| [Native Unraid API](unraid-api.md) | Choose **Native Unraid API**. Enter the Unraid HTTPS address separately. Run the command on a trusted Linux relay and check the displayed destination before entering the dedicated API key at its separate hidden prompt. |
-| Docker Engine, Proxmox VE or TrueNAS Apps | Run on the Linux Docker host, Proxmox node or TrueNAS shell, respectively. Use a private, persistent home directory that supports Unix file permissions. Enter the exact names or IDs in the platform table below. |
+Use the section that matches the server being managed. Open Bash on that machine as the account that will run the connector. Use [the connection check](#check-the-route-to-shipmate) to choose the Shipmate address.
 
-The installer needs the [host prerequisites](#2-set-up-the-host-read-only), `mktemp`, `realpath`, `flock` and `nohup`. The copied command checks the downloaded installer against a SHA-256 digest supplied by your trusted Shipmate session. The code expires in 10 minutes, is tied to that session and can activate only one connector. The host validates the local version and selected workloads before redeeming the code. The long-lived credential goes directly into the private file. Clear the clipboard when finished. Keep keys, codes and private files out of chat.
+### Linux Docker Engine
 
-**After a reboot**, run the printed restart command once storage and platform services are available. For unattended startup, use your platform’s supported service runner with the absolute path to `start.sh` under the same account. The installer starts a background process and makes no boot-time changes. Its directory is `.shipmate-NAME-ID` under the Unraid share or the connector user’s home directory on other platforms. ID is the first eight characters of the pairing ID. Before stopping the process, verify its PID and command on the host. Stop the connector before deleting its files or disconnecting it in Shipmate.
+**Open the terminal on the Docker host.** If Docker runs inside a Proxmox VM, open the VM’s terminal. Check the local default engine and published ports.
 
-**Stuck on Install?** Check the published port, HTTPS certificate and local CLI permissions. A checksum failure can indicate a proxy login page or a changed Shipmate release. Never skip verification. If a name is wrong, use **Back to settings** and get a new command and code. If the code was already claimed, check the private `connector.log` and restart command before pairing again. Setup codes become invalid after a server restart, logout or expiry.
+```bash
+docker --context default version --format 'Docker Engine {{.Server.Version}}'
+docker --context default ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+```
+
+Choose **Docker Engine → Continue → Find containers automatically** or choose **Host status only**. [Finish setup](#finish-setup).
+
+### Proxmox VE
+
+**Open Node → Shell on the node that owns the guests.** These commands list [VMs](https://github.com/proxmox/qemu-server/blob/master/src/PVE/CLI/qm.pm) and [LXC containers](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm) with the prefixes the wizard needs.
+
+```bash
+(
+  set -o pipefail
+  pveversion
+  qm list | awk '$1 ~ /^[0-9]+$/ {print "vm:" $1, $2}'
+  pct list | awk '$1 ~ /^[0-9]+$/ {print "ct:" $1, $NF}'
+)
+```
+
+Choose **Proxmox VE → Continue → Enter guest IDs**. Paste the first column, for example `vm:101, ct:100`. The node account needs status, config and command help for those guests. For Shipmate inside a guest, use its HTTPS address from the node. [Finish setup](#finish-setup).
+
+### TrueNAS Apps
+
+**Open [System → Shell](https://www.truenas.com/docs/scale/systemsettings/shell/shellscreen/)** on TrueNAS. Use a private, persistent home and permission to query the version and [installed apps](https://api.truenas.com/v25.10/api_methods_app.query.html).
+
+```bash
+(
+  set -o pipefail
+  midclt call system.version
+  midclt call app.query | jq -r '.[] | [.id, .state] | @tsv'
+)
+```
+
+Choose **TrueNAS Apps → Continue → Enter app IDs**. Paste only the first column. Keep the connector out of the app’s data and database datasets. [Finish setup](#finish-setup).
+
+### Check the route to Shipmate
+
+**Run on the connector machine.** Decide which address it can reach, even if your browser normally uses something else.
+
+| Where Shipmate runs relative to the connector | Wizard choice | Enter at the prompt below |
+| --- | --- | --- |
+| Same machine with a published [host port](https://docs.docker.com/reference/cli/docker/container/port/) reachable on loopback | **On this same host**, **On this Unraid server** or **On the Linux relay** | Just the host port, for example `8100` for `8100->3000/tcp` |
+| Another host, VM, guest or HTTPS-only proxy | **On another machine or behind HTTPS** | The Shipmate HTTPS address, for example `https://shipmate.example.com` |
+
+For a port like `8100`, enter just the digits. The test uses `127.0.0.1` on the machine running the command. A remote connection needs trusted HTTPS without a path, redirect or login page. Use the **Shipmate** address here, even for an Unraid API relay.
+
+```bash
+(
+  set -o pipefail
+  printf 'Shipmate host port or HTTPS address  '
+  IFS= read -r address || exit 1
+  if [[ $address =~ ^[1-9][0-9]{0,4}$ ]] && (( address <= 65535 )); then
+    url="http://127.0.0.1:$address"
+  elif [[ $address =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]; then
+    url=${address%/}
+  else
+    echo 'Use a port from 1 to 65535 or an HTTPS address without a path.'
+    exit 1
+  fi
+  reply=$(curl -qfsS --noproxy '*' --max-time 10 --max-filesize 8192 \
+    --write-out '\n%{http_code}' "$url/healthz") || exit 1
+  jq -esr 'select(length==2 and .[1]==200 and .[0].ok==true) | .[0].version | strings | "Reached Shipmate \(.)"' <<<"$reply" ||
+    { echo 'No valid Shipmate reply. Check the address or proxy.'; exit 1; }
+)
+```
+
+Look for `Reached Shipmate` and the installed version. This checks reachability only. A new pairing still needs a live connector report. If it fails, verify the published port, DNS, certificate and [proxy routes](reverse-proxy.md#server-connector-routes). The wizard is available starting with v0.6.7.
+
+**Check required tools** in the same terminal. The platform commands above must work too. For the API relay, skip the Docker check.
+
+```bash
+(
+  missing=0
+  for tool in bash curl jq sha256sum mktemp realpath flock nohup timeout stat df awk sed cut tr mkdir mv rm rmdir dirname sleep; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool"; missing=1; }
+  done
+  if [ "$missing" = 0 ]; then echo 'Base tools found'; else exit 1; fi
+)
+```
+
+If a tool is missing, check supported options for that OS before modifying an appliance. [Return to setup](#finish-setup).
+
+### After a reboot
+
+The wizard starts a background process. It leaves boot settings alone. Once storage and services are ready, run the exact restart command saved from your terminal or **Copy restart command** on Unraid. For unattended startup, use your platform’s supported runner and the absolute path to `start.sh` under the same account.
+
+**Lost the folder?** Run this as the original installer account on the connector machine. It lists wizard folders and file permissions without reading credentials or running scripts. On Unraid check the share. On a relay or another Linux host check the account’s home.
+
+```bash
+(
+  found=0
+  for dir in /mnt/user/shipmate-admin/.shipmate-* "$HOME"/.shipmate-*; do
+    test -f "$dir/start.sh" && test -f "$dir/connector.json" || continue
+    stat -c '%a %U %n' -- "$dir" "$dir/connector.json"
+    found=1
+  done
+  if [ "$found" = 0 ]; then echo 'Check the installer account and mounted storage.'; fi
+)
+```
+
+Expect `700` on the folder and `600` on `connector.json`. Each name ends in the first eight characters of its pairing ID. If several folders appear, identify the exact trusted one before continuing. Never use a wildcard to run all of them.
+
+**Check one installation locally.** Paste its full folder path at the prompt. This reads the platform and shows a short report. It sends no report to Shipmate and runs no pending jobs. API mode still contacts Unraid.
+
+```bash
+(
+  set -o pipefail
+  printf 'Full path to your trusted connector folder  '
+  IFS= read -r dir || exit 1
+  [[ $dir == /* && $(realpath -e -- "$dir") == "$dir" && $(stat -c '%u:%a' -- "$dir") == "$EUID:700" ]] || exit 1
+  cd -- "$dir" || exit 1
+  bash ./shipmate-host.sh ./connector.json --check |
+    jq -e '{platform, version, changes, workloads: [.targets[].name]}'
+)
+```
+
+<details>
+<summary>Restart a stopped wizard connector if you lost the restart command</summary>
+
+**This resumes polling and can pick up already approved work.** Verify the path and report above first. Run under the original account. The wizard’s `start.sh` takes a lock. This starts in the foreground so you can watch for errors. Leave the terminal open or stop with Ctrl+C.
+
+```bash
+(
+  printf 'Verified wizard folder  '
+  IFS= read -r dir || exit 1
+  [[ $dir == /*/.shipmate-* && $(realpath -e -- "$dir") == "$dir" && $(stat -c '%u:%a' -- "$dir") == "$EUID:700" ]] || exit 1
+  cd -- "$dir" || exit 1
+  [[ -f start.sh && ! -L start.sh && $(stat -c '%u:%a' start.sh) == "$EUID:600" ]] || exit 1
+  bash ./start.sh
+)
+```
+
+</details>
+
+**Stuck on Install?** Use **Back to settings** if a workload name was wrong or the code expired. Get a new command and code after logout or a Shipmate restart. If the code was claimed, check the private `connector.log` before pairing again. A checksum failure can indicate a proxy login page or a changed Shipmate release. Never skip verification.
 
 ## Servers dashboard
 
@@ -42,18 +336,84 @@ Open **Servers** as the owner. Select **Help** at the top of the dashboard or be
 
 Pick a server to see what is running, when it last reported and what needs attention. The screenshots show simulated workloads in [desktop light mode](images/servers-desktop.png) and [mobile dark mode](images/servers-mobile.png).
 
-![Servers dashboard showing an Unraid array and a container that ran out of memory](images/servers-desktop.png)
+![Unraid server showing CPU, GPU, memory and storage charts with three containers](images/servers-desktop.png)
 
 | View | What to do |
 | --- | --- |
 | **Overview** | Expand a workload to inspect its state and recovery options. Server Doctor explains warning signs and suggests the next check. |
 | **App planner** (Apps on mobile) | [Plan an installation or review a release](app-planner.md). Check required ports, appdata, version changes and first-party references. |
+| **Files** | [Browse a read-only folder and share a file temporarily](#share-a-file-temporarily). |
+| **Alerts** | [Connect a Discord webhook](#discord-alerts) and choose which events to send. |
 | **History** | Check the last 40 recorded events for this host, including alerts, changes and recovery attempts. |
 | **Access and notes** (Access on mobile) | Review agent grants, protect workloads and save up to 2,000 characters of operating notes. |
 
-**Protect critical workloads first.** Add their exact names under **Protected workloads** and save. For example, protect your reverse proxy, database, Shipmate and Home Assistant. Protection blocks Shipmate changes by every agent and removes matching automatic restart grants. Removing protection does not restore those grants. New pairings prefill `shipmate` and `ShipMate`. Check the actual names, especially on existing pairings.
+**Protect critical workloads first.** Add their exact names under **Protected workloads** and save. For example, protect your reverse proxy, database, Shipmate and Home Assistant. Protection blocks Shipmate changes by every agent and removes matching automatic restart grants. Removing protection does not restore those grants. New pairings prefill `shipmate`, `Shipmate` and `ShipMate`. Check the actual names, especially on existing pairings.
 
 Use notes for facts such as “Plex needs the media share mounted before starting.” An enabled agent can read these notes and the eight latest events when checking status. Keep secrets out of notes. Use protected names and connector permissions to enforce restrictions.
+
+### Server charts and container controls
+
+> [!TIP]
+> **Already connected on v0.6.7?** Update Shipmate, then use **Overview → Add workloads → Update the host connector**. Updating the app leaves the script on your host in place. You can update the script and add containers together.
+
+1. **In Shipmate** → Open the existing server and select **Add workloads**. For local Docker, **Copy list command** shows you the running and stopped names when you run it on the host. Paste the names you want in the wizard. Existing names stay in place.
+2. **Pick permissions** → Leave actions and logs off for health checks. You can also use **Update the host connector** alone on a local connector. It downloads the matching script from your Shipmate, checks its SHA-256 digest and runs a local test. Save any custom script edits first. The native API relay uses separate scripts.
+3. **On the host** → Paste **Copy update command** into the indicated terminal. Review the complete list and existing agent grants. If enabling actions, type `allow` only after checking the list. Type `add` to save. The command checks the original configuration and every target before saving. A wizard install waits for the old connector to stop and starts it again. For manual installs, restart your service.
+4. **Verify** → Wait for the next report. Confirm every expected name appears. Changes and log access cover **all configured containers**. If the host reports a missing name, fix it before trying again.
+
+**Charts** show recent CPU, GPU, memory and filesystem use. Choose **View readings** for exact times and percentages. Shipmate keeps up to 60 recent readings in memory. A restart clears the charts. A gap means no recent reading. The local connector checks for NVIDIA `nvidia-smi` and AMD `gpu_busy_percent`. If several GPUs report, the chart shows the busiest. The Unraid API relay displays only readings from the server.
+
+**Open a container under Workloads** to see its controls.
+
+| Button | What happens |
+| --- | --- |
+| **View logs** | Requests up to 80 recent [Docker log lines](https://docs.docker.com/reference/cli/docker/container/logs/) from the selected local container. **Refresh logs** requests a new excerpt. **Hide and clear** removes it from the viewer. |
+| **Start** | Reviews the action for a stopped, exited or created container. |
+| **Stop** or **Restart** | Reviews a service interruption for a running container. Check active users and unsaved work first. |
+
+> [!WARNING]
+> **Logs can contain secrets.** Enable **Allow on-demand Docker logs** only for trusted workloads. Requests are limited to recent output (up to 12,000 bytes before filtering). The connector hides common sensitive lines, but filtering can miss secrets. Shipmate sends the excerpt to the requesting owner and records the request without the text. It keeps excerpts out of chat, alerts and history. The native Unraid API option does not support this viewer.
+
+Owner controls require a live report, an unprotected target and **Allow approved workload actions**. Check the version, impact and official references, then confirm. Each review expires after two minutes. A changed container or stale plan needs another review. If an outcome is unknown, inspect the host before taking another action. Agent permissions stay separate.
+
+### Discord alerts
+
+1. In Discord, open **Server Settings → Integrations → Webhooks**. [Create a webhook](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks) for a private channel and copy its URL.
+2. In Shipmate, choose **Servers → Alerts**. Paste the URL and choose which events you want. **Enable alerts** saves the encrypted URL. **Send test** posts a message to the channel.
+3. Choose **Remove webhook** to stop notifications and forget the saved URL. Delete the webhook in Discord too if it may have leaked.
+
+Alerts start off. The default sends critical issues, a lost connector and recoveries. The other choices include warnings or suppress recoveries. Messages contain the server alias and event category. They omit container names, logs and notes. The connector must be running to send readings. If Shipmate itself goes down, it cannot send an alert.
+
+### Share a file temporarily
+
+> [!IMPORTANT]
+> **Files starts off.** Use a dedicated folder containing only files suitable for sharing. Never map `/mnt/user`, the private connector share, backups, appdata, or a home directory. Browsing a server requires a separate read-only mapping into Shipmate, even when monitoring already works.
+
+For **Unraid → Docker → Shipmate → Edit**, add one variable and one path. This example uses a server you named `tower` and a share named `shipmate-outbox`. The server name must match exactly.
+
+| Setting | Value |
+| --- | --- |
+| Variable key | `SHIPMATE_FILE_ROOT` |
+| Variable value | `/srv/shipmate-files` |
+| Host path | `/mnt/user/shipmate-outbox` |
+| Container path | `/srv/shipmate-files/tower` |
+| Access mode | **Read Only** |
+
+For Docker Compose, merge these entries into your existing Shipmate service. Keep the rest of its environment and volume mappings. Use an existing source folder on the machine running Shipmate.
+
+```yaml
+environment:
+  SHIPMATE_FILE_ROOT: /srv/shipmate-files
+volumes:
+  - /mnt/user/shipmate-outbox:/srv/shipmate-files/tower:ro
+```
+
+1. Apply the settings and restart Shipmate. Open **Servers → tower → Files**. Browse a folder or search the current listing.
+2. Choose **Share** on a file. Pick **1 hour**, **24 hours** or **7 days**, then **Create link → Copy link**.
+3. **Anyone with the link** can download the file without signing in if they can reach your Shipmate address. A LAN address only works for people with access to that network. Use your trusted HTTPS address for remote sharing.
+4. **Active links → Revoke** stops future downloads. You cannot recall copies already downloaded. Create a fresh link after editing or replacing a file.
+
+The explorer is read-only and requires Linux with procfs. Use one direct folder per server. Hidden files, common credential names, links and nested mounts are restricted. It scans up to 1,000 directory entries per folder. Use smaller subfolders if you see a truncated listing. To turn it off, revoke the links, remove the variable and mappings, and restart Shipmate.
 
 ## What can I delegate?
 
@@ -69,13 +429,13 @@ On Unraid and Docker Engine, the local Docker connector also supports [private c
 
 Depending on the connector, an enabled agent can inspect version, uptime, one-minute load, available and total memory, disk use for one path and selected workload states. For Docker this includes health (if configured), restart count, exit code and the out-of-memory flag. On Unraid the connector also reads [array state and disk counts](https://github.com/unraid/api/blob/c3cd86c6d0b8520bafd824245f1ef31dec681efd/api/src/core/types/states/var.ts) when available. Missing data means **unknown**. Check the Unraid Main tab before acting on any storage warning.
 
-The connector has no general shell or file editor. It cannot change arrays, pools, shares, host networking, credentials, OS packages or templates, delete workloads, reboot a server or send raw container logs to Shipmate. For a Docker VM running on Proxmox, pair the **VM** separately as Docker Engine to manage its containers. Use the native option on each appliance. Other operating systems and hypervisors need their own adapters.
+The connector has no general shell or file editor. It cannot change arrays, pools, shares, host networking, credentials, OS packages or templates, delete workloads or reboot a server. [Docker log access](#server-charts-and-container-controls) is a separate owner option. For a Docker VM running on Proxmox, pair the **VM** separately as Docker Engine to manage its containers. Use the native option on each appliance. Other operating systems and hypervisors need their own adapters.
 
 ## 1. Pair one server
 
-**Manual alternative for existing runners.** Skip steps 1 and 2 if you completed the wizard.
+**Manual alternative for existing runners.** If you used the wizard, [skip to verifying access](#3-verify-isolation-before-allowing-changes). Do not start a second connector for the same pairing.
 
-1. Open **Servers → Connect a server**. Set the name, platform and address as in the wizard. Select **Continue**, enter the workloads and keep **Read status only**.
+1. Open **Servers → Connect a server**. Set the name, platform and address as in the wizard. Select **Continue**. Choose **Host status only** or enter exact names or IDs and keep **Read status only**. Automatic discovery needs the guided setup command.
 2. Expand **Advanced · Manual installation**, then select **Create connector → Copy private JSON**. This option creates a permanent pairing immediately. Save its only token copy privately on the host before closing the dialog. If lost or exposed, disconnect and pair again.
 
 ## 2. Set up the host read-only
@@ -88,11 +448,14 @@ Use a trusted local terminal. The host needs Bash, jq, curl, GNU-style `timeout`
 
 Choose a **new, private directory** on a persistent filesystem that enforces Unix permissions. On Unraid use a dedicated, non-exported share outside appdata, project paths and container mappings. Avoid the flash drive for the token. Verify no other user or container can write to the directory or its parents. The example assumes you already set up a private share named `shipmate-admin`. Adjust it for your host.
 
+The next block creates a new directory and opens a local editor. If the directory exists, it stops. On other Linux platforms it uses the current user’s home. Continue in the **same terminal** only after the editor opens and you save the file.
+
 ```bash
+base="$HOME"
+if test -r /etc/unraid-version; then base=/mnt/user/shipmate-admin; fi
 umask 077
-cd /mnt/user/shipmate-admin || exit 1
-mkdir -m 700 tower && cd tower || exit 1
-nano connector.json
+test -d "$base" && test ! -L "$base" && mkdir -m 700 -- "$base/tower" &&
+  cd -- "$base/tower" && nano connector.json
 ```
 
 Paste the private JSON using your local editor. Keep the generated token and platform. Edit the other fields to match your host. For example, if Shipmate runs on this Unraid host and publishes its UI on port 3000, a read-only configuration looks like this.
@@ -113,28 +476,66 @@ Paste the private JSON using your local editor. Keep the generated token and pla
 - **url** is the Shipmate origin as reached **from this host**. Use the actual published port. For another host use a direct HTTPS origin such as `https://shipmate.example.com` with a trusted certificate. Only `127.0.0.1` permits plain HTTP. Paths, redirects and insecure TLS are unsupported. A reverse proxy must forward the Authorization header privately to `/api/host-connector/poll`.
 - **targets** lists up to 80 existing workload names. Start with a single expendable workload. No wildcard. An empty list is fine for host monitoring. **disk** selects a mounted directory for a single percentage from `df`. It grants no browsing or write access.
 - On local Docker and Unraid connectors, optional `"logAnalysis": true` checks recent local logs of up to eight stopped, unhealthy or memory-killed containers per report. The connector checks at most 80 lines from the last ten minutes, capped at 64 KiB per container. It reports categories such as permission denied or port in use. A match can refer to an earlier failure. Optional `"checkPorts": true` includes a list of published Docker ports for conflict checks. It does not check every listener.
-- Leave **changes**, **images** and **diagnostics** as shown. Save the file, clear your clipboard and choose **Done** in Shipmate.
+- Leave **changes**, **images** and **diagnostics** as shown. Save the file, clear your clipboard and close the dialog in Shipmate once you have saved the only token copy.
 
-Download [shipmate-host.sh](../deploy/hosts/shipmate-host.sh) from the **same tag or commit** as your Shipmate build. Review it and transfer it into this directory. Never pipe a network download directly into a privileged shell. Run the following from that directory.
+Download [shipmate-host.sh](../deploy/hosts/shipmate-host.sh) from the **same tag or commit** as your Shipmate build. Review it and transfer it into this directory. Never pipe a network download directly into a privileged shell.
+
+<details>
+<summary>Copy the download command for Shipmate v0.6.7 only</summary>
+
+> [!IMPORTANT]
+> **Older release only.** Use this if [the address check](#check-the-route-to-shipmate) printed `0.6.7`. This version predates the discovery checklist, local CPU/GPU charts and on-demand logs. For a newer build use its matching wizard or script.
+
+This downloads the exact [v0.6.7 script](https://github.com/Addison16/ShipMate/blob/v0.6.7/deploy/hosts/shipmate-host.sh) and checks its digest. Review the file before running it.
 
 ```bash
-chmod 600 connector.json shipmate-host.sh
-bash ./shipmate-host.sh ./connector.json --check
+(
+  set -eu
+  umask 077
+  test -f connector.json
+  test ! -e shipmate-host.sh && test ! -L shipmate-host.sh || exit 1
+  tmp=$(mktemp ./.shipmate-download.XXXXXXXX)
+  trap 'rm -f -- "$tmp"' EXIT
+  curl -qfsS --max-time 30 -o "$tmp" https://raw.githubusercontent.com/Addison16/ShipMate/v0.6.7/deploy/hosts/shipmate-host.sh
+  printf '%s  %s\n' f9dfd44cc3963fb69014b92d6cb87239b6d82403e95aa9a665eba1ce1eae0ada "$tmp" | sha256sum -c -
+  mv -n -- "$tmp" shipmate-host.sh
+)
+```
+
+</details>
+
+After reviewing the script, run this from the private directory.
+
+```bash
+chmod 600 connector.json shipmate-host.sh &&
+  bash ./shipmate-host.sh ./connector.json --check
 ```
 
 `--check` only prints a local report. Confirm the exact platform, OS or engine version, expected workload names, disk usage and **changes false**. It can print workload identifiers, so keep the output private. Compare with the actual admin console. If anything is missing or wrong, stop here.
 
+**Send one test report** only after verifying the read-only settings. With changes enabled, even `--once` can pick up approved work.
+
 ```bash
 bash ./shipmate-host.sh ./connector.json --once
+```
+
+**Start polling** only once the server appears online. Run one copy. This command runs in the foreground and polls about every ten seconds.
+
+```bash
 bash ./shipmate-host.sh ./connector.json
 ```
 
-The first command sends a report. **Once changes are enabled, even `--once` can pick up approved work.** The second runs in the foreground and polls about every ten seconds. Leave it running while testing. Stop with Ctrl+C. For unattended use, configure your host's supported service runner to start exactly one copy of the second command after storage and the platform services are available. Use absolute paths, a trusted PATH and the same file owner. Do not put the token in a startup command. Restart the connector after editing the JSON.
+Leave it running while testing. Stop with Ctrl+C. For unattended use, configure your host's supported service runner to start exactly one copy of the foreground command after storage and the platform services are available. Use absolute paths, a trusted PATH and the same file owner. Do not put the token in a startup command. Restart the connector after editing the JSON.
 
 ## 3. Verify isolation before allowing changes
 
 1. Wait for **Online** in the agent's settings. Open **Connector details** and check the workload list. Select **Inspect only**. All other agents stay **Off** for this server.
-2. In a normal one-on-one web chat with that agent, ask *“Check tower. Which containers look unhealthy? Report disk use, array warnings and possible causes. Don't change anything.”*
+2. In a normal one-on-one web chat with that agent, paste this request.
+
+   ```text
+   Check the connected server. Which workloads look unhealthy? Report available disk and memory readings, array warnings if supported, and possible causes. Make no changes.
+   ```
+
 3. Confirm the answer against your dashboard. Check a second agent's settings to verify it is **Off**. The tools are unavailable in delegated tasks, routines, groups, disappearing private chats, project chats and messaging integrations. Use an engine that supports Shipmate tools.
 4. If inspection is all you need, leave the connector read-only. The owner can still see the reports in settings even with every agent off.
 
@@ -142,7 +543,12 @@ The first command sends a report. **Once changes are enabled, even `--once` can 
 
 1. Check your backup, a maintenance window and the recovery steps for this workload. If the wizard already enabled workload actions, verify the reported settings. For a read-only installation, stop the connector, set `"changes": true` in the private JSON, run `--check` again and restart it. Keep **Let agents read public web pages** enabled in Shipmate's Web search settings. Shipmate needs outbound HTTPS to the official documentation.
 2. Set **Manage with approval** on the one agent and server you want. This is independent of Full access, tool permissions and MCP. Never give an agent separate admin credentials, host mounts or management tools that could bypass this boundary.
-3. Ask *“Investigate media-test on tower. If restarting is appropriate, show the evidence for my installed version and request approval. Verify the result.”*
+3. For the Unraid example, replace `tower` and `media-test` with the exact server and test container names. Paste this in chat.
+
+   ```text
+   Investigate media-test on tower. If a restart is appropriate, show me the official guidance for my installed version, the impact and a recovery plan. Wait for my approval. Verify the result afterward.
+   ```
+
 4. Read the card in the signed-in app. Check the agent, server, version, precise target, operation, impact, reason and official sources. Open the links. **Decline your first test** and confirm nothing happened. For a real change ask again, check the fresh plan and approve once. Each chat request to change a server needs its own approval.
 5. Confirm the result in Shipmate and in the native dashboard. Check the actual service too. A successful command alone cannot establish that an app is healthy. Review the audit log for agent access and change outcomes.
 
@@ -174,7 +580,11 @@ Use the [App planner](app-planner.md) for a documented review, a downloadable Un
 
 On Unraid and Docker Engine, add an exact, reviewed Docker Hub image to `images` on the host. Use a trusted publisher and preferably an immutable `namespace/image@sha256:…` digest verified with the publisher. Explicit tags other than `latest` are supported but can move. Review the image's documentation, default entrypoint, data storage and network requirements first. Restart the connector and confirm the entry under **Connector details**.
 
-Ask *“On tower, launch the allowed image as sm-preview. Use its documented TCP port and publish only on 127.0.0.1:18080. Explain the impact before asking for approval.”*
+Once you have selected a test image and verified a free port, paste in the authorized agent’s chat.
+
+```text
+On tower, review a launch of the allowed test image as sm-preview. Use its documented TCP port and publish only on 127.0.0.1:18080. Explain the impact and wait for my approval.
+```
 
 - Launch uses a new `sm-` name, the image defaults, a maximum of one published loopback TCP port (host port 1024–65535), no host mounts, no supplied secrets, no custom command, no added capabilities and no automatic restart. It drops all capabilities, sets no-new-privileges and requests limits of one CPU, 512 MiB and 256 PIDs. Some images will fail under these limits. Network egress is still possible. An image may create anonymous volumes or consume disk space.
 - Containers launched by this pairing have a connector-specific label. They become visible to agents granted this server and eligible for approved lifecycle changes. Removing an image from `images` blocks new launches of it. To retire access to previously launched containers, disconnect and re-pair with an explicit list of targets.
@@ -199,7 +609,9 @@ Missing guidance, changed document locations, unsupported version formats and fa
 
 ## Troubleshooting and rollback
 
-- **Offline or no targets** — A report expires after 45 seconds. Verify the connector is running, clocks agree, file ownership and permissions are correct, the disk is mounted, CLI tools work locally and the origin and port are reachable. Check exact names and native IDs. An invalid token requires re-pairing.
+- **No setup command** — Check that the name is unused, the port or HTTPS address is valid and you are signed in as the owner. Choose **Host status only** to skip names. On v0.6.7 leave the list blank with **Read status only**.
+- **No checklist** — Select **Find containers automatically** during setup, then run the generated command. Keep the original owner session and terminal open. Check local Docker permissions or the API key’s Docker read permission. Discovery runs during setup only.
+- **Offline or no targets** — Run the [address check](#check-the-route-to-shipmate) and the [local connector check](#after-a-reboot) first. A report expires after 45 seconds. Verify the connector is running, clocks agree, file ownership and permissions are correct, the disk is mounted, CLI tools work locally and the origin and port are reachable. Check exact names and native IDs. An invalid token requires re-pairing.
 - **Changes blocked** — Check both permission switches, source availability, platform version, online status and target state. Inspect again after a host upgrade. Never substitute the latest release notes for a missing version.
 - **Timeout, failed or unknown** — Check the host before doing anything else. Shipmate sends an approved job at most once and waits up to 150 seconds or up to six minutes for updates and rollbacks. A command or native job may still have run. Inspect the workload and native task log. Don't automatically retry.
 - **Undo** — Check the [recovery guide](server-recovery.md#test-the-recovery-path) for eligible actions. Reverse a start or stop only if appropriate, with a new approval. A restart, shutdown or redeploy can interrupt users and has no automatic rollback. Restore state from your app backup if needed. For a test launch, stop it and use your native container manager to remove only that verified test container. Check its volumes separately. Remove obsolete diagnostics locally after review.

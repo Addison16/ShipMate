@@ -1,0 +1,138 @@
+import { HOST_PLATFORMS, type ServerDetail, setupProblem } from "@shipmate/core";
+
+type Binding = Pick<
+  ServerDetail,
+  "id" | "platform" | "native" | "name" | "configurationCheck" | "online" | "connectorSha"
+>;
+
+// Validate every interpolation. The server-specific check binds the command to
+// this exact private configuration without sending the token to the browser.
+export function workloadCommand(
+  host: Binding,
+  input: string,
+  logs = false,
+  changes = false,
+  upgrade = false,
+) {
+  const names = input
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const { platform, name, native, id, configurationCheck } = host;
+  if (!host.online || !configurationCheck)
+    return { error: "Wait for a live connector report before adding workloads." };
+  if (
+    !HOST_PLATFORMS.includes(platform) ||
+    !/^[a-f0-9]{64}$/.test(configurationCheck) ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id) ||
+    (native && (platform !== "unraid" || logs))
+  )
+    return { error: "Check the server connection and refresh the page." };
+  if (upgrade && (native || !host.connectorSha || !/^[a-f0-9]{64}$/.test(host.connectorSha)))
+    return { error: "Refresh the dashboard for a verified connector download." };
+  if (!names.length && !logs && !changes && !upgrade)
+    return { error: "Enter at least one name or ID." };
+  const error = setupProblem({
+    platform,
+    name,
+    targets: names,
+    changes: false,
+    logViewer: logs && !!names.length,
+    url: "http://127.0.0.1",
+  });
+  if (error) return { error };
+  const base = platform === "unraid" && !native ? "/mnt/user/shipmate-admin" : "$HOME";
+  const dir = `${base}/.shipmate-${name}-${id.slice(0, 8)}`;
+  return {
+    command: String.raw`(
+  set +x
+  set -euo pipefail
+  umask 077
+  stop() { echo "$1" >&2; exit 1; }
+  dir="${dir}"
+  guided=true
+  if [[ ! -e $dir && ! -L $dir ]]; then
+    guided=false
+    printf 'Full path to the trusted connector folder for ${name}  '
+    IFS= read -r dir
+  fi
+  [[ $dir == /* && $(realpath -e -- "$dir") == "$dir" ]] || stop "Use an absolute path without symlinks."
+  cd -P -- "$dir"
+  [[ $PWD == "$dir" && $(stat -c '%u:%a' .) == "$EUID:700" ]] || stop "Use the private connector folder as its original owner."
+  private() {
+    [[ -f $1 && ! -L $1 && $(stat -c '%u:%h' -- "$1") == "$EUID:1" && $(stat -c %a -- "$1") =~ ^[4567]00$ ]] || stop "Check ownership and permissions on $1."
+  }
+  private connector.json
+  private shipmate-host.sh
+  mode=$(stat -c %a connector.json)
+  [[ $mode == 600 || $mode == 400 ]] || stop "Expected a private connector.json."
+  current() { [[ $(printf '${id}:%s' "$(sha256sum <connector.json | cut -d ' ' -f1)" | sha256sum | cut -d ' ' -f1) == '${configurationCheck}' ]] || stop "Different connector or changed settings. Copy a new command."; }
+  exec 8<connector.json
+  flock -n 8 || stop "Another edit is in progress."
+  current
+  ${native ? "private unraid-api.sh" : ""}
+  if [[ $guided == true ]]; then
+    private start.sh
+    private connector.lock
+    if [[ -e connector.log || -L connector.log ]]; then private connector.log; fi
+  fi
+  next=$(mktemp ./.targets.XXXXXXXX)
+  runner=./shipmate-host.sh
+  trap 'rm -f -- "$next"' EXIT
+  ${
+    upgrade
+      ? String.raw`runner=$(mktemp ./.runner.XXXXXXXX)
+  trap 'rm -f -- "$next" "$runner"' EXIT
+  url=$(jq -er '.url|select(test("^(https://[a-zA-Z0-9.-]+|http://127[.]0[.]0[.]1)(:[0-9]{1,5})?/?$"))' connector.json)
+  curl -qfsS --noproxy '*' --max-time 30 --max-filesize 500000 "$url/api/host-connector/setup.sh?file=host" -o "$runner"
+  printf '%s  %s\n' '${host.connectorSha}' "$runner" | sha256sum -c - || stop "Connector download mismatch. Nothing changed."
+  echo 'Verified the new host connector. Saving will replace shipmate-host.sh.'`
+      : ""
+  }
+  jq -es --argjson names '${JSON.stringify(names)}' '
+    select(length==1) | .[0] |
+    select(.platform=="${platform}" and has("unraidApi")==${native} and (.targets|type=="array")) |
+    .targets += ($names - .targets) | select((.targets|length)>=${changes || logs ? 1 : 0} and (.targets|length)<=80)${logs ? " | .logViewer=true" : ""}${changes ? " | select((.images|length)==0 and .diagnostics==false and ((.autoRestart // [])|length)==0) | .changes=true" : ""}' connector.json >"$next" || stop "Check the platform and select 1 to 80 workloads. Review existing launch, diagnostics and automatic restart permissions manually."
+  echo 'Checking ${name} locally. Keep this terminal open.'
+  bash "$runner" "$next" --check |
+    jq -e --slurpfile c "$next" '
+      select((($c[0].targets - [.targets[]${logs ? "|select(.logs==true)" : ""}|.name])|length)==0)' >/dev/null || stop "Check every name and permission. On-demand logs need an updated connector. Nothing changed."
+  jq -r '"All configured workloads\n" + (.targets|join(", ")),
+    (if .changes then "Approved actions cover these workloads." else "Workload actions are off." end),
+    (if .logViewer then "Owner log access covers ALL configured containers. Logs may contain secrets." else empty end)' "$next"
+  ${
+    changes
+      ? `printf 'Allow approved actions for ALL configured workloads? Type allow to continue  '
+  IFS= read -r answer
+  [[ $answer == allow ]] || stop "Cancelled. Nothing changed."`
+      : ""
+  }
+  printf 'Existing agent access applies to this list. Type add to save  '
+  IFS= read -r confirm
+  [[ $confirm == add ]] || stop "Cancelled. Nothing changed."
+  chmod "$mode" "$next"
+  current
+  ${
+    upgrade
+      ? String.raw`# Ensure the previous process notices a script-only update and releases its lock.
+  if cmp -s -- connector.json "$next"; then printf '\n' >>"$next"; fi
+  chmod --reference=shipmate-host.sh "$runner"
+  mv -T -- "$runner" shipmate-host.sh`
+      : ""
+  }
+  mv -T -- "$next" connector.json
+  trap - EXIT
+  if [[ $guided == false ]]; then
+    echo 'Saved. Restart your connector using its original service runner.'
+    exit 0
+  fi
+  echo 'Saved. Waiting for the previous connector to release its lock.'
+  flock -w 45 connector.lock true || stop "Saved. Check connector.log and restart after the previous connector exits."
+  nohup bash ./start.sh 8<&- </dev/null >>connector.log 2>&1 &
+  pid=$!
+  sleep 1
+  kill -0 "$pid" 2>/dev/null || stop "Saved. Check connector.log and the connector status."
+  echo 'Connector started. Check the next report in Shipmate.'
+)`,
+  };
+}

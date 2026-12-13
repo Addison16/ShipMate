@@ -30,6 +30,9 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
     ["proxmox", "vm:101", "start", "start 101"],
     ["truenas", "media", "redeploy", "call -j app.redeploy media"],
     ["docker", "media", "remove", ""],
+    ["docker", "media", "logs", `logs --timestamps --tail 80 -- ${identity}`],
+    ["docker", "media", "logs-disabled", ""],
+    ["docker", "media", "logs-replaced", ""],
     ["docker", "media", "restart-disabled", ""],
     ["docker", "media", "restart-replaced", ""],
     ["docker", "media", "restart-expired", ""],
@@ -54,8 +57,27 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
           res.writeHead(400).end();
           return;
         }
-        const { report, result } = Poll.parse(payload);
+        const { report, result, logResult } = Poll.parse(payload);
         reports.push(report);
+        if (action.startsWith("logs")) {
+          if (logResult) {
+            events.push(logResult.ok ? "ok" : "rejected", logResult.text);
+            res.end('{"job":null}');
+          } else
+            res.end(
+              JSON.stringify({
+                job: null,
+                logRequest: {
+                  id: "38087133-2095-405e-921b-05fa3ff307fe",
+                  expires: Date.now() + 60000,
+                  target,
+                  policy: report.policy,
+                  identity: action === "logs-replaced" ? "d".repeat(64) : identity,
+                },
+              }),
+            );
+          return;
+        }
         if (result) {
           events.push(result.ok ? "ok" : "rejected");
           res.end('{"job":null}');
@@ -95,7 +117,8 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
             url,
             token: key,
             platform,
-            changes: action !== "restart-disabled",
+            changes: action !== "restart-disabled" && !action.startsWith("logs"),
+            logViewer: action === "logs" || action === "logs-replaced",
             targets: target === "server" ? [] : [target.startsWith("sm-") ? "media" : target],
             diagnostics: action !== "diagnostics-disabled",
             images: ["nginx:1.27"],
@@ -123,6 +146,7 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
           "docker",
           `case "$1 $2" in
           "version --format") echo 28.0.1;;
+          "logs --timestamps") echo "$*" >> "$EVENTS"; echo "app ready"; echo "password=hidden"; echo "a warning" >&2;;
           "container ls")
             if [[ -s "$EVENTS" && "$*" == *"label=io.shipmate.managed=${label}"* ]]; then
               echo 'sm-preview ${identity}'
@@ -167,7 +191,12 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
           });
           expect(JSON.stringify(reports)).not.toContain("omit-me");
         } else expect(reports[0]?.array).toBeUndefined();
-        expect(events).toEqual([expected ? "ok" : "rejected"]);
+        if (action.startsWith("logs")) {
+          expect(events).toEqual(
+            expected ? ["ok", "app ready\n[sensitive line hidden]\na warning\n"] : ["rejected", ""],
+          );
+          expect(JSON.stringify(reports)).not.toMatch(/app ready|password|a warning/);
+        } else expect(events).toEqual([expected ? "ok" : "rejected"]);
         if (expected) expect(commands).toContain(expected);
         else expect(commands).toBe("");
         if (action === "launch") {

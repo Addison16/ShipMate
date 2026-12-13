@@ -42,7 +42,7 @@ Its standing orders are its `CREW.md`, which you can read and edit on its page u
 
 ### Full access
 
-**[Server management](server-management.md) is separate.** Each server starts off for every
+**[Connect a server](server-management.md#connect-with-the-wizard)** using the host terminal, then [check what the agent can see](server-management.md#3-verify-isolation-before-allowing-changes). Each server starts off for every
 agent. Only the owner can grant access from the agent's Settings. Full access never enables
 these tools or skips approval for a chat request. The owner can separately enable
 [alerts, investigation and limited automatic recovery](server-management.md#monitoring-and-automatic-recovery)

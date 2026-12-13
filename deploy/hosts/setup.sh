@@ -19,8 +19,10 @@ IFS= read -rs code
 printf '\n'
 [[ $code =~ ^[a-f0-9]{32}$ ]] || fail "Copy the one-time code and try again."
 setup_request() {
+  local method=$1
+  shift
   curl -qfsS --noproxy '*' --connect-timeout 5 --max-time 20 --max-filesize 16384 \
-    --request "$1" --header @<(printf 'Authorization: Bearer %s.%s\n' "$id" "$code") \
+    --request "$method" "$@" --header @<(printf 'Authorization: Bearer %s.%s\n' "$id" "$code") \
     --write-out '\n%{http_code}' "$url/api/host-connector/setup" |
     jq -ecs 'select(length==2 and .[1]==200) | .[0]'
 }
@@ -81,13 +83,58 @@ fi
 # credential so a failed host check never creates a permanent server entry.
 jq -e --arg keyfile "$dir/unraid.key" --arg disk "$disk" '
   {url,platform,targets,changes,images:[],diagnostics:false,token:("0"*64)} +
+  (if .logViewer then {logViewer:true} else {} end) +
   (if .apiUrl then {unraidApi:{url:.apiUrl,keyFile:$keyfile,array:false}} else {disk:$disk} end)
 ' <<<"$plan" >connector.json
+# Only the explicit discovery option shares names. No images, environment
+# variables, mounts, IDs, or credentials are included in the selection list.
+discover_names() (
+  if [[ -n $api ]]; then
+    config=./connector.json
+    source ./unraid-api.sh
+    hash_text() { sha256sum | cut -d ' ' -f 1; }
+    native_init
+    native_graphql 'query ShipmateContainers { docker { containers { names } } }' '{}' 10 |
+      jq -er '.docker.containers | arrays | map(.names[0] | ltrimstr("/"))'
+  else
+    [[ $platform == unraid || $platform == docker ]] || return 1
+    unset DOCKER_HOST
+    export DOCKER_CONTEXT=default
+    timeout 20 docker container ls -a --format '{{.Names}}' | jq -Rsc 'split("\n") | map(select(length>0))'
+  fi
+)
+if jq -e '.discover == true' <<<"$plan" >/dev/null; then
+  names=$(discover_names) || fail "Cannot list containers. Check Docker access or the Unraid key's Docker read permission."
+  inventory=$(jq -ce '{containers:map(select(test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")))|unique} |
+    select((.containers|length)<=1000)' <<<"$names") || fail "Use manual names for more than 1000 containers."
+  setup_request POST --header 'Content-Type: application/json' --data-binary @- <<<"$inventory" |
+    jq -e '.ok==true' >/dev/null || fail "Cannot send names. Reopen setup in Shipmate."
+  printf 'Return to Shipmate to confirm which containers to include. Leave this terminal open.\n'
+  while :; do
+    sleep 2
+    chosen=$(setup_request GET) || fail "Selection unavailable. Check the connection and code expiry."
+    if jq -e '.discover == false' <<<"$chosen" >/dev/null; then break; fi
+  done
+  # Only names from this exact snapshot may enter the local configuration.
+  jq -e --argjson selected "$chosen" --argjson available "$inventory" '
+    select(($selected.targets | type=="array" and length<=80) and
+      (($selected.targets - $available.containers)|length)==0 and
+      (.changes==false or ($selected.targets|length)>0)) |
+    .targets=$selected.targets | if (.targets|length)==0 then del(.logViewer) else . end' connector.json >.next || fail "Invalid selection."
+  mv -- .next connector.json
+  plan=$chosen
+  unset inventory names chosen
+fi
 printf 'Checking %s on %s…\n' "$name" "$platform"
 report=$(bash ./shipmate-host.sh ./connector.json --check) || fail "Check the platform, version and local permissions."
 missing=$(jq -r --argjson plan "$plan" '($plan.targets - [.targets[].name]) | join(", ")' <<<"$report")
 [[ -z $missing ]] || fail "Could not find $missing. Check spelling and access, or go back and change the selection."
 jq -r '"Detected \(.platform) \(.version) · \(.targets|length) workloads", (.targets[] | "  \(.name) · \(.state)")' <<<"$report"
+if jq -e '.logViewer==true' connector.json >/dev/null; then
+  printf 'Allow the Shipmate owner to request recent Docker logs for these containers? Logs may contain secrets. Type logs to allow: '
+  IFS= read -r answer
+  [[ $answer == logs ]] || fail "Go back and turn off on-demand logs to continue without sharing logs."
+fi
 if jq -e '.changes' <<<"$report" >/dev/null; then
   printf 'Allow approved actions on the listed workloads? Type allow to continue: '
   IFS= read -r answer

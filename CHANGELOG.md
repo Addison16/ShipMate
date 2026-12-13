@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **[Server dashboard](docs/server-management.md#server-charts-and-container-controls).** Host-only setup skips names. Docker discovery offers a one-time checklist. Add workloads and update local connectors after pairing. Review recent charts, request logs and confirm documented Docker actions from the dashboard. Discord alerts and read-only folders with temporary download links start off.
+
 - **[Guided server connection](docs/server-management.md#connect-with-the-wizard).** Connect directly
   from Servers or an agent’s settings. The wizard checks the host, installs the matching connector
   using a one-time code and verifies the first live report. All agent access starts off.

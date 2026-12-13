@@ -6,6 +6,9 @@ export interface HostSetup {
   url: string;
   targets: string[];
   changes: boolean;
+  /** Request a one-time list of names for owner selection before activation. */
+  discover?: boolean | undefined;
+  logViewer?: boolean | undefined;
   apiUrl?: string | undefined;
 }
 
@@ -18,6 +21,8 @@ export interface SetupTicket {
 
 export interface SetupProgress {
   pending: boolean;
+  containers?: string[];
+  selected?: string[];
   host: HostDto | null;
 }
 
@@ -50,6 +55,16 @@ export function setupProblem(input: HostSetup) {
       !validConnectorUrl(input.apiUrl.slice(0, -8)))
   )
     return "Enter the Unraid HTTPS address, such as https://tower.example.com.";
+  if (input.logViewer && (input.apiUrl || !["unraid", "docker"].includes(input.platform)))
+    return "On-demand logs require a local Docker connector.";
+  if (input.discover) {
+    if (input.platform !== "docker" && input.platform !== "unraid")
+      return "Container discovery requires Docker or Unraid.";
+    if (input.targets.length) return "Choose discovery or manual names, not both.";
+    // No pairing can be redeemed until the owner confirms a concrete list,
+    // which is checked again below with discovery disabled.
+    return null;
+  }
   if (input.targets.length > 80) return "Select up to 80 workloads.";
   if (new Set(input.targets).size !== input.targets.length) return "List each workload only once.";
   const pattern =
@@ -64,6 +79,8 @@ export function setupProblem(input: HostSetup) {
       : input.platform === "truenas"
         ? "Use exact app IDs with lowercase letters, numbers and hyphens."
         : "Use exact container names separated by commas. Wildcards and spaces inside names are unsupported.";
+  if (input.logViewer && !input.targets.length)
+    return "Choose at least one container or turn off on-demand logs.";
   if (input.changes && !input.targets.length)
     return "Choose at least one workload before allowing changes.";
   return null;

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
@@ -20,6 +20,15 @@ const Env = z.object({
   SHIPMATE_TRUST_PROXY: z.string().default("loopback,linklocal,uniquelocal"),
   DATABASE_URL: z.string().min(1),
   SHIPMATE_DATA_DIR: z.string().default("/data"),
+  /** Dedicated read-only mounts, one direct child per paired server. */
+  SHIPMATE_FILE_ROOT: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z
+      .string()
+      .refine((p) => isAbsolute(p) && !p.includes("\0") && !p.split("/").includes(".."))
+      .transform((p) => resolve(p))
+      .optional(),
+  ),
   SHIPMATE_SECRET: z.string().optional(),
   WEB_DIST: z.string().optional(),
   /** Where the starter crew templates live; the image sets /app/templates. */

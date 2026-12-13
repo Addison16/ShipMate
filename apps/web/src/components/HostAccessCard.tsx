@@ -168,6 +168,7 @@ export function HostAccessCard({ slug }: { slug: string }) {
       {adding && (
         <ServerWizard
           slug={slug}
+          existing={servers.data?.hosts.map((host) => host.name) ?? []}
           onClose={() => {
             setAdding(false);
             void servers.reload();

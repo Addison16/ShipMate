@@ -79,6 +79,89 @@ describe.skipIf(!TEST_DATABASE_URL)("guided host setup", () => {
       expect((await create(bad)).statusCode).toBe(400);
     }
   });
+  it("keeps blank host status read-only and waits for the owner to confirm discovery", async () => {
+    const request = (t: SetupTicket, containers: string[]) =>
+      app.inject({
+        method: "POST",
+        url: HOST_SETUP,
+        headers: { authorization: `Bearer ${t.id}.${t.code}` },
+        payload: { containers },
+      });
+    const choose = (t: SetupTicket, targets: string[], session = cookie) =>
+      app.inject({
+        method: "PUT",
+        url: `${path}/${t.id}/targets`,
+        headers: { cookie: session },
+        payload: { targets },
+      });
+    for (const platform of ["unraid", "docker", "truenas", "proxmox"]) {
+      const hostOnly = (
+        await create({ platform, targets: [], name: platform })
+      ).json<SetupTicket>();
+      expect(hostOnly.command).toContain(HOST_INSTALLER);
+      expect((await request(hostOnly, ["hidden"])).statusCode).toBe(409);
+      expect((await redeem(hostOnly, "GET")).json()).toMatchObject({ targets: [], changes: false });
+    }
+    for (const invalid of [{ platform: "proxmox", targets: [] }, { targets: ["web"] }]) {
+      expect((await create({ ...invalid, discover: true })).statusCode).toBe(400);
+    }
+    const t = (await create({ targets: [], discover: true, changes: true })).json<SetupTicket>();
+    expect((await redeem(t)).statusCode).toBe(409);
+    expect((await choose(t, ["web"])).statusCode).toBe(409);
+    expect((await request({ ...t, code: "c".repeat(32) }, ["web"])).statusCode).toBe(401);
+    expect((await request(t, ["--all"])).statusCode).toBe(400);
+    expect((await request(t, ["web", "Media", "web"])).statusCode).toBe(200);
+    expect((await request(t, ["other"])).statusCode).toBe(409);
+    expect((await status(t.id)).json()).toMatchObject({ containers: ["Media", "web"], host: null });
+    expect((await redeem(t)).statusCode).toBe(409);
+    expect((await choose(t, ["web"], admin)).statusCode).toBe(403);
+    const other = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "owner@example.com", password: "correct horse" },
+    });
+    const session = String(other.headers["set-cookie"]).split(";")[0] ?? "";
+    expect((await choose(t, ["web"], session)).statusCode).toBe(403);
+    expect(
+      (
+        await app.inject({ method: "GET", url: `${path}/${t.id}`, headers: { cookie: session } })
+      ).json(),
+    ).toEqual({ pending: true, host: null });
+    for (const names of [[], ["other"], ["media"], ["web", "web"]])
+      expect((await choose(t, names)).statusCode).toBe(400);
+    expect((await choose(t, ["Media"])).statusCode).toBe(200);
+    expect((await status(t.id)).json()).toEqual({ pending: true, host: null, selected: ["Media"] });
+    expect((await choose(t, ["web"])).statusCode).toBe(409);
+    expect((await redeem(t, "GET")).json()).toMatchObject({
+      discover: false,
+      targets: ["Media"],
+      changes: true,
+    });
+    expect((await redeem(t)).statusCode).toBe(200);
+    expect((await status(t.id)).json()).toMatchObject({ host: { access: "off" } });
+    await app.inject({ method: "DELETE", url: `/api/hosts/${t.id}`, headers: { cookie } });
+    expect((await create({ targets: [], logViewer: true })).statusCode).toBe(400);
+    expect(
+      (
+        await create({
+          platform: "unraid",
+          apiUrl: "https://tower.example.com/graphql",
+          logViewer: true,
+        })
+      ).statusCode,
+    ).toBe(400);
+    const empty = (
+      await create({ targets: [], discover: true, logViewer: true })
+    ).json<SetupTicket>();
+    expect((await request(empty, [])).statusCode).toBe(200);
+    expect((await choose(empty, [])).statusCode).toBe(200);
+    expect((await redeem(empty, "GET")).json()).not.toHaveProperty("logViewer");
+    expect((await redeem(empty, "GET")).json()).toMatchObject({
+      discover: false,
+      targets: [],
+      changes: false,
+    });
+  });
   it("pins the secret-free release bundle and allows cancellation, expiry and one redemption", async () => {
     const r = await create({
       name: "tower",
@@ -92,6 +175,11 @@ describe.skipIf(!TEST_DATABASE_URL)("guided host setup", () => {
     expect(download.statusCode).toBe(200);
     expect(download.body).toContain("native_snapshot()");
     expect(download.body).not.toContain(ticket.code);
+    const runner = await app.inject({ method: "GET", url: `${HOST_INSTALLER}?file=host` });
+    expect(runner.statusCode).toBe(200);
+    expect(runner.body).toContain("read_logs()");
+    expect(download.body).toContain(runner.body.trimEnd());
+    expect(runner.body).not.toContain(ticket.code);
     expect(ticket.command).toContain(createHash("sha256").update(download.body).digest("hex"));
     expect(ticket.command).not.toContain(ticket.code);
     expect((await redeem({ ...ticket, code: "b".repeat(32) })).statusCode).toBe(401);
@@ -122,6 +210,78 @@ describe.skipIf(!TEST_DATABASE_URL)("guided host setup", () => {
     expect(state.body).not.toContain(token);
     expect((await create()).statusCode).toBe(409);
   });
+  it.skipIf(!available)(
+    "discovers running and stopped Docker names and stores only the chosen workload",
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), "shipmate-selection-"));
+      const ticket = (
+        await create({ name: "containers", targets: [], discover: true })
+      ).json<SetupTicket>();
+      const dir = join(home, `.shipmate-containers-${ticket.id.slice(0, 8)}`);
+      let pid = 0;
+      let output = "";
+      writeFileSync(
+        join(home, "docker"),
+        `#!/bin/bash
+if [[ $1 == version ]]; then echo 28.0.1; fi
+if [[ $2 == ls && $3 == -a && $5 == '{{.Names}}' ]]; then printf 'media\\nstopped\\n'; fi
+if [[ $2 == inspect && $5 == stopped ]]; then echo '/stopped ${"e".repeat(64)} exited none 0 0 false demo:1 {}'; fi
+`,
+        { mode: 0o700 },
+      );
+      const child = spawn("bash", ["-c", ticket.command], {
+        env: { ...process.env, HOME: home, PATH: `${home}:${process.env.PATH}` },
+      });
+      child.stdout.on("data", (d) => {
+        output += d;
+      });
+      child.stderr.on("data", (d) => {
+        output += d;
+      });
+      const done = new Promise((resolve) => child.on("close", resolve));
+      child.stdin.end(`${ticket.code}\n`);
+      try {
+        await vi.waitFor(
+          async () =>
+            expect((await status(ticket.id)).json().containers, output).toEqual([
+              "media",
+              "stopped",
+            ]),
+          { timeout: 6000 },
+        );
+        const result = await app.inject({
+          method: "PUT",
+          url: `${path}/${ticket.id}/targets`,
+          headers: { cookie },
+          payload: { targets: ["stopped"] },
+        });
+        expect(result.statusCode).toBe(200);
+        const exit = await done;
+        pid = Number(/PID (\d+)/.exec(output)?.[1]);
+        expect(exit, output).toBe(0);
+        expect(pid).toBeGreaterThan(1);
+        expect(output).not.toContain(ticket.code);
+        expect(output).not.toContain("media");
+        expect(JSON.parse(readFileSync(join(dir, "connector.json"), "utf8"))).toMatchObject({
+          targets: ["stopped"],
+          changes: false,
+        });
+        await vi.waitFor(
+          async () =>
+            expect((await status(ticket.id)).json().host).toMatchObject({
+              online: true,
+              targets: ["stopped"],
+              access: "off",
+            }),
+          { timeout: 5000 },
+        );
+      } finally {
+        if (pid > 1) process.kill(pid);
+        await app.inject({ method: "DELETE", url: `${path}/${ticket.id}`, headers: { cookie } });
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
   it.skipIf(!available)(
     "asks for private Unraid storage and explicit permission before activation",
     async () => {

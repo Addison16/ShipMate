@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AppearanceProvider } from "./appearance.js";
 import { AuthProvider, useAuth } from "./auth.js";
+import { downloadToken, SharedDownload } from "./components/ServerFiles.js";
 import { Shell } from "./components/Shell.js";
 import { Button } from "./components/ui.js";
 import { hostedAppUrl, signInAppSlug } from "./lib/hosted-apps.js";
@@ -13,8 +14,10 @@ import { useRoute } from "./router.js";
 
 function Gate() {
   const { loading, error, user, setupRequired, onboarding, refresh } = useAuth();
-  // A shared chat's link opens for anyone, signed in or not.
+  // File and chat links can open before sign-in.
   useRoute();
+  const file = downloadToken(window.location.hash);
+  if (file) return <SharedDownload token={file} />;
   const shared = sharedToken(window.location.hash);
   if (shared) return <SharedChatPage token={shared} />;
   if (loading) {

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { HostAccessCard } from "../components/HostAccessCard.js";
 import { ServerInstructions } from "../components/ServerHelp.js";
+import { ContainerSelection, ServerScope } from "../components/ServerScope.js";
 import { ServersPage } from "./Servers.js";
 
 let hosts: ServerDetail[] = [];
@@ -60,6 +61,29 @@ function render(...list: ServerDetail[]) {
 }
 
 describe("Servers dashboard", () => {
+  it("offers a distinct host-only path and an opt-in Docker inventory", () => {
+    for (const platform of ["docker", "unraid", "proxmox", "truenas"] as const) {
+      const html = renderToStaticMarkup(
+        <ServerScope platform={platform} scope="host" select={() => {}} />,
+      );
+      expect(html).toMatch(/<input[^>]*aria-label="Host status only"[^>]* checked=""/);
+      expect(html.includes("Find containers automatically")).toBe(
+        ["unraid", "docker"].includes(platform),
+      );
+    }
+    const list = renderToStaticMarkup(
+      <ContainerSelection
+        containers={["one", "two"]}
+        busy={false}
+        changes={false}
+        confirm={() => {}}
+      />,
+    );
+    expect(list).not.toContain("checked");
+    expect(list).toContain("0 of 2 selected");
+    expect(list).toContain("Select all");
+    expect(list).toContain("Continue with host status only");
+  });
   it("offers in-app help before and after pairing, offline and in agent settings", () => {
     const empty = render();
     const settings = renderToStaticMarkup(<HostAccessCard slug="captain" />);

@@ -1,0 +1,1 @@
+ALTER TABLE "providers" ADD COLUMN "app_agent_limits" jsonb DEFAULT '{}'::jsonb NOT NULL;

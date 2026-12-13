@@ -230,6 +230,10 @@ export interface ProviderDto {
   maxOutput: number | null;
   /** Self-hosted kinds: longest reply per model id as Shipmate asks for it. */
   modelMaxOutputs: Record<string, number>;
+  /** Per local model. Missing means off. A limit of 1 runs sequentially. */
+  appAgentLimits?: Record<string, number>;
+  /** Known inference slots, when the engine reports them. */
+  modelSlots?: Record<string, number>;
   /** Self-hosted kinds: whether the models can see photos as the owner set it; null = the server's. */
   vision: boolean | null;
   /** Self-hosted kinds: per model id, whether the server said it can see images. */
@@ -261,6 +265,8 @@ export interface UpdateProviderRequest {
   contextWindow?: number | null;
   /** Longest reply in tokens; null removes the owner limit. */
   maxOutput?: number | null;
+  /** Update a single self-hosted model. Zero disables automatic app agents. */
+  appAgents?: { model: string; limit: number };
   /** Whether the models can see photos; null goes back to what the server says. */
   vision?: boolean | null;
 }

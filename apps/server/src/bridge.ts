@@ -91,6 +91,7 @@ import {
 } from "drizzle-orm";
 import { accessSummary } from "./access-summary.js";
 import { HttpError, type UserRow } from "./auth.js";
+import { type AgentPhase, AppAgentQueue, buildWithAgents } from "./chat/app-agents.js";
 import { AppBundleError, bundleApp } from "./chat/app-bundle.js";
 import { appProblem, replyApps } from "./chat/app-check.js";
 import {
@@ -390,6 +391,7 @@ export class Bridge {
   /** Chats that stopped being a group since start: conversation id → the starter. */
   #ungrouped = new Map<string, string>();
   #runs = new Map<string, Run>();
+  #appAgents = new AppAgentQueue();
   /** Per conversation, the turn in progress as a page that opens now should show it. */
   #live = new Map<string, LiveTurn>();
   #watches: WatchService | undefined;
@@ -2270,9 +2272,12 @@ export class Bridge {
       },
     };
 
+    let managedApp = false;
     let helpersStarted = 0;
     const helper: HelperHost = {
       run: async (task, signal) => {
+        if (managedApp)
+          throw new Error("No additional helpers for this app. Finish integration directly.");
         if (!folder.manifest.helpers) throw new Error("helper agents are off for this crew member");
         if (++helpersStarted > MAX_HELPERS_PER_TURN) {
           throw new Error(
@@ -3082,6 +3087,119 @@ export class Bridge {
         if (t) final = t;
       }
     });
+    const appTeam = async () => {
+      const request = options.request;
+      if (
+        !brief ||
+        !request ||
+        run.aborted ||
+        this.#closing ||
+        this.#groups.has(conv.id) ||
+        !this.deps.providers.isSelfHosted(active.provider)
+      )
+        return;
+      const intent = appIntent(request);
+      if (!intent?.build || intent.reuse) return;
+      if (
+        /\b(?:(?:no|without|do not use|don['’]t use) (?:sub[- ]?agents?|helpers?)|work alone)\b/i.test(
+          request,
+        )
+      ) {
+        managedApp = true;
+        return;
+      }
+      const limit = this.deps.providers.appAgentLimit(active);
+      if (!limit) return;
+      managedApp = true;
+      const progress = (toolName: AgentPhase, summary: string) => {
+        const event = {
+          type: "tool",
+          toolCallId: randomUUID(),
+          toolName,
+          conversationId: conv.id,
+          streamId: stream.id,
+        } as const;
+        this.emit(user.id, { ...event, phase: "start", summary });
+        return (summary: string, isError = false) => {
+          stream.passes ??= [];
+          stream.passes.push({ toolName, summary, isError });
+          this.emit(user.id, { ...event, phase: "end", summary, isError });
+        };
+      };
+      if (
+        !folder.manifest.helpers ||
+        !(await allowed("helper", { task: "Draft app features", limit }))
+      ) {
+        progress(
+          "app_team",
+          "Checking helper permissions",
+        )("Crew helper agents are disabled. Building with the lead agent.");
+        return;
+      }
+      const controller = run.assistance ?? new AbortController();
+      const temporary = !run.assistance;
+      run.assistance = controller;
+      const { signal } = controller;
+      const notes = brief.notes;
+      const level = session.session.thinkingLevel;
+      try {
+        const drafts = await this.#appAgents.run(
+          JSON.stringify([active.provider, active.id]),
+          signal,
+          () =>
+            buildWithAgents(request, notes, {
+              limit,
+              slots: this.deps.providers.localCapabilities(active).slots,
+              signal,
+              contextWindow: active.contextWindow,
+              progress,
+              complete: async (systemPrompt, content) => {
+                await Promise.all(run.writes);
+                await this.#checkCap(user, slug);
+                if (
+                  signal.aborted ||
+                  run.aborted ||
+                  this.#closing ||
+                  this.#groups.has(conv.id) ||
+                  this.deps.providers.appAgentLimit(active) !== limit
+                )
+                  throw new Error("Stopped");
+                const start = performance.now();
+                const response = await this.deps.providers.runtime.completeSimple(
+                  active,
+                  {
+                    systemPrompt,
+                    messages: [{ role: "user", content, timestamp: Date.now() }],
+                  },
+                  {
+                    ...(level === "off" ? {} : { reasoning: level }),
+                    signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+                    maxRetries: 0,
+                  },
+                );
+                this.#recordUsage(
+                  run,
+                  { userId: user.id, crewMemberId: crewRow.id, conversationId: conv.id },
+                  active,
+                  response.usage,
+                  performance.now() - start,
+                );
+                if (
+                  response.stopReason !== "stop" ||
+                  response.content.some((c) => c.type === "toolCall")
+                )
+                  throw new Error(response.errorMessage || "Incomplete draft");
+                return textOf(response);
+              },
+            }),
+        );
+        if (drafts) hint = [hint, drafts].filter(Boolean).join("\n");
+        await Promise.all(run.writes);
+        if (!run.aborted) await this.#checkCap(user, slug);
+      } finally {
+        if (temporary && run.assistance === controller) delete run.assistance;
+      }
+    };
     let cut: { content: string; detail: string } | undefined;
     try {
       const guide = await researchApp(allowed, active, local);
@@ -3131,6 +3249,7 @@ export class Bridge {
           if (this.#groups.has(conv.id)) turn.topic = undefined;
         }
         const plan = await turn.plan();
+        await appTeam();
         await Promise.all(run.writes);
         if (run.aborted || this.#closing) return "";
         await this.#checkCap(user, slug);
@@ -3204,7 +3323,9 @@ export class Bridge {
           },
         });
       } else {
+        await appTeam();
         if (run.aborted || this.#closing) return "";
+        requestedAt = performance.now();
         waiting();
         await session.prompt(
           prompt,

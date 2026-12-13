@@ -17,7 +17,7 @@ import {
   SELF_HOSTED_KINDS,
   type SecretVault,
 } from "@shipmate/providers";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { HttpError } from "../auth.js";
 import { ChatGptService } from "./chatgpt.js";
 
@@ -34,6 +34,12 @@ export class ProviderService {
   private readonly capabilities = new Map<string, Record<string, LocalCapabilities>>();
   localCapabilities(model: Model<Api>): LocalCapabilities {
     return this.capabilities.get(model.provider)?.[model.id] ?? {};
+  }
+  #agentLimits = new Map<string, Record<string, number>>();
+  appAgentLimit(model: Model<Api>): number {
+    const limits = this.#agentLimits.get(model.provider);
+    const limit = limits && Object.hasOwn(limits, model.id) ? limits[model.id] : 0;
+    return limit && Number.isInteger(limit) && limit > 0 && limit <= 6 ? limit : 0;
   }
   #selfHosted = new Set<string>();
   #configured = new Set<string>();
@@ -65,7 +71,7 @@ export class ProviderService {
 
   async list(): Promise<ProviderDto[]> {
     const rows = await this.db.select().from(providers).orderBy(providers.createdAt);
-    return rows.map(toDto);
+    return rows.map((row) => this.#providerDto(row));
   }
 
   async create(input: {
@@ -118,6 +124,7 @@ export class ProviderService {
       models?: string[] | undefined;
       contextWindow?: number | null | undefined;
       maxOutput?: number | null | undefined;
+      appAgents?: { model: string; limit: number } | undefined;
       vision?: boolean | null | undefined;
     },
   ): Promise<ProviderDto> {
@@ -138,8 +145,30 @@ export class ProviderService {
     if (patch.vision !== undefined && SELF_HOSTED_KINDS.includes(row.kind)) {
       values.vision = patch.vision;
     }
-    if (Object.keys(values).length) {
-      await this.db.update(providers).set(values).where(eq(providers.id, id));
+    const agents = patch.appAgents;
+    if (
+      agents &&
+      (!SELF_HOSTED_KINDS.includes(row.kind) ||
+        !(values.models ?? row.models).includes(agents.model))
+    ) {
+      throw new HttpError(400, "Choose a model on this local server.");
+    }
+    if (Object.keys(values).length || agents) {
+      // Update one key in SQL so simultaneous changes to other models survive.
+      await this.db
+        .update(providers)
+        .set({
+          ...values,
+          ...(agents
+            ? {
+                appAgentLimits:
+                  agents.limit === 0
+                    ? sql`${providers.appAgentLimits} - ${agents.model}::text`
+                    : sql`${providers.appAgentLimits} || ${JSON.stringify({ [agents.model]: agents.limit })}::jsonb`,
+              }
+            : {}),
+        })
+        .where(eq(providers.id, id));
     }
     if (patch.apiKey !== undefined) {
       if (patch.apiKey === "") await this.#clearKey(id);
@@ -238,6 +267,7 @@ export class ProviderService {
         contextWindow: r.contextWindow,
         modelContexts: r.modelContexts,
         maxOutput: r.maxOutput,
+        appAgentLimits: r.appAgentLimits,
         vision: r.vision,
         modelVision: r.modelVision,
       });
@@ -257,6 +287,12 @@ export class ProviderService {
         .map((r) => piProviderId(r))
         .filter((id): id is string => Boolean(id)),
     ]);
+    this.#agentLimits.clear();
+    for (const r of records) {
+      const pid = piProviderId(r);
+      if (pid && r.enabled && SELF_HOSTED_KINDS.includes(r.kind) && r.appAgentLimits)
+        this.#agentLimits.set(pid, r.appAgentLimits);
+    }
     this.#selfHosted = new Set(
       records
         .filter((r) => SELF_HOSTED_KINDS.includes(r.kind))
@@ -335,7 +371,21 @@ export class ProviderService {
   }
 
   async #dto(id: string): Promise<ProviderDto> {
-    return toDto(await this.#row(id));
+    return this.#providerDto(await this.#row(id));
+  }
+
+  #providerDto(row: ProviderRow): ProviderDto {
+    const caps = this.capabilities.get(piProviderId(row) ?? "");
+    return {
+      ...toDto(row),
+      appAgentLimits: row.appAgentLimits,
+      modelSlots: Object.fromEntries(
+        row.models.flatMap((id) => {
+          const slots = caps?.[id]?.slots;
+          return slots ? [[id, slots]] : [];
+        }),
+      ),
+    };
   }
 
   async #row(id: string): Promise<ProviderRow> {

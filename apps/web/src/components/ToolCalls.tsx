@@ -6,6 +6,9 @@ const passLabels = new Map([
   ["local_plan", "Plan"],
   ["app_research", "Research plan"],
   ["app_notes", "Design notes"],
+  ["app_team", "App agents"],
+  ["app_base", "Base app"],
+  ["app_feature", "Feature agent"],
   ["app_check", "App check"],
   ["app_repair", "Repair"],
   ["publish_app", "App build"],
@@ -37,7 +40,11 @@ export function ToolCalls({ tools }: { tools: ToolChip[] }) {
   const id = useId();
   const cutoff = Math.max(0, tools.length - 2);
   const visible = (tool: ToolChip, i: number) =>
-    i >= cutoff || tool.running || tool.name === "app_notes" || tool.name === "app_research";
+    i >= cutoff ||
+    tool.running ||
+    tool.name === "app_team" ||
+    tool.name === "app_notes" ||
+    tool.name === "app_research";
   const earlier = tools.filter((tool, i) => !visible(tool, i));
   const recent = tools.filter(visible);
   const failures = earlier.filter((tool) => tool.isError).length;

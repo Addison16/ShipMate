@@ -111,7 +111,7 @@ export function appBuildRequest(request: string): boolean {
     )
   )
     return false;
-  return /\b(?:make|build|create|code|develop|design|write|implement|update|change|improve|fix|repair|debug|add|finish|revise|rebuild|want|need|give me|would like|i['’]d like)\b[^.!?\n]{0,160}\b(?:app|application|game|calculator|tracker|quiz|dashboard|simulator|simulation|tycoon|interactive (?:chart|page)|web ?app|platformer|tic[- ]tac[- ]toe)\b/i.test(
+  return /\b(?:make|build|create|code|develop|design|write|implement|update|change|improve|fix|repair|debug|add|finish|revise|rebuild|want|need|give me|would like|i['’]d like)\b[^.!?\n]{0,160}\b(?:app|application|game|calculator|tracker|quiz|dashboard|simulator|simulation|tycoon|interactive (?:chart|page)|landing page|web ?(?:app|page)|platformer|tic[- ]tac[- ]toe)\b/i.test(
     text,
   );
 }

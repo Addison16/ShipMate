@@ -44,7 +44,9 @@ Its standing orders are its `CREW.md`, which you can read and edit on its page u
 
 **[Server management](server-management.md) is separate.** Each server starts off for every
 agent. Only the owner can grant access from the agent's Settings. Full access never enables
-these tools or skips approval for a server change.
+these tools or skips approval for a chat request. The owner can separately enable
+[alerts, investigation and limited automatic recovery](server-management.md#monitoring-and-automatic-recovery)
+for individual agents. An automatic start also needs local authorization on the connector.
 
 
 The Assistant sets everyone else up, so it starts with **full access** (new installs, and

@@ -28,6 +28,8 @@ export type IconName =
   | "crew"
   | "skills"
   | "mcp"
+  | "refresh"
+  | "servers"
   | "providers"
   | "cost"
   | "audit"
@@ -97,6 +99,15 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M9 3v4M15 3v4M6 7h12v3a6 6 0 0 1-12 0V7z" />
       <path d="M12 16v5" />
+    </>
+  ),
+  refresh: (
+    <path d="M20 10a8.2 8.2 0 0 0-14-3l-2 3m0-6v6h6m-6 4a8.2 8.2 0 0 0 14 3l2-3m0 6v-6h-6" />
+  ),
+  servers: (
+    <>
+      <rect x="3" y="3.5" width="18" height="12" rx="2" />
+      <path d="M6 9.5h3l1.8-3 2.3 6 1.7-3H18M12 15.5v5M5 20.5h14" />
     </>
   ),
   // Stacked servers.

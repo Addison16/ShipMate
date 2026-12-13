@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 import { useThemeText, useThemeWords, useUpdateAppearance } from "../appearance.js";
 import { ApprovalsProvider } from "../approvals.js";
 import { isAdmin, useAuth, useUser } from "../auth.js";
@@ -44,7 +44,11 @@ import { SettingsLayout } from "./SettingsLayout.js";
 import { Toasts } from "./Toasts.js";
 import { TopBarSlot } from "./TopBar.js";
 import { UpdateNotice, useUpdateNotice } from "./UpdateNotice.js";
-import { cx, focusRing } from "./ui.js";
+import { cx, focusRing, Loading, Page } from "./ui.js";
+
+const ServersPage = lazy(async () => ({
+  default: (await import("../pages/Servers.js")).ServersPage,
+}));
 
 function SocketDot() {
   const state = useSocketState();
@@ -261,6 +265,22 @@ export function Shell() {
       break;
     case "crew":
       page = <CrewPage slug={route[1] ?? null} />;
+      break;
+    case "servers":
+      page =
+        user.role === "owner" ? (
+          <Suspense
+            fallback={
+              <Page wide>
+                <Loading label="Loading servers…" />
+              </Page>
+            }
+          >
+            <ServersPage />
+          </Suspense>
+        ) : (
+          <NotFound />
+        );
       break;
     case "lists":
       page = <ListsPage listId={route[1] ?? null} />;

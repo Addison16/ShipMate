@@ -1,0 +1,162 @@
+import type { ServerDetail } from "@shipmate/core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { HostAccessCard } from "../components/HostAccessCard.js";
+import { ServerInstructions } from "../components/ServerHelp.js";
+import { ServersPage } from "./Servers.js";
+
+let hosts: ServerDetail[] = [];
+let pending: unknown[] = [];
+vi.mock("../approvals.js", () => ({ useApprovals: () => ({ pending }) }));
+vi.mock("../lib/useResource.js", () => ({
+  useResource: () => ({ data: { hosts }, loading: false, error: null }),
+}));
+
+const host: ServerDetail = {
+  id: "tower-id",
+  name: "tower",
+  platform: "unraid",
+  version: "7.2.3",
+  native: false,
+  online: true,
+  lastSeen: "2026-12-13T00:00:00Z",
+  backups: true,
+  logAnalysis: true,
+  changes: true,
+  diagnostics: false,
+  autoRestart: [],
+  protectedTargets: [],
+  images: [],
+  notes: "",
+  targets: [{ name: "Bridge", state: "running", health: "unhealthy", rollback: "update" }],
+  agents: [
+    {
+      slug: "admin-agent",
+      name: "Server specialist",
+      access: "manage",
+      policy: { monitor: true, investigate: false, restartTargets: [] },
+    },
+  ],
+  availableMiB: 1024,
+  totalMiB: 8192,
+  diskUsedPercent: 62,
+  load: 1.1,
+  findings: [
+    {
+      code: "health",
+      severity: "critical",
+      target: "Bridge",
+      title: "Health check failed",
+      evidence: "Unhealthy workload",
+      advice: "Inspect the probe.",
+    },
+  ],
+  history: [{ at: "2026-12-13T00:00:00Z", kind: "recovery", summary: "Storage recovered" }],
+};
+
+function render(...list: ServerDetail[]) {
+  hosts = list;
+  return renderToStaticMarkup(<ServersPage />);
+}
+
+describe("Servers dashboard", () => {
+  it("offers in-app help before and after pairing, offline and in agent settings", () => {
+    const empty = render();
+    const settings = renderToStaticMarkup(<HostAccessCard slug="captain" />);
+    for (const html of [empty, settings, render(host), render({ ...host, online: false })]) {
+      expect(html).toContain('aria-haspopup="dialog"');
+      expect(html).toContain("Help</button>");
+      expect(html).toContain("Server help</h2>");
+      expect(html).not.toContain("Create a read-only connector");
+    }
+  });
+  it("bundles the help topics and shows the relevant local setup instructions", () => {
+    for (const [platform, native, instruction] of [
+      ["unraid", false, "local Docker tools"],
+      ["unraid", true, "unraid-api.sh"],
+      ["docker", false, "Linux Docker host"],
+      ["proxmox", false, "vm:101"],
+      ["truenas", false, "midclt"],
+    ] as const) {
+      const html = renderToStaticMarkup(<ServerInstructions platform={platform} native={native} />);
+      for (const text of [
+        "Connect a server",
+        "Agent access",
+        "Health and alerts",
+        "Apps and updates",
+        "Backups and rollback",
+        "Troubleshooting",
+        instruction,
+        "Inspect only",
+        "bash ./shipmate-host.sh ./connector.json --check",
+      ])
+        expect(html).toContain(text);
+      if (!native) expect(html).not.toContain("unraid-api.sh");
+    }
+  });
+  it("offers read-only onboarding before pairing", () => {
+    const html = render();
+    expect(html).toContain("Connect your first server");
+    expect(html).toContain("#/crew/captain/settings");
+    expect(html).not.toContain("Server Doctor");
+  });
+  it("links pending server changes to their original chat and excludes other approvals", () => {
+    pending = [
+      { id: "p1", conversationId: "c1", summary: "Restart Bridge", serverChange: {} },
+      { id: "p2", summary: "Other approval" },
+    ];
+    const html = render(host);
+    pending = [];
+    expect(html).toContain("#/bridge/c1");
+    expect(html).toContain("Restart Bridge");
+    expect(html).not.toContain("Other approval");
+  });
+  it("uses the reported metrics, evidence, history and exact workload names", () => {
+    const html = render(host);
+    for (const text of [
+      "88%",
+      "62%",
+      "1.10",
+      "Bridge",
+      "Health check failed",
+      "Inspect the probe.",
+      "Storage recovered",
+      "Copy recovery prompt",
+      "#/crew/admin-agent/settings",
+    ])
+      expect(html).toContain(text);
+    expect(html).not.toContain("NaN");
+  });
+  it("omits recovery prompts for protected or read-only workloads", () => {
+    for (const h of [
+      { ...host, protectedTargets: ["Bridge"] },
+      { ...host, changes: false },
+    ]) {
+      const html = render(h);
+      expect(html).not.toContain("Copy recovery prompt");
+      expect(html).toContain("Copy diagnosis prompt");
+    }
+  });
+  it("keeps stale readings and commands off the offline view", () => {
+    const html = render({ ...host, online: false });
+    expect(html).toContain("No recent report");
+    expect(html).toContain("Storage recovered");
+    for (const text of ["62%", "Server Doctor", "Copy recovery prompt", "Health check failed"])
+      expect(html).not.toContain(text);
+  });
+  it("distinguishes missing readings from zero and escapes stored notes", () => {
+    const html = render({
+      ...host,
+      native: true,
+      availableMiB: undefined,
+      totalMiB: undefined,
+      diskUsedPercent: undefined,
+      cpuPercent: 0,
+      notes: "<script>unsafe</script>",
+    });
+    expect(html).toContain("No reading");
+    expect(html).toContain(">0%</dd>");
+    expect(html).toContain("&lt;script&gt;unsafe");
+    expect(html).not.toContain("<script>unsafe");
+  });
+});

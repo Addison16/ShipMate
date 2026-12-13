@@ -37,7 +37,7 @@ import { geminiChoices, geminiCliApi } from "../lib/gemini-cli.js";
 import { memoryName } from "../lib/memory.js";
 import { CREW_DEFAULT, modelLabel } from "../lib/models.js";
 import { useModelResource, useResource } from "../lib/useResource.js";
-import { href, navigate } from "../router.js";
+import { href, navigate, useRoute } from "../router.js";
 import { useServerEvents } from "../ws.js";
 
 export function CrewPage({ slug }: { slug: string | null }) {
@@ -349,7 +349,8 @@ function CrewDetail({ slug }: { slug: string }) {
   const codex = useModelResource(() => codexCliApi.status().then((r) => r.codexCli));
   const cursor = useResource(() => cursorCliApi.status().then((r) => r.cursorCli));
   const gemini = useResource(() => geminiCliApi.status().then((r) => r.geminiCli));
-  const [tab, setTab] = useState<Tab>("persona");
+  const section = useRoute()[2];
+  const tab: Tab = section === "settings" || section === "memory" ? section : "persona";
   const [actionError, setActionError] = useState<string | null>(null);
   useServerEvents((ev) => {
     if (ev.type === "crew_changed") void detail.reload();
@@ -476,7 +477,11 @@ function CrewDetail({ slug }: { slug: string }) {
                 id={`tab-${item.id}`}
                 aria-selected={tab === item.id}
                 aria-controls={`panel-${item.id}`}
-                onClick={() => setTab(item.id)}
+                onClick={() =>
+                  navigate(
+                    `/crew/${encodeURIComponent(slug)}${item.id === "persona" ? "" : `/${item.id}`}`,
+                  )
+                }
                 className={cx(
                   "-mb-px border-b-2 px-3 py-2 text-sm font-medium",
                   focusRing,
@@ -506,7 +511,7 @@ function CrewDetail({ slug }: { slug: string }) {
               </p>
             )}
             {tab === "settings" && user.role === "owner" && (
-              <HostAccessCard key={crew.slug} slug={crew.slug} />
+              <HostAccessCard key={`access:${crew.slug}`} slug={crew.slug} />
             )}
             {tab === "settings" && (crew.pet || admin) && (
               <CrewPetCard
@@ -518,7 +523,7 @@ function CrewDetail({ slug }: { slug: string }) {
             )}
             {tab === "settings" && (
               <CrewSettings
-                key={crew.slug}
+                key={`settings:${crew.slug}`}
                 crew={crew}
                 models={models.data}
                 crewDefault={settings.data?.defaultModel ?? ""}

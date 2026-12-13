@@ -17,7 +17,9 @@ These docs use the plain words.
 - [agents.md](agents.md): the Assistant and the agents it hands work to: starter agents,
   settings, memory, tools, MCP servers, skills, questions and approvals, helper agents.
 - [Server management](server-management.md) covers per-agent access, read-only pairing, official
-  documentation checks, approvals and recovery for Unraid, Docker, Proxmox VE and TrueNAS Apps.
+  documentation checks, Server Doctor, alerts and maintenance policies for Unraid, Docker,
+  Proxmox VE and TrueNAS Apps. See [native Unraid API setup](unraid-api.md),
+  [app planning and templates](app-planner.md) and [Docker recovery](server-recovery.md).
 - [background-tasks.md](background-tasks.md): how the Assistant hands jobs over, keeps
   chatting, and reports back.
 - [chat-apps.md](chat-apps.md): apps, games and trackers that run in a chat, and giving them

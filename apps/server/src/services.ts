@@ -179,7 +179,7 @@ export async function createServices(
   const emit = (userId: string, event: ServerEvent) => bridge?.emit(userId, event);
   const approvals = new ApprovalService(emit);
   const web = new WebService(settings, options.web);
-  const hosts = new HostService(settings, web, approvals, audit);
+  const hosts = new HostService(settings, web, approvals, audit, db);
   await hosts.init();
   // Shared lists go to everyone's open web apps; private ones only to their owner.
   const lists = new ListService(db, (ownerId, event) =>
@@ -272,6 +272,7 @@ export async function createServices(
     wordsFor: (userId) => themes.wordsFor(userId),
     ...(options.pushFetch ? { fetch: options.pushFetch } : {}),
   });
+  hosts.setNotifier((userId, id, kind) => push.serverNotice(userId, id, kind));
   bridge.tap((userId, event) => push.handle(userId, event));
 
   const current = await settings.get();

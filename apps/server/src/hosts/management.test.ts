@@ -251,7 +251,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       await grant("off");
       expect(await visible()).toEqual([]);
       await grant("inspect");
-      expect(await visible()).toEqual(["server_status"]);
+      expect(await visible()).toEqual(["server_status", "server_research"]);
       await grant("manage");
       t.faux.setResponses([
         fauxAssistantMessage([fauxToolCall("server_status", {})]),
@@ -295,7 +295,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       const agentPath = `/api/crew/shipwright/hosts/${id}`;
       chat = (await api("POST", "/api/conversations", direct)).json().conversation;
       await api("PUT", agentPath, { access: "inspect" });
-      expect(await visible()).toEqual(["server_status"]);
+      expect(await visible()).toEqual(["server_status", "server_research"]);
       chat = (await api("POST", "/api/conversations", { ...direct, private: true })).json()
         .conversation;
       expect(await visible()).toEqual([]);

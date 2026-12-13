@@ -1,4 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -12,6 +13,7 @@ const available =
   process.platform === "linux" &&
   ["bash", "jq", "curl"].every((bin) => spawnSync("which", [bin]).status === 0);
 const key = "1".repeat(64);
+const label = createHash("sha256").update(`container:${key}`).digest("hex").slice(0, 24);
 const identity = "c".repeat(64);
 const script = readFileSync(
   new URL("../../../../deploy/hosts/shipmate-host.sh", import.meta.url),
@@ -30,6 +32,8 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
     ["docker", "media", "remove", ""],
     ["docker", "media", "restart-disabled", ""],
     ["docker", "media", "restart-replaced", ""],
+    ["docker", "media", "restart-expired", ""],
+    ["unraid", "server", "diagnostics-disabled", ""],
     ["docker", "sm-preview", "launch-unlisted", ""],
   ] as const) {
     it(`${platform} ${target} ${action}`, async () => {
@@ -62,7 +66,7 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
           JSON.stringify({
             job: {
               id: "38087133-2095-405e-921b-05fa3ff307fe",
-              expires: Date.now() + 60000,
+              expires: Date.now() + (action === "restart-expired" ? -1000 : 60000),
               platform,
               version: report.version,
               policy: report.policy,
@@ -92,8 +96,8 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
             token: key,
             platform,
             changes: action !== "restart-disabled",
-            targets: [target.startsWith("sm-") ? "media" : target],
-            diagnostics: true,
+            targets: target === "server" ? [] : [target.startsWith("sm-") ? "media" : target],
+            diagnostics: action !== "diagnostics-disabled",
             images: ["nginx:1.27"],
           }),
           { mode: 0o600 },
@@ -119,8 +123,12 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
           "docker",
           `case "$1 $2" in
           "version --format") echo 28.0.1;;
-          "container ls") :;;
-          "container inspect") echo '/media ${identity} running healthy 2 0 false';;
+          "container ls")
+            if [[ -s "$EVENTS" && "$*" == *"label=io.shipmate.managed=${label}"* ]]; then
+              echo 'sm-preview ${identity}'
+              echo 'sm-swapped ${"d".repeat(64)}'
+            fi;;
+          "container inspect") echo "/$5 ${identity} running healthy 2 0 false";;
           *) echo "$*" >> "$EVENTS";;
         esac`,
         );
@@ -163,6 +171,9 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
         if (expected) expect(commands).toContain(expected);
         else expect(commands).toBe("");
         if (action === "launch") {
+          expect(reports[0]?.targets.map((t) => t.name)).toEqual(["media"]);
+          expect(reports[1]?.targets.map((t) => t.name)).toEqual(["media", "sm-preview"]);
+          expect(commands).toContain(`--label io.shipmate.managed=${label}`);
           expect(commands).toContain("--cap-drop=ALL");
           expect(commands).toContain("-p 127.0.0.1:8080:80 nginx:1.27");
           expect(commands).not.toMatch(/--privileged|--mount/);

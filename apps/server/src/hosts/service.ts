@@ -346,7 +346,10 @@ export class HostService {
             ? await this.#dispatch(p, active, signal)
             : "cancelled";
         await record("approved", outcome);
-        const after = this.#latest.get(p.hostId)?.report.targets.find((t) => t.name === c.target);
+        const after =
+          c.action === "diagnostics"
+            ? undefined
+            : this.#latest.get(p.hostId)?.report.targets.find((t) => t.name === c.target);
         return {
           outcome,
           observedState: after?.state,

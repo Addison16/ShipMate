@@ -16,7 +16,7 @@ const approval: ApprovalDto = {
 
 vi.mock("../appearance.js", () => ({
   useCrewName: () => (name: string) => name,
-  useThemeText: () => (s: string) => s,
+  useThemeText: () => (s: string) => s.replace("Bridge", "Chat"),
 }));
 vi.mock("../approvals.js", () => ({
   useApprovals: () => ({ pending: [approval], answering: [], errors: {}, answer: vi.fn() }),
@@ -50,7 +50,7 @@ it("displays server risks and official sources before a single-use approval", ()
       approval={{
         ...approval,
         toolName: "server.change",
-        summary: "Restart media on tower",
+        summary: "Restart Bridge on tower",
         everyTime: true,
         serverChange: {
           impact: "Brief interruption",
@@ -62,6 +62,7 @@ it("displays server risks and official sources before a single-use approval", ()
     />,
   );
   expect(html).toContain('href="https://docs.unraid.net/"');
+  expect(html).toContain("Restart Bridge on tower");
   expect(html).toContain("Brief interruption");
   expect(html).toContain("Health check failed");
   expect(html).toContain(">Approve</button>");

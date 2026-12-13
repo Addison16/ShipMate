@@ -211,7 +211,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
 
   it("gives full-access agents no implicit rights, checks sources before approval, delivers once and revokes in a cached session", async () => {
     await poll();
-    const chat = (await api("POST", "/api/conversations", {})).json().conversation;
+    let chat = (await api("POST", "/api/conversations", {})).json().conversation;
     const ws = await t.app.injectWS("/api/ws", { headers: { cookie } });
     const events: ServerEvent[] = [];
     ws.on("message", (raw: Buffer) => events.push(JSON.parse(raw.toString())));
@@ -291,8 +291,34 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       expect((await api("GET", "/api/audit")).body).toContain("→ media — completed");
       await grant("off");
       expect(await visible()).toEqual([]);
+      const direct = { kind: "direct", crewSlug: "shipwright" };
+      const agentPath = `/api/crew/shipwright/hosts/${id}`;
+      chat = (await api("POST", "/api/conversations", direct)).json().conversation;
+      await api("PUT", agentPath, { access: "inspect" });
+      expect(await visible()).toEqual(["server_status"]);
+      chat = (await api("POST", "/api/conversations", { ...direct, private: true })).json()
+        .conversation;
+      expect(await visible()).toEqual([]);
+      await api("PUT", agentPath, { access: "off" });
     } finally {
       ws.terminate();
+    }
+  });
+
+  it("rejects old reports and expired plans even if the connector comes back", async () => {
+    await grant("manage");
+    await poll();
+    const turn = tools();
+    if (!turn) throw new Error("Missing tools");
+    const { planId } = (await turn.plan(change)) as { planId: string };
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 301000);
+    try {
+      await expect(turn.plan(change)).rejects.toThrow(/offline/);
+      await poll();
+      await expect(turn.apply(planId, reason)).rejects.toThrow(/expired/);
+      expect(t.app.services.approvals.list(userId)).toHaveLength(0);
+    } finally {
+      clock.mockRestore();
     }
   });
 

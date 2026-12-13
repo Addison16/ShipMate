@@ -505,7 +505,9 @@ function CrewDetail({ slug }: { slug: string }) {
                 Model, tools, approvals and the rest are in the Settings tab.
               </p>
             )}
-            {tab === "settings" && user.role === "owner" && <HostAccessCard slug={slug} />}
+            {tab === "settings" && user.role === "owner" && (
+              <HostAccessCard key={crew.slug} slug={crew.slug} />
+            )}
             {tab === "settings" && (crew.pet || admin) && (
               <CrewPetCard
                 crew={crew}

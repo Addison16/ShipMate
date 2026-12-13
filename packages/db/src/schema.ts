@@ -173,7 +173,7 @@ export const providers = pgTable("providers", {
   contextWindow: integer("context_window"),
   /** Self-hosted kinds: context size per model id, as the server last reported it. */
   modelContexts: jsonb("model_contexts").$type<Record<string, number>>().notNull().default({}),
-  /** Self-hosted kinds: longest reply (tokens, thinking included) the owner set; null = Shipmate's. */
+  /** Self-hosted kinds: longest reply (tokens, thinking included) the owner set; null = no owner limit. */
   maxOutput: integer("max_output"),
   /** Self-hosted kinds: whether the models can see photos, as the owner set it; null = the server's. */
   vision: boolean("vision"),

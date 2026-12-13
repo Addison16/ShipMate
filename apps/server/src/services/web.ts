@@ -299,10 +299,13 @@ export class WebService {
     query: string,
     limit = 6,
     using?: { source: WebSearchSource; searxngUrl: string },
+    signal?: AbortSignal,
   ): Promise<WebResult[]> {
     const { source, searxngUrl } = using ?? (await this.getSettings());
     if (source === "off") throw new Error("Web search is turned off under Settings, General.");
-    if (source === "duckduckgo") return this.#duckDuckGo(query, limit);
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    if (source === "duckduckgo") return this.#duckDuckGo(query, limit, deadline);
     if (!searxngUrl) {
       throw new Error(
         "Web search is not set up. An admin can paste a SearXNG address under Settings, General.",
@@ -313,7 +316,7 @@ export class WebService {
     try {
       res = await this.#fetch(url, {
         headers: { accept: "application/json", "user-agent": USER_AGENT },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: deadline,
       });
     } catch {
       throw new Error(`Could not reach SearXNG at ${searxngUrl}.`);
@@ -346,12 +349,12 @@ export class WebService {
   }
 
   /** Search DuckDuckGo's plain web page. It is not an official API and can be limited. */
-  async #duckDuckGo(query: string, limit: number): Promise<WebResult[]> {
+  async #duckDuckGo(query: string, limit: number, deadline: AbortSignal): Promise<WebResult[]> {
     let res: Response;
     try {
       res = await this.#fetch(`${DUCKDUCKGO}?q=${encodeURIComponent(query)}`, {
         headers: { accept: "text/html", "user-agent": BROWSER_AGENT },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: deadline,
       });
     } catch {
       throw new Error("Could not reach DuckDuckGo.");

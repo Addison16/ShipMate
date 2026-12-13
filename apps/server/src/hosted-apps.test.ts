@@ -51,7 +51,7 @@ describe.skipIf(!db)("Apps with their own address", () => {
   };
 
   beforeAll(async () => {
-    t = await testApp(db as string);
+    t = await testApp(db as string, { web: { fetch: async () => new Response("") } });
     owner = cookieOf(
       await api(
         "POST",

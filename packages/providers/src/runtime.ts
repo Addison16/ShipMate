@@ -14,7 +14,7 @@ export interface ProviderRecord {
   contextWindow?: number | null;
   /** Context size per model id as the server reported it. */
   modelContexts?: Record<string, number>;
-  /** Longest reply (tokens) the owner set for every model on this provider; null means Shipmate's. */
+  /** Longest reply (tokens) the owner set for every model on this provider; null means no owner limit. */
   maxOutput?: number | null;
   /** The owner's answer to "can these models see photos"; null means ask the server. */
   vision?: boolean | null;
@@ -45,21 +45,12 @@ export function localContextWindow(
 }
 
 /**
- * Longest reply assumed when the owner does not set one. A reply's thinking counts toward it, so
- * it has to be roomy: Qwen's thinking-model cards give 32,768 output tokens for most tasks
- * (https://huggingface.co/Qwen/Qwen3-30B-A3B-Thinking-2507).
- * OpenAI-compatible servers don't list a model's output limit, so this can't be asked for.
- */
-export const DEFAULT_LOCAL_MAX_OUTPUT = 32768;
-
-/**
- * Room for one reply (thinking included): the owner's setting, else a quarter of the context up
- * to DEFAULT_LOCAL_MAX_OUTPUT, so the chat itself keeps the rest. Never more than the context;
- * pi also trims it to what is left of the context on each call.
+ * With no owner override, let Pi request all remaining space. Pi subtracts the
+ * prompt, tool schemas and its safety margin on each call. Never send Infinity
+ * or a server-specific sentinel through the OpenAI-compatible API.
  */
 export function localMaxTokens(contextWindow: number, owner?: number | null): number {
-  if (owner) return Math.max(256, Math.min(owner, contextWindow));
-  return Math.min(DEFAULT_LOCAL_MAX_OUTPUT, Math.max(256, Math.floor(contextWindow / 4)));
+  return owner ? Math.min(contextWindow, Math.max(256, owner)) : contextWindow;
 }
 
 /** Built-in pi provider ids for the API-key kinds. */

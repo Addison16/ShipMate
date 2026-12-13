@@ -38,7 +38,17 @@ const lookups = new Set([
 export function toolsFor(request: string, research: boolean) {
   const tools = new Set(["ask_person", "expand_tools"]);
   if (appBuildRequest(request))
-    for (const name of ["read", "write", "edit", "ls", "find", "grep", "bash", "publish_app"])
+    for (const name of [
+      "read",
+      "write",
+      "edit",
+      "ls",
+      "find",
+      "grep",
+      "bash",
+      "publish_app",
+      ...reference.split(" "),
+    ])
       tools.add(name);
   for (const [matches, group] of groups) {
     if (!matches.test(request)) continue;

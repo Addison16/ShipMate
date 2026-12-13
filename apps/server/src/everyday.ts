@@ -156,6 +156,11 @@ export class EverydayTools {
     return out.join("\n");
   }
 
+  get researchWeb(): Pick<WebService, "search" | "read"> | undefined {
+    const { web } = this.deps;
+    return web.snapshot.source !== "off" && web.snapshot.readPages ? web : undefined;
+  }
+
   readSource(url: string, signal?: AbortSignal) {
     return this.#webHost().read(url, 0, undefined, undefined, signal);
   }

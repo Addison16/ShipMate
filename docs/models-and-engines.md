@@ -200,10 +200,10 @@ toward it, so a long answer with a lot of thinking can run out of room partway.
 
 - Cloud models on Shipmate's engine use the limit from pi's model list (for example 128K for
   Claude Fable 5).
-- Local servers don't say what theirs is, so Shipmate allows a quarter of the context, up to
-  32K ([Qwen's thinking-model cards](https://huggingface.co/Qwen/Qwen3-30B-A3B-Thinking-2507) give
-  32,768 output tokens for most tasks). Set
-  **Longest reply** on the provider card to change it. It can never be more than the context.
+- Local models default to **Unlimited**. Shipmate lets a reply use the available context
+  after the prompt, tools and a safety margin. The server can still limit output. To remove
+  a previously saved limit, clear **Longest reply (tokens)** under **Providers** and choose
+  **Save sizes**. Enter a number if you want a shorter limit for that server.
 - When a reply stops at the limit, the chat says so with a **Continue** button that asks for
   the rest.
 

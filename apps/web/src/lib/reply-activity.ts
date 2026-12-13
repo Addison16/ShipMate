@@ -16,6 +16,8 @@ export const phaseLabels: Record<ReplyProgressDto["phase"], string> = {
 
 const tools = new Map([
   ["local_plan", "Planning the steps"],
+  ["app_research", "Planning app research"],
+  ["app_notes", "Reviewing app references and design"],
   ["app_check", "Checking the app code"],
   ["app_repair", "Fixing the app code"],
   ["publish_app", "Building and checking the app"],

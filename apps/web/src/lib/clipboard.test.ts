@@ -29,6 +29,17 @@ describe("copyText", () => {
     expect(raw.execCommand).not.toHaveBeenCalled();
   });
 
+  it("keeps legacy clipboard selection inside a modal on a LAN origin", async () => {
+    const { doc, area, raw } = fakeDocument(true);
+    const dialog = { appendChild: vi.fn() };
+    Object.assign(raw.activeElement, {
+      closest: (query: string) => (query === "dialog[open]" ? dialog : null),
+    });
+    await copyText("setup", { clipboard: undefined, doc });
+    expect(dialog.appendChild).toHaveBeenCalledWith(area);
+    expect(raw.body.appendChild).not.toHaveBeenCalled();
+    expect(area.remove).toHaveBeenCalled();
+  });
   it("falls back to a selected textarea on plain http", async () => {
     const { doc, area, raw } = fakeDocument(true);
     await copyText("/data/claude", { clipboard: undefined, doc });

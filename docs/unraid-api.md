@@ -11,9 +11,13 @@ Unraid includes [the API](https://docs.unraid.net/API/) in OS 7.2 and newer. On 
 
 Native mode doesn't support automatic restarts, image changes, local backups, rollback, log analysis or diagnostics. Start, stop and restart require owner approval. Do not run two connectors with the same Shipmate token.
 
+## Guided installation
+
+Open **Servers → Connect a server** and choose **Unraid → Native Unraid API**. Enter your Unraid HTTPS address and the location of Shipmate relative to the Linux relay. Start with read-only access. [Run the wizard command](server-management.md#connect-with-the-wizard) on the relay. At the second hidden prompt, check the destination and enter a dedicated key with the permissions below. The installer saves both credentials privately on the relay. If you used the wizard, skip the manual file steps.
+
 ## Pair the connector
 
-1. Follow [the pairing instructions](server-management.md) to create an **Unraid** connector in Shipmate. Choose **Native Unraid API**. Leave access **Off**. Keep the generated JSON private.
+1. For manual installation, follow [the pairing instructions](server-management.md#1-pair-one-server) to create an **Unraid** connector in Shipmate. Choose **Native Unraid API**. Leave access **Off**. Keep the generated JSON private.
 2. On the Linux machine, use an unprivileged account and a new private directory owned by that account. Install the same prerequisites as the host connector, including Bash, curl, jq and standard Linux utilities. Docker is unnecessary.
 3. Review and save [shipmate-host.sh](../deploy/hosts/shipmate-host.sh) and [unraid-api.sh](../deploy/hosts/unraid-api.sh) from the **same release or commit** as Shipmate. Put the two files side by side in the private directory. Keep that directory outside all shared paths and agent workspaces.
 4. In Unraid, open **Settings → Management Access → API Keys**. Create a dedicated key using [Unraid's instructions](https://docs.unraid.net/API/how-to-use-the-api/). The connector sends it in the `x-api-key` header. It doesn't need an administrator role, your Unraid password or a GraphQL sandbox.

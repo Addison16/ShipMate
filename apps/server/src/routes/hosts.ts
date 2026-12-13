@@ -2,11 +2,13 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { HttpError, requireRole } from "../auth.js";
 import { HostName, Maintenance, Platform, Target } from "../hosts/policy.js";
+import { setupRoutes } from "../hosts/setup.js";
 import { listSoftware } from "../hosts/software.js";
 import type { Services } from "../services.js";
 
 export const HOST_POLL = "/api/host-connector/poll";
 export async function hostRoutes(app: FastifyInstance, s: Services) {
+  setupRoutes(app, s);
   app.get("/api/servers", async (req, reply) => {
     requireRole(req.user, "owner");
     reply.header("cache-control", "no-store");

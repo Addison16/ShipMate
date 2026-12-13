@@ -6,6 +6,36 @@ A small [Bash connector](../deploy/hosts/shipmate-host.sh) runs on the managed L
 
 **Start on a test workload.** The connector has been tested with simulated platform commands and API responses. Verify the detected version and data against your own admin console. Have a working backup and a separate way into the host before allowing changes. Don't target Shipmate itself, its database, your reverse proxy or anything you need to recover access.
 
+## Connect with the wizard
+
+Sign in as the **owner** over HTTPS or a trusted loopback connection. Open **Servers → Connect a server**. You can also start from **Agents → select an agent → Settings → Server management**. The wizard installs a matching connector and creates its private settings. No configuration editor is needed.
+
+![Unraid selected in the connection wizard with local web port 3000](images/servers-wizard.png)
+
+### Shipmate runs on this Unraid server
+
+1. **Server.** Choose **Unraid → On Unraid · Local Docker tools**. Give it a unique name such as `tower`. Choose **On this Unraid server**. In Unraid, open **Docker → Shipmate → Edit** and find the host port mapped to container port 3000. If the mapping is `8100 → 3000`, enter **8100**. The connector uses `http://127.0.0.1:8100` from the host. Keep using your usual address in the browser.
+2. **Access.** Copy one exact test container name from the Docker tab, or leave the list blank to monitor just the server. Keep **Read status only** for the first test. Select **Get setup command**.
+3. **Private storage.** In Unraid, open [Shares → Add Share](https://docs.unraid.net/unraid-os/using-unraid-to/manage-storage/shares/). Create `shipmate-admin` once. Leave SMB and NFS export off. Verify that no other user, app, container or agent can write there, including through a mapping of its parent directory. Never mount this share into Shipmate. The wizard creates a new private subdirectory and leaves existing installations alone.
+4. **Install.** Open [Terminal](https://docs.unraid.net/unraid-os/system-administration/advanced-tools/command-line-interface/) from the top of the Unraid web interface. The Shipmate container console cannot perform this step. Select **Review installer** to inspect the release scripts. Select **Copy setup command**, paste into the host terminal and press Enter. Wait for **One-time code (hidden)** before pasting the code. Press Enter and follow the prompts. Keep the wizard open. Only confirm the share if it is private.
+5. **Verify.** Wait for the live version and workload list, then compare both with Unraid. Save **Copy restart command** for the next reboot. Finish with all agents off or select **Inspect only** for the displayed agent. [Check what it can see](#3-verify-isolation-before-allowing-changes) before granting wider access.
+
+[See the mobile wizard](images/servers-wizard-mobile.png). If you already know you need start, stop or restart, select **Allow approved workload actions** at step 2 with a test container. Confirm the exact workload list on the host. This still requires [an agent grant and individual approval](#4-allow-one-reviewed-change). The wizard leaves image launches, diagnostics, backups and automatic restarts disabled.
+
+### Other configurations
+
+| Installation | What to choose |
+| --- | --- |
+| Shipmate on another machine, including inside a VM or guest | Choose **On another machine or behind HTTPS** and enter a direct trusted Shipmate HTTPS address reachable from the connector. A proxy must forward the Authorization header for `/api/host-connector/` without logging it or redirecting the request. |
+| [Native Unraid API](unraid-api.md) | Choose **Native Unraid API**. Enter the Unraid HTTPS address separately. Run the command on a trusted Linux relay and check the displayed destination before entering the dedicated API key at its separate hidden prompt. |
+| Docker Engine, Proxmox VE or TrueNAS Apps | Run on the Linux Docker host, Proxmox node or TrueNAS shell, respectively. Use a private, persistent home directory that supports Unix file permissions. Enter the exact names or IDs in the platform table below. |
+
+The installer needs the [host prerequisites](#2-set-up-the-host-read-only), `mktemp`, `realpath`, `flock` and `nohup`. The copied command checks the downloaded installer against a SHA-256 digest supplied by your trusted Shipmate session. The code expires in 10 minutes, is tied to that session and can activate only one connector. The host validates the local version and selected workloads before redeeming the code. The long-lived credential goes directly into the private file. Clear the clipboard when finished. Keep keys, codes and private files out of chat.
+
+**After a reboot**, run the printed restart command once storage and platform services are available. For unattended startup, use your platform’s supported service runner with the absolute path to `start.sh` under the same account. The installer starts a background process and makes no boot-time changes. Its directory is `.shipmate-NAME-ID` under the Unraid share or the connector user’s home directory on other platforms. ID is the first eight characters of the pairing ID. Before stopping the process, verify its PID and command on the host. Stop the connector before deleting its files or disconnecting it in Shipmate.
+
+**Stuck on Install?** Check the published port, HTTPS certificate and local CLI permissions. A checksum failure can indicate a proxy login page or a changed Shipmate release. Never skip verification. If a name is wrong, use **Back to settings** and get a new command and code. If the code was already claimed, check the private `connector.log` and restart command before pairing again. Setup codes become invalid after a server restart, logout or expiry.
+
 ## Servers dashboard
 
 Open **Servers** as the owner. Select **Help** at the top of the dashboard or beside **Server management** in an agent’s settings. The [in-app guide](images/servers-help.png) includes setup steps for each connection method, permissions, alerts, app planning, recovery and troubleshooting. On a phone, use **Help topic** to switch sections. Closing Help leaves the setup form intact.
@@ -43,9 +73,10 @@ The connector has no general shell or file editor. It cannot change arrays, pool
 
 ## 1. Pair one server
 
-1. Sign in as the Shipmate **owner** over HTTPS or a trusted local loopback connection. Use a build that includes **Server management**. Go to **Agents** (Crew) → choose the agent → **Settings** → **Server management**.
-2. Select **Connect a server**. Name it something unique like `tower`, choose **Unraid** or the matching platform, then **Create connector**. For Unraid choose **On Unraid** for local tools or **Native Unraid API** for a remote connector. Pairing gives no agent access.
-3. Select **Copy private JSON**. Save it on the machine running the connector as described below before selecting **Done**. Shipmate stores only a hash of the token. Keep the JSON out of chat, screenshots, shared clipboards, command history and source control. If lost or exposed, disconnect and pair again.
+**Manual alternative for existing runners.** Skip steps 1 and 2 if you completed the wizard.
+
+1. Open **Servers → Connect a server**. Set the name, platform and address as in the wizard. Select **Continue**, enter the workloads and keep **Read status only**.
+2. Expand **Advanced · Manual installation**, then select **Create connector → Copy private JSON**. This option creates a permanent pairing immediately. Save its only token copy privately on the host before closing the dialog. If lost or exposed, disconnect and pair again.
 
 ## 2. Set up the host read-only
 
@@ -109,7 +140,7 @@ The first command sends a report. **Once changes are enabled, even `--once` can 
 
 ## 4. Allow one reviewed change
 
-1. Check your backup, a maintenance window and the recovery steps for this workload. Stop the connector. Set `"changes": true` in the private JSON. Run `--check` again and restart it. Keep **Let agents read public web pages** enabled in Shipmate's Web search settings. Shipmate needs outbound HTTPS to the official documentation.
+1. Check your backup, a maintenance window and the recovery steps for this workload. If the wizard already enabled workload actions, verify the reported settings. For a read-only installation, stop the connector, set `"changes": true` in the private JSON, run `--check` again and restart it. Keep **Let agents read public web pages** enabled in Shipmate's Web search settings. Shipmate needs outbound HTTPS to the official documentation.
 2. Set **Manage with approval** on the one agent and server you want. This is independent of Full access, tool permissions and MCP. Never give an agent separate admin credentials, host mounts or management tools that could bypass this boundary.
 3. Ask *“Investigate media-test on tower. If restarting is appropriate, show the evidence for my installed version and request approval. Verify the result.”*
 4. Read the card in the signed-in app. Check the agent, server, version, precise target, operation, impact, reason and official sources. Open the links. **Decline your first test** and confirm nothing happened. For a real change ask again, check the fresh plan and approve once. Each chat request to change a server needs its own approval.

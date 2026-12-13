@@ -1,6 +1,8 @@
 import type { ServerDetail } from "@shipmate/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { HostAccessCard } from "../components/HostAccessCard.js";
+import { ServerInstructions } from "../components/ServerHelp.js";
 import { ServersPage } from "./Servers.js";
 
 let hosts: ServerDetail[] = [];
@@ -58,6 +60,40 @@ function render(...list: ServerDetail[]) {
 }
 
 describe("Servers dashboard", () => {
+  it("offers in-app help before and after pairing, offline and in agent settings", () => {
+    const empty = render();
+    const settings = renderToStaticMarkup(<HostAccessCard slug="captain" />);
+    for (const html of [empty, settings, render(host), render({ ...host, online: false })]) {
+      expect(html).toContain('aria-haspopup="dialog"');
+      expect(html).toContain("Help</button>");
+      expect(html).toContain("Server help</h2>");
+      expect(html).not.toContain("Create a read-only connector");
+    }
+  });
+  it("bundles the help topics and shows the relevant local setup instructions", () => {
+    for (const [platform, native, instruction] of [
+      ["unraid", false, "local Docker tools"],
+      ["unraid", true, "unraid-api.sh"],
+      ["docker", false, "Linux Docker host"],
+      ["proxmox", false, "vm:101"],
+      ["truenas", false, "midclt"],
+    ] as const) {
+      const html = renderToStaticMarkup(<ServerInstructions platform={platform} native={native} />);
+      for (const text of [
+        "Connect a server",
+        "Agent access",
+        "Health and alerts",
+        "Apps and updates",
+        "Backups and rollback",
+        "Troubleshooting",
+        instruction,
+        "Inspect only",
+        "bash ./shipmate-host.sh ./connector.json --check",
+      ])
+        expect(html).toContain(text);
+      if (!native) expect(html).not.toContain("unraid-api.sh");
+    }
+  });
   it("offers read-only onboarding before pairing", () => {
     const html = render();
     expect(html).toContain("Connect your first server");

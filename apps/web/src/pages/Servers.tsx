@@ -5,6 +5,7 @@ import { useThemeWords } from "../appearance.js";
 import { useApprovals } from "../approvals.js";
 import { type IconName, NavIcon } from "../components/icons.js";
 import { ServerAccess } from "../components/ServerAccess.js";
+import { ServerHelpButton } from "../components/ServerHelp.js";
 import { ServerHistory, ServerOverview } from "../components/ServerOverview.js";
 import { ServerPlanner } from "../components/ServerPlanner.js";
 import { ServerRack } from "../components/ServerRack.js";
@@ -61,6 +62,7 @@ export function ServersPage() {
         }
         actions={
           <>
+            <ServerHelpButton platform={host?.platform} native={host?.native} />
             <Button
               aria-label="Refresh servers"
               title="Refresh servers"
@@ -192,7 +194,7 @@ function FirstServer() {
               target="_blank"
               rel="noreferrer"
             >
-              Setup guide ↗
+              GitHub guide ↗
             </a>
           </div>
         </div>

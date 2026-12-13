@@ -8,7 +8,9 @@ A small [Bash connector](../deploy/hosts/shipmate-host.sh) runs on the managed L
 
 ## Servers dashboard
 
-Open **Servers** as the owner. Pick a server to see what is running, when it last reported and what needs attention. The screenshots show simulated workloads in [desktop light mode](images/servers-desktop.png) and [mobile dark mode](images/servers-mobile.png).
+Open **Servers** as the owner. Select **Help** at the top of the dashboard or beside **Server management** in an agent’s settings. The [in-app guide](images/servers-help.png) includes setup steps for each connection method, permissions, alerts, app planning, recovery and troubleshooting. On a phone, use **Help topic** to switch sections. Closing Help leaves the setup form intact.
+
+Pick a server to see what is running, when it last reported and what needs attention. The screenshots show simulated workloads in [desktop light mode](images/servers-desktop.png) and [mobile dark mode](images/servers-mobile.png).
 
 ![Servers dashboard showing an Unraid array and a container that ran out of memory](images/servers-desktop.png)
 

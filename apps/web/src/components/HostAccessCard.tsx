@@ -10,6 +10,7 @@ import { errorMessage, request } from "../api.js";
 import { copyText } from "../lib/clipboard.js";
 import { useResource } from "../lib/useResource.js";
 import { MaintenanceEditor } from "./MaintenanceEditor.js";
+import { ServerHelpButton } from "./ServerHelp.js";
 import { Badge, Button, Card, ErrorText, Muted, SelectField, TextField } from "./ui.js";
 
 const platforms: Record<HostPlatform, string> = {
@@ -79,7 +80,6 @@ export function HostAccessCard({ slug }: { slug: string }) {
     setCopied(false);
     setAdding(false);
     setName("");
-    setNative(false);
     await servers.reload();
   }
   async function grant(host: HostDto, access: HostAccess) {
@@ -123,14 +123,12 @@ export function HostAccessCard({ slug }: { slug: string }) {
         >
           Open dashboard
         </a>
-        <a
-          className="text-sm font-medium text-accent-700 underline dark:text-accent-300"
-          target="_blank"
-          rel="noreferrer"
-          href={guide}
-        >
-          Setup guide ↗
-        </a>
+        <ServerHelpButton
+          platform={adding || config ? platform : servers.data?.hosts[0]?.platform}
+          native={
+            adding || config ? platform === "unraid" && native : servers.data?.hosts[0]?.native
+          }
+        />
       </div>
       <Muted>
         Give this agent access in your one-on-one web chat. Chat changes require your approval.
@@ -220,8 +218,8 @@ export function HostAccessCard({ slug }: { slug: string }) {
           <h3 className="font-medium">Save this connector configuration now</h3>
           <p className="text-sm">
             This is the only copy of the token. Keep it out of chats and shared folders. Set the
-            server’s reachable HTTPS URL or use HTTP on 127.0.0.1, then follow the setup guide.
-            Changes start disabled.
+            server’s reachable HTTPS URL or use HTTP on 127.0.0.1, then open Help for setup
+            instructions. Changes start disabled.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -313,7 +311,13 @@ export function HostAccessCard({ slug }: { slug: string }) {
           </div>
         </form>
       ) : (
-        <Button disabled={busy} onClick={() => setAdding(true)}>
+        <Button
+          disabled={busy}
+          onClick={() => {
+            setNative(false);
+            setAdding(true);
+          }}
+        >
           Connect a server
         </Button>
       )}

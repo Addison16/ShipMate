@@ -90,6 +90,7 @@ answered. The router can choose a different one for the next message.
 | [Memory](docs/local-models.md#learning-from-confirmed-fixes) | Reply **That worked** directly after an eligible local answer to save a confirmed fix. Inspect or delete it in the agent's Memory. |
 | [Research](docs/documents-and-web-search.md) | Search saved manuals and public pages, read searchable PDFs, and ask for page references. |
 | [Agents](docs/agents.md) and [background tasks](docs/background-tasks.md) | Add a starter agent, give it a model, skills, and tools, then hand it a job. Follow its task card while you keep chatting. |
+| [Server management](docs/server-management.md) | Let a selected agent inspect Unraid, Docker, Proxmox VE or TrueNAS Apps. Review version-specific sources and approve each change. [Start read-only](docs/server-management.md#2-set-up-the-host-read-only). |
 | [Lists and routines](docs/routines-and-lists.md) | Manage shared lists, build a daily briefing, or run jobs on a schedule or trigger. |
 | [Projects](docs/shipyard.md) | Work on a local project or connect GitHub. Assign an issue, follow a draft pull request through CI, and optionally have a second agent review it. You decide when to merge. |
 | [Phone and voice](docs/phone.md) | Add Shipmate to your home screen, talk hands-free, and respond to approval requests from notifications. |

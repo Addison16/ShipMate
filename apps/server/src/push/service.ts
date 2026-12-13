@@ -260,6 +260,16 @@ export class PushService {
 
   /** The notification for an approval request, with a token for its Approve and Deny buttons. */
   approvalPayload(userId: string, a: ApprovalDto, now = Date.now()): PushPayload {
+    // Review the version, target, risks and official links in the signed-in app.
+    if (a.serverChange) {
+      return {
+        kind: "message",
+        title: "Server change requested",
+        body: "Open Shipmate to review the plan and its sources.",
+        url: a.conversationId ? `/#/bridge/${a.conversationId}` : "/#/bridge",
+        tag: `approval-${a.id}`,
+      };
+    }
     // A question is answered in the app: a notification has no room for its choices.
     if (a.question) {
       return {

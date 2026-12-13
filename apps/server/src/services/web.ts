@@ -400,6 +400,7 @@ export class WebService {
     page?: number,
     find?: string,
     signal?: AbortSignal,
+    official = false,
   ): Promise<{
     url: string;
     title: string;
@@ -430,6 +431,11 @@ export class WebService {
       const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
       if (!next) break;
       await res.body?.cancel().catch(() => {});
+      if (official && new URL(next, url).href.replace(/\/$/, "") !== url.href.replace(/\/$/, "")) {
+        throw new Error(
+          "The official documentation moved. Check the source before making changes.",
+        );
+      }
       if (hop === MAX_REDIRECTS) throw new Error("That page redirects too many times.");
       ({ url, addresses } = await this.#publicUrl(new URL(next, url).toString()));
     }
@@ -483,7 +489,7 @@ export class WebService {
     return {
       url: url.toString(),
       title,
-      text: text.slice(start, start + PAGE_CHARS),
+      text: official ? text : text.slice(start, start + PAGE_CHARS),
       from: start,
       total: text.length,
     };

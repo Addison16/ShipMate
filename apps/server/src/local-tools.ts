@@ -33,6 +33,7 @@ const lookups = new Set([
   "find",
   "recall",
   "get_weather",
+  "server_status",
   "expand_tools",
 ]);
 export function toolsFor(request: string, research: boolean) {
@@ -82,6 +83,7 @@ export class LocalTools {
   }
   visible(name: string) {
     if (!this.supported || this.stalls >= 3 || this.reads >= 32) return false;
+    if (["server_status", "server_plan", "server_apply"].includes(name)) return true;
     if (name === "expand_tools") return !!this.selected && !this.expanded;
     return !this.selected || this.expanded || this.selected.has(name);
   }

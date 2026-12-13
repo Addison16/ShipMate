@@ -6,6 +6,10 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **[Server management](docs/server-management.md).** Owners can grant individual agents
+  inspection or approval-based management of Unraid, Linux Docker, Proxmox VE guests and
+  TrueNAS Apps. Each change needs official references and a new approval. All access starts off.
+
 - **Update notices.** Owners and admins can review a newer GitHub release from the
   desktop sidebar or mobile menu and dismiss it until the next release.
   [How update notices work](docs/health-and-updates.md).

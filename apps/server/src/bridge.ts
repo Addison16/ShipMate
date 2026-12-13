@@ -51,7 +51,9 @@ import {
   type EquipSpec,
   gateToolCall,
   type HelperHost,
+  type HostTools,
   helperTools,
+  hostTools,
   MemoryStore,
   memoryTools,
   type PetHost,
@@ -118,6 +120,7 @@ import type { EverydayTools } from "./everyday.js";
 import type { AttachmentService } from "./files/service.js";
 import { toDto as toAttachmentDto } from "./files/service.js";
 import { GeminiCliTurns, geminiModels } from "./gemini-cli-turn.js";
+import { HOST_NOTE, type HostService } from "./hosts/service.js";
 import type { LastStop } from "./lifecycle.js";
 import { limitedShell } from "./limited-shell.js";
 import {
@@ -234,6 +237,7 @@ async function removeSessionRecords(files: Iterable<string>): Promise<void> {
 const PREVIEW_CHARS = 140;
 
 export interface BridgeDeps {
+  hosts: HostService;
   db: Db;
   crew: CrewService;
   providers: ProviderService;
@@ -286,6 +290,7 @@ const HIDDEN_TOOL_CHIPS = new Set([
 
 /** Everything a cached session's tools need from the turn in progress. */
 interface TurnContext {
+  servers?: HostTools | undefined;
   captain: CaptainHost;
   crew: CrewHost;
   approvals: ApprovalHost;
@@ -2488,7 +2493,42 @@ export class Bridge {
           },
         }
       : undefined;
+    // Server permissions are independent of full access, the crew manifest and delegation.
+    const servers =
+      personal &&
+      user.role === "owner" &&
+      conv.surface === "web" &&
+      !conv.projectId &&
+      options.requestId &&
+      !options.consultFor &&
+      !options.watchId &&
+      !options.task &&
+      (conv.kind === "direct" ? conv.crewMemberId === crewRow.id : slug === CAPTAIN_SLUG)
+        ? this.deps.hosts.forTurn({
+            crew: { ...crew, id: crewRow.id },
+            userId: user.id,
+            conversationId: conv.id,
+            active: async () => {
+              const [person] = await this.deps.db
+                .select({ role: users.role })
+                .from(users)
+                .where(eq(users.id, user.id));
+              const current = await this.deps.crew.row(slug);
+              return (
+                person?.role === "owner" &&
+                !run.aborted &&
+                run.busy &&
+                !this.#closing &&
+                !this.#groups.has(conv.id) &&
+                current.id === crewRow.id &&
+                !current.retiredAt &&
+                current.status === "active"
+              );
+            },
+          })
+        : undefined;
     const context: TurnContext = {
+      servers,
       captain: host,
       crew: crewHost,
       approvals,
@@ -2680,6 +2720,7 @@ export class Bridge {
             {
               tools: [
                 ...workspaceTools,
+                ...(servers ? hostTools(() => servers) : []),
                 ...this.#cliTools(
                   user,
                   folder,
@@ -2709,6 +2750,7 @@ export class Bridge {
         : [
             ...(await this.#crewContext(user, folder, isCaptain, grant !== undefined)),
             ...(await this.#themeContext(user)),
+            ...(servers && grant ? [HOST_NOTE] : []),
             ...(fullAccess && grant ? [this.#fullAccessNote("claude-code")] : []),
             ...(mcp.skipped.length
               ? [`MCP servers not started (missing setup): ${mcp.skipped.join(", ")}.`]
@@ -3692,6 +3734,10 @@ export class Bridge {
     const consultFor = mode && "consultFor" in mode ? mode.consultFor : undefined;
     const helperId = mode && "helper" in mode ? mode.helper : undefined;
     const key = sessionKey(folder.slug, mode);
+    if (run.hosts.get(key)?.servers?.manage !== context.servers?.manage) {
+      run.sessions.get(key)?.dispose();
+      run.sessions.delete(key);
+    }
     run.hosts.set(key, context);
     const existing = run.sessions.get(key);
     if (existing) return existing;
@@ -3812,6 +3858,13 @@ export class Bridge {
             ...(isCaptain ? [...captainTools(proxy, acting), ...themeTools(themeProxy)] : []),
             ...(isCaptain && this.#pets ? petTools(petProxy, acting) : []),
             ...(this.#pets && !consultFor ? pictureTools(pictureProxy) : []),
+            ...(!mode && context.servers
+              ? hostTools(() => {
+                  const enabled = current().servers;
+                  if (!enabled) throw new Error("No server access on this turn.");
+                  return enabled;
+                })
+              : []),
             ...(!consultFor && APP_SURFACES.has(conv.surface) ? appTools(appProxy) : []),
             ...(folder.manifest.captain
               ? []
@@ -3849,6 +3902,7 @@ export class Bridge {
             ]
           : []),
         ...(workspace ? [workspace.prompt] : []),
+        ...(!mode && context.servers ? [HOST_NOTE] : []),
         ...(files ? [this.#fullAccessNote("pi")] : []),
         ...(importRecap ? [importRecap] : []),
         ...(APP_SURFACES.has(conv.surface) && !helperId ? [APPS_NOTE] : []),

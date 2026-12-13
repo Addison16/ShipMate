@@ -42,12 +42,17 @@ Its standing orders are its `CREW.md`, which you can read and edit on its page u
 
 ### Full access
 
+**[Server management](server-management.md) is separate.** Each server starts off for every
+agent. Only the owner can grant access from the agent's Settings. Full access never enables
+these tools or skips approval for a server change.
+
+
 The Assistant sets everyone else up, so it starts with **full access** (new installs, and
 existing ones on their first start after updating). That means:
 
-- every built-in tool, every MCP server that is set up, helper agents, and its own skills used
+- every standard built-in tool, every MCP server that is set up, helper agents, and its own skills used
   right away;
-- no approval cards for its own tools. Giving *another* agent more access (recruit, equip,
+- no approval cards for its standard tools. Giving *another* agent more access (recruit, equip,
   change tools or permissions) still asks you every time;
 - its file tools can read and change each agent's `CREW.md`, `skills/`, `prompts/` and `pet/`,
   and the shared skill folders. It can read their `crew.yaml` but changes settings through its

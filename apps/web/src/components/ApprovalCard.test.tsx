@@ -43,3 +43,27 @@ describe("pending question cards", () => {
     expect(html).toContain(">Send answer</button>");
   });
 });
+
+it("displays server risks and official sources before a single-use approval", () => {
+  const html = renderToStaticMarkup(
+    <ApprovalCard
+      approval={{
+        ...approval,
+        toolName: "server.change",
+        summary: "Restart media on tower",
+        everyTime: true,
+        serverChange: {
+          impact: "Brief interruption",
+          reason: "Health check failed",
+          urls: ["https://docs.unraid.net/"],
+          expires: "2026-12-12T12:05:00Z",
+        },
+      }}
+    />,
+  );
+  expect(html).toContain('href="https://docs.unraid.net/"');
+  expect(html).toContain("Brief interruption");
+  expect(html).toContain("Health check failed");
+  expect(html).toContain(">Approve</button>");
+  expect(html).not.toContain("Always allow");
+});

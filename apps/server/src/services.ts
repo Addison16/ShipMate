@@ -22,6 +22,7 @@ import { AttachmentService } from "./files/service.js";
 import { ReleaseChecker } from "./health/releases.js";
 import { HealthService } from "./health/service.js";
 import { Updater } from "./health/updater.js";
+import { HostService } from "./hosts/service.js";
 import { stopRun } from "./lifecycle.js";
 import { type CodexPainter, codexPainter } from "./pets/codex.js";
 import { type PetFetch, PetService } from "./pets/service.js";
@@ -74,6 +75,7 @@ export interface Services {
   settings: SettingsService;
   providers: ProviderService;
   crew: CrewService;
+  hosts: HostService;
   mcp: McpService;
   google: GoogleOAuthService;
   usage: UsageService;
@@ -176,6 +178,9 @@ export async function createServices(
   let bridge: Bridge | undefined;
   const emit = (userId: string, event: ServerEvent) => bridge?.emit(userId, event);
   const approvals = new ApprovalService(emit);
+  const web = new WebService(settings, options.web);
+  const hosts = new HostService(settings, web, approvals, audit);
+  await hosts.init();
   // Shared lists go to everyone's open web apps; private ones only to their owner.
   const lists = new ListService(db, (ownerId, event) =>
     ownerId ? bridge?.emit(ownerId, event) : bridge?.broadcast(event),
@@ -198,6 +203,7 @@ export async function createServices(
   });
   await openrouter.boot();
   bridge = new Bridge({
+    hosts,
     meters,
     openrouter,
     themes,
@@ -227,7 +233,6 @@ export async function createServices(
   );
   bridge.attachPets(pets);
   const profiles = new ProfileService(db, settings);
-  const web = new WebService(settings, options.web);
   await web.getSettings();
   bridge.attachEveryday(
     new EverydayTools({
@@ -417,6 +422,7 @@ export async function createServices(
   return {
     db,
     sessions: new SessionStore(db),
+    hosts,
     settings,
     providers,
     crew,

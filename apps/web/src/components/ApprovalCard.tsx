@@ -87,6 +87,26 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
           {t(approval.summary)}
         </p>
       )}
+      {approval.serverChange && (
+        <div className="mt-2 space-y-2 break-words rounded-lg bg-white/60 p-3 text-sm dark:bg-slate-950/40">
+          <p className="font-medium">{approval.serverChange.impact}</p>
+          <p>Agent’s assessment · {approval.serverChange.reason}</p>
+          <p className="text-xs font-semibold">
+            Official references · Expires {formatTime(approval.serverChange.expires)}
+          </p>
+          {approval.serverChange.urls.map((url) => (
+            <a
+              key={url}
+              className="block break-all text-xs underline"
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {url}
+            </a>
+          ))}
+        </div>
+      )}
       {approval.detail && (
         <div className="mt-2">
           <button

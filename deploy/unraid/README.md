@@ -1,5 +1,10 @@
 # Shipmate on Unraid
 
+To let a specific agent inspect the array and selected Docker containers or propose a documented change,
+follow the [read-only setup for server management](../../docs/server-management.md).
+This optional connector runs on the host. It requires no new mounts in Shipmate.
+
+
 Shipmate is one container on Unraid. Its database is built in, so there is nothing else to
 install first: no Postgres container, no database password, no compose file.
 

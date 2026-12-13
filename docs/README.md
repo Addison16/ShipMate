@@ -16,6 +16,8 @@ These docs use the plain words.
   for the current step and the model behind an OpenRouter reply.
 - [agents.md](agents.md): the Assistant and the agents it hands work to: starter agents,
   settings, memory, tools, MCP servers, skills, questions and approvals, helper agents.
+- [Server management](server-management.md) covers per-agent access, read-only pairing, official
+  documentation checks, approvals and recovery for Unraid, Docker, Proxmox VE and TrueNAS Apps.
 - [background-tasks.md](background-tasks.md): how the Assistant hands jobs over, keeps
   chatting, and reports back.
 - [chat-apps.md](chat-apps.md): apps, games and trackers that run in a chat, and giving them

@@ -70,6 +70,28 @@ export const MAIN_NAV: Destination[] = [
     access: "all",
     keywords: ["bots", "agents", "members", "starter", "persona", "import", "export"],
   },
+  {
+    id: "servers",
+    path: "/servers",
+    label: "Servers",
+    hint: "Workloads and alerts",
+    icon: "servers",
+    access: "owner",
+    keywords: [
+      "infrastructure",
+      "dashboard",
+      "server doctor",
+      "docker",
+      "containers",
+      "unraid",
+      "proxmox",
+      "truenas",
+      "monitoring",
+      "maintenance",
+      "rollback",
+      "app planner",
+    ],
+  },
 ];
 
 /** Places a custom theme renames, by destination id. */

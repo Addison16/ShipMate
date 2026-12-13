@@ -7,6 +7,12 @@ export interface HostDto {
   name: string;
   platform: HostPlatform;
   access: HostAccess;
+  maintenance: MaintenancePolicy;
+  protectedTargets: string[];
+  native: boolean;
+  autoRestart: string[];
+  backups: boolean;
+  logAnalysis: boolean;
   version: string | null;
   online: boolean;
   lastSeen: string | null;
@@ -14,4 +20,58 @@ export interface HostDto {
   images: string[];
   diagnostics: boolean;
   changes: boolean;
+}
+
+export interface ServerFinding {
+  code: string;
+  severity: "critical" | "warning" | "info";
+  /** "server" denotes host-level observations. */
+  target: string;
+  title: string;
+  evidence: string;
+  advice: string;
+}
+
+export interface MaintenancePolicy {
+  monitor: boolean;
+  investigate: boolean;
+  restartTargets: string[];
+}
+
+export interface ServerWorkload {
+  name: string;
+  state: string;
+  health?: string | undefined;
+  restarts?: number | undefined;
+  exitCode?: number | undefined;
+  oomKilled?: boolean | undefined;
+  symptoms?: string[] | undefined;
+  image?: string | undefined;
+  ports?: number[] | undefined;
+  managed?: boolean | undefined;
+  rollback?: "start" | "stop" | "update" | undefined;
+}
+
+export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "maintenance"> {
+  native: boolean;
+  backups: boolean;
+  logAnalysis: boolean;
+  autoRestart: string[];
+  protectedTargets: string[];
+  notes: string;
+  agents: Array<{ slug: string; name: string; access: HostAccess; policy: MaintenancePolicy }>;
+  cpuPercent?: number | undefined;
+  load?: number | undefined;
+  uptimeSeconds?: number | undefined;
+  availableMiB?: number | undefined;
+  totalMiB?: number | undefined;
+  diskUsedPercent?: number | undefined;
+  array?: { state: string; disabled: number; missing: number; invalid: number } | undefined;
+  targets: ServerWorkload[];
+  findings: ServerFinding[];
+  history: Array<{
+    at: string;
+    kind: "alert" | "recovery" | "action" | "blocked";
+    summary: string;
+  }>;
 }

@@ -420,7 +420,10 @@ export class WebService {
       try {
         res = await this.#fetchPage(url, addresses, {
           headers: {
-            accept: "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.1",
+            accept:
+              official && url.hostname === "api.github.com"
+                ? "application/vnd.github+json"
+                : "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.1",
             "user-agent": USER_AGENT,
           },
           signal: deadline,

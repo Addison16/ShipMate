@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeNavId,
+  canSee,
   MAIN_NAV,
   SETTINGS_SECTIONS,
   searchDestinations,
@@ -61,6 +62,25 @@ describe("searchDestinations", () => {
     expect(ids(searchDestinations(all, "api key"))[0]).toBe("providers");
     expect(ids(searchDestinations(all, "dark"))[0]).toBe("appearance");
     expect(ids(searchDestinations(all, "github"))[0]).toBe("shipyard");
+  });
+
+  it("exposes server management only to the owner in quick jump and navigation", () => {
+    const pages = (role: "owner" | "admin" | "member") =>
+      MAIN_NAV.filter((d) => canSee({ role }, d.access));
+    expect(activeNavId(["servers"])).toBe("servers");
+    expect(activeNavId(["crew", "captain", "settings"])).toBe("crew");
+    expect(ids(pages("admin"))).not.toContain("servers");
+    expect(ids(pages("member"))).not.toContain("servers");
+    for (const query of [
+      "Unraid",
+      "Docker",
+      "Proxmox",
+      "TrueNAS",
+      "server doctor",
+      "app planner",
+    ]) {
+      expect(searchDestinations(pages("owner"), query)[0]?.path).toBe("/servers");
+    }
   });
 
   it("ranks label matches above keyword matches", () => {

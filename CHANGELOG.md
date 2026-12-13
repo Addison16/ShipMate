@@ -8,7 +8,12 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 - **[Server management](docs/server-management.md).** Owners can grant individual agents
   inspection or approval-based management of Unraid, Linux Docker, Proxmox VE guests and
-  TrueNAS Apps. Each change needs official references and a new approval. All access starts off.
+  TrueNAS Apps. Chat changes need official references and a new approval. All access starts off.
+  The owner dashboard adds Server Doctor, notes, history, protected workloads and per-agent
+  alerts. [Native Unraid API mode](docs/unraid-api.md) supports remote inspection and limited changes.
+  The [app planner](docs/app-planner.md) checks releases and exports reviewed Unraid templates.
+  Upgrade the host connector to use [private snapshots and rollback](docs/server-recovery.md).
+  Automatic recovery of a failed container requires separate host and owner permission.
 
 - **Update notices.** Owners and admins can review a newer GitHub release from the
   desktop sidebar or mobile menu and dismiss it until the next release.

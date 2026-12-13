@@ -116,7 +116,7 @@ export function ApprovalTray({ variant }: { variant: "sidebar" | "topbar" }) {
                       </span>
                     </span>
                     <span className="block truncate text-xs text-slate-600 dark:text-slate-300">
-                      {t(a.summary)}
+                      {a.serverChange ? a.summary : t(a.summary)}
                     </span>
                     <span className="block text-xs text-accent-700 dark:text-accent-300">
                       {a.conversationId ? "Open conversation" : `Open ${watch}`}

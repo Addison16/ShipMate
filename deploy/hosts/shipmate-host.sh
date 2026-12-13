@@ -12,6 +12,179 @@ mode=${2:---run}
 [[ "$mode" == --check || "$mode" == --once || "$mode" == --run ]] || fail "Use CONFIG [--check|--once]"
 for bin in jq curl sha256sum timeout stat df awk; do command -v "$bin" >/dev/null || fail "Missing $bin"; done
 
+native_enabled=false
+backup_dir=
+# BEGIN RECOVERY
+# Configuration snapshots stay local. Only the previous inverse action and an opaque ID leave this host.
+private_backup_dir() {
+  [[ -d "$backup_dir" && "$backup_dir" == /* && $(realpath -e -- "$backup_dir") == "$backup_dir" &&
+     $(stat -c '%u:%a' -- "$backup_dir") == "$EUID:700" ]]
+}
+
+recovery_init() {
+  local bin
+  backup_dir=$(jq -er 'if has("backupDir") then .backupDir | select(type=="string" and length>1 and (test("[[:cntrl:]]")|not)) else "" end' "$config") || fail "Check backupDir."
+  [[ -n "$backup_dir" ]] || return 0
+  [[ ($platform == docker || $platform == unraid) && $(jq -r 'has("unraidApi")' "$config") == false ]] || fail "backupDir requires the local Docker CLI."
+  for bin in realpath mktemp mv flock; do command -v "$bin" >/dev/null || fail "Missing $bin"; done
+  private_backup_dir || fail "Use a private absolute backupDir, mode 700, owned by this user, without symlinks."
+}
+
+recovery_index() {
+  printf '%s/last-%s-%s.json' "$backup_dir" "${owner_label#*=}" "$1"
+}
+
+# A card authorizes exactly one revision. Never interpret a snapshot as executable instructions.
+docker_recovery() {
+  local name=$1 id=$2 state=$3 index ref
+  index=$(recovery_index "$name")
+  if [[ -n "$backup_dir" && "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$ ]] && private_backup_dir &&
+    [[ -f "$index" && ! -L "$index" && $(stat -c '%u:%a:%h' -- "$index") == "$EUID:600:1" ]] &&
+    ref=$(hash_text <"$index") &&
+    jq -ce --arg id "$id" --arg s "$state" --arg ref "$ref" '
+      select(.current==$id and ((.rollback=="start" and $s=="exited") or (.rollback=="stop" and $s=="running")
+        or (.rollback=="update" and ($s=="running" or $s=="exited"))))
+      | {rollback,recoveryId:$ref}' "$index"; then return 0; fi
+  echo '{}'
+}
+
+# Keep an atomic pointer alongside the immutable, private inspection files. Assume an existing private umask.
+record_recovery() {
+  local tmp
+  tmp=$(mktemp "$backup_dir/.next-XXXXXXXX") || return 1
+  jq -cn --arg curr "$1" --arg undo "$2" --arg old "$3" --arg snap "${4##*/}" \
+    '{current:$curr,rollback:$undo,prior:$old,snapshot:$snap}' >"$tmp" && mv -fT -- "$tmp" "$(recovery_index "$5")"
+}
+
+# Keep secrets (including environment variables) out of shell arguments and the connector report.
+capture_config() {
+  timeout 5 docker container inspect "$1" | jq -ce --arg id "$1" --arg name "/$2" --arg state "$3" '
+    select(length==1) | .[0] | select(.Id==$id and .Name==$name and .State.Status==$state)'
+}
+
+# Only stand-alone containers created by this pairing, with the original restrictive defaults.
+# Emit the exact optional loopback publication. Reject volume-backed or otherwise unsupported apps.
+revision_port() {
+  jq -er --arg owner "${owner_label#*=}" --argjson policy "$policy" '
+    .Config.Image as $img |
+    select(.Config.Labels["io.shipmate.managed"]==$owner and ($policy.images | index($img))!=null and
+      (.Mounts|length)==0 and .HostConfig.Privileged==false and .HostConfig.AutoRemove==false and
+      (.HostConfig.Binds|length)==0 and (.HostConfig.CapAdd|length)==0 and (.HostConfig.Devices|length)==0 and
+      .HostConfig.CapDrop==["ALL"] and (.HostConfig.SecurityOpt|index("no-new-privileges"))!=null and
+      .HostConfig.Memory==536870912 and .HostConfig.NanoCpus==1000000000 and .HostConfig.PidsLimit==256 and
+      (.HostConfig.NetworkMode=="bridge" or .HostConfig.NetworkMode=="default") and .HostConfig.RestartPolicy.Name=="no")
+    | (.HostConfig.PortBindings // {}) | to_entries |
+    if length==0 then "" else
+      select(length==1) | .[0] | select((.value|length)==1 and .value[0].HostIp=="127.0.0.1" and
+        (.key|test("^[1-9][0-9]{0,4}/tcp$")) and (.value[0].HostPort|test("^[1-9][0-9]{3,4}$"))) |
+      .value[0].HostPort as $host | (.key|split("/")[0]) as $port |
+      select(($port|tonumber)<=65535 and ($host|tonumber)>=1024 and ($host|tonumber)<=65535)
+      | "127.0.0.1:"+$host+":"+$port end'
+}
+
+revision_ready() {
+  # The Docker health-check interval defaults to 30s. Allow two checks plus startup overhead.
+  local health attempt delay=1 deadline=$((SECONDS+75))
+  for attempt in {1..38}; do
+    sleep "$delay"
+    health=$(capture_config "$1" "$2" running | jq -er '.State.Health.Status // "none"') || return 1
+    case "$health" in
+      healthy|none) return 0 ;;
+      starting) (( SECONDS < deadline )) || return 1; delay=2 ;;
+      *) return 1 ;;
+    esac
+  done
+  return 1
+}
+
+# Swap by ID, not by name. Keep both objects. If startup fails, attempt to put the old instance back.
+swap_revision() {
+  local name=$1 old=$2 state=$3 next=$4 parked=$5 held="shipmate-held-${2:0:24}"
+  if [[ "$state" == running ]]; then timeout 18 docker stop "$old" || return 1; fi
+  if timeout 4 docker rename "$old" "$held"; then
+    if timeout 4 docker rename "$next" "$name"; then
+      if timeout 12 docker start "$next" && revision_ready "$next" "$name"; then return 0; fi
+      # A failed create/start can leave a never-started container. Some daemons reject stop for it.
+      timeout 18 docker stop "$next" || capture_config "$next" "$name" created >/dev/null ||
+        capture_config "$next" "$name" exited >/dev/null || return 1
+      timeout 4 docker rename "$next" "$parked" || return 1
+    fi
+    timeout 4 docker rename "$old" "$name" || return 1
+  fi
+  if [[ "$state" == running ]]; then timeout 12 docker start "$old"; fi
+  return 1
+}
+
+# Caller rechecks the grant, policy, platform, target, state and job expiry before entry.
+docker_change() (
+  local job=$1 name id action state undo=none file port image="" existing slot next parked ref fromID="" state_next
+  local -a publish=()
+  private_backup_dir && exec 8<"$backup_dir" && flock -n 8 || return 1
+  name=$(jq -er .change.target <<<"$job") || return 1
+  id=$(jq -er .identity <<<"$job") || return 1
+  state=$(jq -er .state <<<"$job") || return 1
+  action=$(jq -er .change.action <<<"$job") || return 1
+  [[ $id =~ ^[a-f0-9]{64}$ && $name =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$ ]] || return 1
+  if [[ $action == rollback ]]; then
+    ref=$(docker_recovery "$name" "$id" "$state") || return 1
+    jq -e --argjson ref "$ref" '$ref.recoveryId!=null and .recoveryId==$ref.recoveryId and .rollback==$ref.rollback' <<<"$job" >/dev/null || return 1
+    action=$(jq -er .rollback <<<"$ref") || return 1
+    slot=$(recovery_index "$name")
+    fromID=$(jq -er .prior "$slot") || return 1
+  fi
+  file=$(mktemp "$backup_dir/$name-XXXXXXXX.inspect.json") || return 1
+  capture_config "$id" "$name" "$state" >"$file" || return 1
+  [[ $(hash_text <"$config") == "$signature" ]] && jq -e --slurpfile before "$file" '
+    .expires>now*1000 and (.automatic!=true or
+    (.change.action=="start" and .finishedAt!=null and .finishedAt==$before[0].State.FinishedAt and
+     .exitCode==$before[0].State.ExitCode and $before[0].State.OOMKilled==false))' <<<"$job" >/dev/null || return 1
+  case "$action" in
+    start|stop|restart)
+      if [[ -z ${fromID:-} ]]; then
+        [[ "$action:$state" == start:exited ]] && undo=stop
+        [[ "$action:$state" == stop:running ]] && undo=start
+      fi
+      record_recovery "$id" none "$id" "$file" "$name" || return 1
+      timeout 90 docker "$action" "$id" && record_recovery "$id" "$undo" "$id" "$file" "$name"
+      return $? ;;
+    update) ;;
+    *) return 1 ;;
+  esac
+  [[ $name =~ ^sm-[a-z0-9][a-z0-9-]{0,47}$ ]] || return 1
+  port=$(revision_port <"$file") || return 1
+  existing=$(jq -er .Config.Image "$file") || return 1
+  if [[ -n ${fromID:-} ]]; then
+    next=$fromID
+    [[ $next =~ ^[a-f0-9]{64}$ && $next != "$id" ]] || return 1
+    jq -e --arg old "$next" '.Config.Labels["io.shipmate.previous"]==$old' "$file" >/dev/null || return 1
+    parked="shipmate-held-${next:0:24}"
+    state_next=exited
+  else
+    [[ $state == running ]] || return 1
+    image=$(jq -er .change.image <<<"$job") || return 1
+    [[ $image != "$existing" && ${image%%[:@]*} == "${existing%%[:@]*}" ]] || return 1
+    jq -e --arg image "$image" '.images|index($image)!=null' <<<"$policy" >/dev/null || return 1
+    if [[ -n "$port" ]]; then publish=(-p "$port"); fi
+    parked="shipmate-ready-$(hash_text <<<"$file" | cut -c1-24)"
+    next=$(timeout 45 docker create --pull=missing --name "$parked" --label "$owner_label" --label "io.shipmate.previous=$id" \
+      --restart=no --cap-drop=ALL --security-opt=no-new-privileges --memory=512m --cpus=1 --pids-limit=256 \
+      "${publish[@]}" "$image") || return 1
+    [[ $next =~ ^[a-f0-9]{64}$ && $next != "$id" ]] || return 1
+    state_next=created
+    undo=update
+  fi
+  capture_config "$next" "$parked" "$state_next" |
+    jq -ce --arg expected "$image" --arg old "$id" '
+      select($expected=="" or (.Config.Image==$expected and .Config.Labels["io.shipmate.previous"]==$old))' |
+    revision_port | grep -Fxq -- "$port" || return 1
+  [[ $(hash_text <"$config") == "$signature" ]] && jq -e '.expires>now*1000' <<<"$job" >/dev/null || return 1
+  capture_config "$id" "$name" "$state" | revision_port | grep -Fxq -- "$port" || return 1
+  record_recovery "$id" none "$id" "$file" "$name" || return 1
+  swap_revision "$name" "$id" "$state" "$next" "$parked" &&
+    record_recovery "$next" "$undo" "$id" "$file" "$name"
+)
+# END RECOVERY
+
 load_config() {
   [[ -f "$config" && ! -L "$config" ]] || fail "Provide a private JSON file."
   [[ $(stat -c %u "$config") == "$EUID" && $(stat -c %a "$config") =~ ^[46]00$ ]] || fail "Use a file owned by this user with mode 600 or 400."
@@ -19,7 +192,10 @@ load_config() {
     select((.targets | type=="array" and length<=80 and all(.[];test("^([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}|(ct|vm):[1-9][0-9]{2,8})$"))) and
     (.images | type=="array" and length<=50 and all(.[]; length<=200 and test("^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9._-]*)?(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$") and (endswith(":latest")|not) and (startswith("localhost/")|not))) and
     (.diagnostics|type=="boolean") and (.changes|type=="boolean"))
-    | {platform,targets,images,changes,diagnostics}' "$config") || fail "Check platform, targets, images, changes and diagnostics in the JSON."
+    | select(((.logAnalysis // false)|type=="boolean") and ((.checkPorts // false)|type=="boolean"))
+    | .targets as $allow | (.autoRestart // []) as $auto
+    | select($auto|type=="array" and length<=20 and all(.[];. as $n|($allow|index($n))!=null))
+    | {platform,targets,images,changes,diagnostics,autoRestart:$auto,logAnalysis:(.logAnalysis // false),checkPorts:(.checkPorts // false)}' "$config") || fail "Check platform, targets, images, changes and diagnostics in the JSON."
   platform=$(jq -r .platform <<<"$policy")
   signature=$(hash_text <"$config") || fail "Could not read policy"
   token=$(jq -er .token "$config") || fail "Missing token"
@@ -28,6 +204,24 @@ load_config() {
   # Scope new containers to this pairing. Never put the bearer or its login hash in a label.
   owner_label="io.shipmate.managed=$(printf 'container:%s' "$token" | hash_text | cut -c1-24)"
   [[ $url =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ || $url =~ ^http://127\.0\.0\.1(:[0-9]+)?/?$ ]] || fail "Use HTTPS or loopback HTTP."
+  if jq -e 'has("unraidApi")' "$config" >/dev/null; then
+    [[ $platform == unraid ]] || fail "The Unraid API requires the Unraid platform."
+    local adapter
+    adapter=$(dirname "$(realpath "$0")")/unraid-api.sh || fail "Missing adapter"
+    [[ -f "$adapter" && ! -L "$adapter" && $(stat -c %u "$adapter") == "$EUID" && $(stat -c %a "$adapter") =~ ^[4567][04][04]$ ]] || fail "Install the matching private unraid-api.sh beside this connector."
+    source "$adapter" || fail "Cannot load Unraid adapter."
+    native_init || fail "Check Unraid API configuration."
+    [[ $native_enabled == true ]] || fail "Cannot initialize Unraid adapter."
+    return
+  fi
+  if [[ $platform == docker || $platform == unraid ]]; then
+    recovery_init || fail "Check the local backup directory."
+    if jq -e '.autoRestart | length>0' <<<"$policy" >/dev/null; then
+      [[ -n $backup_dir ]] || fail "Auto restart requires a private backupDir."
+    fi
+  else
+    policy=$(jq -c '.autoRestart=[]|.logAnalysis=false|.checkPorts=false' <<<"$policy")
+  fi
   disk=$(jq -r '.disk // "/"' "$config")
   [[ "$disk" == /* && -d "$disk" ]] || fail "disk must be a mounted directory."
 }
@@ -50,11 +244,41 @@ detect_version() {
   printf '%s' "$v"
 }
 
+# Classify locally. Never put raw logs in arguments, the report or a file. Call only
+# for a container whose full ID is already authorized by the connector policy.
+docker_symptoms() {
+  local id=${1-} symptoms
+  [[ "$id" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$ ]] || { echo '[]'; return; }
+  # Discard incomplete or failed reads, including diagnostic text from the Docker CLI.
+  symptoms=$(
+    set -o pipefail
+    timeout -k 1 3 docker logs --since 10m --tail 80 -- "$id" 2>&1 |
+      head -c 65536 |
+      LC_ALL=C awk '{
+        s=tolower($0)
+        if (s ~ /no space left on device|disk quota exceeded|enospc/) found["disk_full"]=1
+        if (s ~ /read-only file system|(^|[^a-z])erofs([^a-z]|$)/) found["read_only"]=1
+        if (s ~ /permission denied|(^|[^a-z])eacces([^a-z]|$)/) found["permission_denied"]=1
+        if (s ~ /address already in use|port is already allocated|eaddrinuse/) found["port_in_use"]=1
+        if (s ~ /connection refused|econnrefused/) found["connection_refused"]=1
+        if (s ~ /no such host|temporary failure in name resolution|getaddrinfo enotfound|eai_again/) found["dns_failure"]=1
+        if (s ~ /out of memory|outofmemoryerror|cannot allocate memory|enomem/) found["memory_error"]=1
+        if (s ~ /authentication failed|login failed|invalid credentials/) found["auth_failed"]=1
+        if (s ~ /certificate has expired|certificate expired|cert_has_expired/) found["certificate_expired"]=1
+      } END { for (k in found) print k }' |
+      jq -Rsc 'split("\n") | map(select(length>0)) | sort'
+  ) || symptoms='[]'
+  printf '%s\n' "$symptoms"
+}
+
 docker_target() {
   local name=$1
-  docker container inspect --format '{{.Name}} {{.Id}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}}' "$name" 2>/dev/null |
+  docker container inspect --format '{{.Name}} {{.Id}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.Config.Image}} {{json .NetworkSettings.Ports}} {{.State.FinishedAt}}' "$name" 2>/dev/null |
     jq -Rc --arg n "$name" 'split(" ") | select(.[0]=="/"+$n) |
-      {name:$n,identity:.[1],state:.[2],health:.[3],restarts:(.[4]|tonumber),exitCode:(.[5]|tonumber),oomKilled:(.[6]=="true")}'
+      {name:$n,identity:.[1],state:.[2],health:.[3],restarts:(.[4]|tonumber),exitCode:(.[5]|tonumber),oomKilled:(.[6]=="true")} +
+      (if ((.[7]//"") | test("^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,199}$")) then {image:.[7]} else {} end) +
+      (if ((.[9]//"")|test("^[0-9TZ:.-]{10,40}$")) then {finishedAt:.[9]} else {} end) +
+      (if .[8] then {ports:([(.[8]|fromjson? // {})[]?[]?.HostPort|tonumber?]|unique|.[:32])} else {} end)'
 }
 
 guest_target() {
@@ -70,7 +294,7 @@ guest_target() {
 }
 
 workloads() {
-  local name names apps fingerprint state managed='{}'
+  local name names apps fingerprint state managed='{}' observed ident symptoms recovery checked=0
   names=$(jq -c .targets <<<"$policy")
   case "$platform" in
     docker|unraid)
@@ -83,8 +307,20 @@ workloads() {
   while IFS= read -r name; do
     case "$platform" in
       docker|unraid)
-        docker_target "$name" | jq -c --argjson m "$managed" --argjson allow "$policy" \
-          'select(.name as $n | ($allow.targets | index($n)) != null or $m[$n] == .identity)' || continue ;;
+        observed=$(docker_target "$name" | jq -ce --argjson m "$managed" --argjson allow "$policy" '
+          .managed=($m[.name] == .identity) |
+          select(.name as $n | ($allow.targets | index($n)) != null or .managed)') || continue
+        ident=$(jq -er '.identity|select(test("^[a-f0-9]{64}$"))' <<<"$observed") || continue
+        symptoms='[]'; recovery='{}'
+        if ((checked<8)) && jq -e --argjson p "$policy" '$p.logAnalysis and (.state!="running" or .health=="unhealthy" or .oomKilled)' <<<"$observed" >/dev/null; then
+          checked=$((checked+1))
+          symptoms=$(docker_symptoms "$ident") || symptoms='[]'
+        fi
+        if [[ -n $backup_dir ]]; then
+          state=$(jq -r .state <<<"$observed")
+          recovery=$(docker_recovery "$name" "$ident" "$state") || recovery='{}'
+        fi
+        jq -c --argjson extra "$recovery" --argjson clues "$symptoms" '. + $extra + {symptoms:$clues}' <<<"$observed" ;;
       proxmox) guest_target "$name" || continue ;;
       truenas)
         state=$(jq -er --arg n "$name" '.[]|select(.id==$n)|.state' <<<"$apps") || continue
@@ -106,16 +342,22 @@ array_status() {
 }
 
 snapshot() {
-  local version targets used array
+  if [[ $native_enabled == true ]]; then native_snapshot; return $?; fi
+  local version targets used array ports=null backups=false
+  [[ -n $backup_dir ]] && backups=true
+  if jq -e '.checkPorts' <<<"$policy" >/dev/null; then
+    ports=$(docker container ls --format '{{.Ports}}' | jq -Rsc '[scan(":([0-9]{1,5})->") | .[0]|tonumber|select(.>0 and .<=65535)]|unique|.[:2048]') || ports=null
+  fi
   version=$(detect_version) || return 1
   targets=$(workloads | jq -sc .) || return 1
   array=$(array_status) || return 1
   used=$(df -P "$disk" | awk 'NR==2 {sub(/%/,"",$5);print $5}') || return 1
-  jq -c --arg v "$version" --arg p "$signature" --argjson t "$targets" --argjson used "$used" --argjson a "$array" \
+  jq -c --argjson backups "$backups" --argjson ports "$ports" --arg v "$version" --arg p "$signature" --argjson t "$targets" --argjson used "$used" --argjson a "$array" \
+    --argjson cpus "$(awk '/^processor[[:space:]]*:/ {n++} END {print n+0}' /proc/cpuinfo)" \
     --argjson load "$(awk '{print $1+0}' /proc/loadavg)" --argjson uptime "$(awk '{print int($1)}' /proc/uptime)" \
     --argjson available "$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)" \
     --argjson total "$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)" \
-    '{platform,version:$v,policy:$p,targets:$t,changes,images,diagnostics,load:$load,uptimeSeconds:$uptime,availableMiB:$available,totalMiB:$total,diskUsedPercent:$used} + $a' <<<"$policy"
+    '{platform,version:$v,policy:$p,targets:$t,changes,images,diagnostics,logAnalysis,autoRestart,backups:$backups,load:$load,uptimeSeconds:$uptime,availableMiB:$available,totalMiB:$total,diskUsedPercent:$used} + $a + (if $cpus>0 then {cpuCount:$cpus} else {} end) + (if $ports then {usedPorts:$ports} else {} end)' <<<"$policy"
 }
 
 launch() {
@@ -147,6 +389,17 @@ execute_job() {
   name=$(jq -er .target <<<"$change") || return 1
   action=$(jq -er .action <<<"$change") || return 1
   identity=$(jq -er .identity <<<"$job") || return 1
+  if [[ $native_enabled == true ]]; then
+    jq -e --argjson s "$now" '. as $j | (.automatic!=true) and (.change.action!="restart" or $s.nativeRestart==true) and any($s.targets[]; .name==$j.change.target and .identity==$j.identity and .state==$j.state)' <<<"$job" >/dev/null || return 1
+    native_execute "$action" "$name" "$identity"
+    return $?
+  fi
+  if jq -e '.automatic==true' <<<"$job" >/dev/null; then
+    [[ $action == start && -n $backup_dir ]] || return 1
+    jq -e --argjson s "$now" '. as $j | ($s.autoRestart|index($j.change.target)) != null and
+      any($s.targets[]; .name==$j.change.target and .identity==$j.identity and .state=="exited" and .oomKilled==false and
+        .exitCode==$j.exitCode and .exitCode>0 and .exitCode<128 and .finishedAt==$j.finishedAt and .finishedAt!=null)' <<<"$job" >/dev/null || return 1
+  fi
   case "$platform:$action" in
     unraid:diagnostics)
       [[ $name == server && $identity == server ]] && jq -e '.diagnostics==true' <<<"$policy" >/dev/null && timeout 110 diagnostics
@@ -156,6 +409,10 @@ execute_job() {
       return $? ;;
   esac
   jq -e --argjson s "$now" '. as $j | any($s.targets[]; .name==$j.change.target and .identity==$j.identity and .state==$j.state)' <<<"$job" >/dev/null || return 1
+  if [[ -n $backup_dir && ( $platform == docker || $platform == unraid ) ]]; then
+    docker_change "$job"
+    return $?
+  fi
   case "$platform:$action" in
     docker:start|docker:stop|docker:restart|unraid:start|unraid:stop|unraid:restart)
       [[ $identity =~ ^[a-f0-9]{64}$ ]] && timeout 90 docker "$action" "$identity" ;;

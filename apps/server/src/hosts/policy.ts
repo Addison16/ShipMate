@@ -2,9 +2,13 @@ import { HOST_PLATFORMS } from "@shipmate/core";
 import { z } from "zod";
 import type { WebService } from "../services/web.js";
 
+import { LOG_SYMPTOMS } from "./doctor.js";
+
 export const Platform = z.enum(HOST_PLATFORMS);
 export const HostName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
-const Target = z.string().regex(/^(?:(?:vm|ct):[1-9]\d{2,8}|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})$/);
+export const Target = z
+  .string()
+  .regex(/^(?:(?:vm|ct):[1-9]\d{2,8}|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})$/);
 // Docker Hub only. Require an explicit tagged image or a digest from the local allowlist.
 const Image = z
   .string()
@@ -12,6 +16,14 @@ const Image = z
   .regex(
     /^(?!localhost\/)[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9._-]*)?(?::(?!latest$)[\w][\w.-]{0,127}|@sha256:[0-9a-f]{64})$/,
   );
+export const Maintenance = z
+  .object({
+    monitor: z.boolean(),
+    investigate: z.boolean(),
+    restartTargets: z.array(Target).max(20),
+  })
+  .strict();
+const Port = z.number().int().min(1).max(65535);
 const Workload = z
   .object({
     name: Target,
@@ -24,6 +36,22 @@ const Workload = z
     restarts: z.number().int().nonnegative().optional(),
     exitCode: z.number().int().optional(),
     oomKilled: z.boolean().optional(),
+    symptoms: z.array(z.enum(LOG_SYMPTOMS)).max(LOG_SYMPTOMS.length).optional(),
+    image: z
+      .string()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,199}$/)
+      .optional(),
+    ports: z.array(Port).max(32).optional(),
+    managed: z.boolean().optional(),
+    rollback: z.enum(["start", "stop", "update"]).optional(),
+    recoveryId: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    finishedAt: z
+      .string()
+      .regex(/^[0-9TZ:.-]{10,40}$/)
+      .optional(),
     // From the installed Proxmox CLI help, never a free-form command.
     commands: z
       .array(z.enum(["start", "shutdown"]))
@@ -40,11 +68,19 @@ export const Report = z
     images: z.array(Image).max(50),
     diagnostics: z.boolean(),
     changes: z.boolean(),
-    load: z.number().nonnegative(),
-    uptimeSeconds: z.number().nonnegative(),
-    availableMiB: z.number().nonnegative(),
-    totalMiB: z.number().positive(),
-    diskUsedPercent: z.number().min(0).max(100),
+    native: z.boolean().optional(),
+    nativeRestart: z.boolean().optional(),
+    backups: z.boolean().optional(),
+    autoRestart: z.array(Target).max(20).optional(),
+    logAnalysis: z.boolean().optional(),
+    usedPorts: z.array(Port).max(2048).optional(),
+    cpuCount: z.number().int().positive().optional(),
+    cpuPercent: z.number().min(0).max(100).optional(),
+    load: z.number().nonnegative().optional(),
+    uptimeSeconds: z.number().nonnegative().optional(),
+    availableMiB: z.number().nonnegative().optional(),
+    totalMiB: z.number().positive().optional(),
+    diskUsedPercent: z.number().min(0).max(100).optional(),
     array: z
       .object({
         state: z.string().regex(/^[A-Z_]{1,32}$/),
@@ -67,7 +103,11 @@ export const Poll = z
 const Base = z.object({ host: HostName, target: Target });
 export const Change = z.union([
   Base.extend({
-    action: z.enum(["start", "stop", "restart", "shutdown", "redeploy", "diagnostics"]),
+    action: z.enum(["start", "stop", "restart", "shutdown", "redeploy", "diagnostics", "rollback"]),
+  }).strict(),
+  Base.extend({
+    action: z.literal("update"),
+    image: Image,
   }).strict(),
   Base.extend({
     action: z.literal("launch"),
@@ -81,8 +121,12 @@ export type Change = z.infer<typeof Change>;
 export function validateChange(r: Report, c: Change) {
   if (!r.changes) throw new Error("Host connector is in read-only mode.");
   const target = r.targets.find((t) => t.name === c.target);
+  if (r.native && (r.platform !== "unraid" || (c.action === "restart" && !r.nativeRestart)))
+    throw new Error("This Unraid API does not report native restart support.");
+  const port = c.action === "launch" ? c.hostPort : undefined;
   const docker = r.platform === "unraid" || r.platform === "docker";
   if (
+    !r.native &&
     c.action === "diagnostics" &&
     r.platform === "unraid" &&
     r.diagnostics &&
@@ -95,7 +139,9 @@ export function validateChange(r: Report, c: Change) {
     };
   }
   if (
+    !r.native &&
     c.action === "launch" &&
+    (!port || (!r.usedPorts?.includes(port) && !r.targets.some((t) => t.ports?.includes(port)))) &&
     docker &&
     r.images.includes(c.image) &&
     r.targets.length < 100 &&
@@ -110,6 +156,46 @@ export function validateChange(r: Report, c: Change) {
         (c.hostPort ? `Publish TCP on 127.0.0.1:${c.hostPort} only.` : "No published ports."),
     };
   }
+  if (target && docker && !r.native && r.backups) {
+    if (c.action === "rollback" && target.rollback && target.recoveryId) {
+      const rollback = target.rollback;
+      if (rollback === "update" && !target.managed)
+        throw new Error("Only a Shipmate launch can restore an earlier image.");
+      return {
+        identity: target.identity,
+        state: target.state,
+        recoveryId: target.recoveryId,
+        rollback,
+        impact:
+          (rollback === "update"
+            ? "Restore the previous retained container. Service will be interrupted."
+            : `Undo the last lifecycle change by requesting ${rollback}.`) +
+          " The connector saves configuration locally. No volumes or app data are restored.",
+      };
+    }
+    if (
+      c.action === "update" &&
+      target.managed &&
+      target.state === "running" &&
+      target.image &&
+      r.images.includes(c.image) &&
+      r.images.includes(target.image) &&
+      target.image !== c.image &&
+      target.image.split(/[:@]/)[0] === c.image.split(/[:@]/)[0] &&
+      c.target.startsWith("sm-")
+    ) {
+      return {
+        identity: target.identity,
+        state: target.state,
+        impact:
+          "Replace " +
+          target.image +
+          " with " +
+          c.image +
+          ". Service will be interrupted. The connector saves private configuration, keeps the old container and tries to restore it if startup fails. The new container starts without the original files. No app data is backed up.",
+      };
+    }
+  }
   if (
     target &&
     ((docker && ["start", "stop", "restart"].includes(c.action)) ||
@@ -123,9 +209,12 @@ export function validateChange(r: Report, c: Change) {
       identity: target.identity,
       state: target.state,
       impact:
-        c.action === "start"
+        (c.action === "start"
           ? "Start the selected workload with its existing configuration."
-          : "Service will be interrupted. Check for active users and unsaved work.",
+          : "Service will be interrupted. Check for active users and unsaved work.") +
+        (r.backups
+          ? " A private configuration snapshot, which can include secrets, will be saved on the host."
+          : ""),
     };
   }
   throw new Error(
@@ -139,7 +228,22 @@ const docker = "https://docs.docker.com";
 function sources(r: Report, c: Change): Source[] {
   const [major, minor] = r.version.split(".");
   const exact = r.version.replaceAll(".", "\\.");
-  const verb = c.action === "launch" ? "run" : c.action;
+  const undo =
+    c.action === "rollback" ? r.targets.find((t) => t.name === c.target)?.rollback : undefined;
+  const swap = c.action === "update" || undo === "update";
+  const verb = c.action === "launch" ? "run" : (undo ?? c.action);
+  const verbs = swap ? ["stop", "start"] : [verb];
+  const refs = [...verbs];
+  if (r.backups && c.action !== "launch" && c.action !== "diagnostics") refs.push("inspect");
+  if (swap) refs.push("rename");
+  if (c.action === "update") refs.push("create");
+  const cli = refs.map((v) => ({
+    url: `${docker}/reference/cli/docker/container/${v}/`,
+    match:
+      v === "rename"
+        ? /docker (container )?rename CONTAINER NEW_NAME/i
+        : new RegExp(`docker (container )?${v}\\s+\\[OPTIONS\\]`, "i"),
+  }));
   switch (r.platform) {
     case "unraid":
       return [
@@ -154,16 +258,19 @@ function sources(r: Report, c: Change): Source[] {
             }
           : {
               url: `${unraid}/using-unraid-to/run-docker-containers/managing-and-customizing-containers/`,
-              match: new RegExp(`docker\\s+${verb}\\b`, "i"),
+              match: swap
+                ? /docker\s+start\b[\s\S]*?docker\s+stop\b/i
+                : new RegExp(`docker\\s+${verb}\\b`, "i"),
             },
-        ...(c.action === "launch"
+        ...(r.native
           ? [
               {
-                url: `${docker}/reference/cli/docker/container/run/`,
-                match: /docker (container )?run\s+\[OPTIONS\]/i,
+                url: "https://docs.unraid.net/API/how-to-use-the-api/",
+                match: /Docker management\s*:\s*List and manage Docker containers/i,
               },
             ]
           : []),
+        ...cli.filter((_, i) => swap || verb === "run" || refs[i] === "inspect"),
       ];
     case "docker":
       return [
@@ -171,10 +278,7 @@ function sources(r: Report, c: Change): Source[] {
           url: `${docker}/engine/release-notes/${major}/`,
           match: new RegExp(`(?:^|\\s)${exact}(?=\\s|$)`),
         },
-        {
-          url: `${docker}/reference/cli/docker/container/${verb}/`,
-          match: new RegExp(`docker (container )?${verb}\\s+\\[OPTIONS\\]`, "i"),
-        },
+        ...cli,
       ];
     case "proxmox":
       // validateChange also requires the installed qm/pct help for this exact guest command.

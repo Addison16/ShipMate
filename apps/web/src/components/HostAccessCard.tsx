@@ -1,8 +1,15 @@
-import { HOST_PLATFORMS, type HostAccess, type HostDto, type HostPlatform } from "@shipmate/core";
+import {
+  HOST_PLATFORMS,
+  type HostAccess,
+  type HostDto,
+  type HostPlatform,
+  type MaintenancePolicy,
+} from "@shipmate/core";
 import { useState } from "react";
 import { errorMessage, request } from "../api.js";
 import { copyText } from "../lib/clipboard.js";
 import { useResource } from "../lib/useResource.js";
+import { MaintenanceEditor } from "./MaintenanceEditor.js";
 import { Badge, Button, Card, ErrorText, Muted, SelectField, TextField } from "./ui.js";
 
 const platforms: Record<HostPlatform, string> = {
@@ -19,6 +26,8 @@ export function HostAccessCard({ slug }: { slug: string }) {
   const servers = useResource(() => request<List>("GET", path), [path], 15_000);
   const [name, setName] = useState("");
   const [platform, setPlatform] = useState<HostPlatform>("unraid");
+  const [native, setNative] = useState(false);
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState("");
@@ -27,6 +36,7 @@ export function HostAccessCard({ slug }: { slug: string }) {
   async function run(work: () => Promise<void>) {
     setBusy(true);
     setError(null);
+    setNotice("");
     try {
       await work();
     } catch (err) {
@@ -47,7 +57,20 @@ export function HostAccessCard({ slug }: { slug: string }) {
           targets: [],
           images: [],
           diagnostics: false,
-          disk: platform === "unraid" ? "/mnt/user" : "/",
+          ...(platform === "unraid" && native
+            ? {
+                unraidApi: {
+                  url: "https://tower.example.com/graphql",
+                  keyFile: "/home/shipmate-connector/unraid.key",
+                  array: false,
+                },
+              }
+            : {
+                disk: platform === "unraid" ? "/mnt/user" : "/",
+                ...(["unraid", "docker"].includes(platform)
+                  ? { logAnalysis: false, checkPorts: false, autoRestart: [] }
+                  : {}),
+              }),
         },
         null,
         2,
@@ -56,17 +79,29 @@ export function HostAccessCard({ slug }: { slug: string }) {
     setCopied(false);
     setAdding(false);
     setName("");
+    setNative(false);
     await servers.reload();
   }
   async function grant(host: HostDto, access: HostAccess) {
     if (
       access === "manage" &&
       !window.confirm(
-        `Let ${slug} propose changes to ${host.name}? Each change still needs an owner approval.`,
+        `Let ${slug} propose changes to ${host.name}? Each change requested in chat needs your approval. This resets any saved maintenance policy.`,
       )
     )
       return;
     servers.setData(await request<List>("PUT", `${path}/${host.id}`, { access }));
+  }
+  async function savePolicy(host: HostDto, policy: MaintenancePolicy) {
+    if (
+      policy.restartTargets.length &&
+      !window.confirm(
+        `Allow ${slug} to automatically start ${policy.restartTargets.join(", ")} on ${host.name} after a failure? They can start without a new approval. Never select critical workloads.`,
+      )
+    )
+      return;
+    servers.setData(await request<List>("PUT", `${path}/${host.id}/maintenance`, policy));
+    setNotice(`Maintenance policy saved for ${host.name}.`);
   }
   async function remove(host: HostDto) {
     if (
@@ -83,6 +118,12 @@ export function HostAccessCard({ slug }: { slug: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Server management</h2>
         <a
+          href="#/servers"
+          className="ml-auto text-sm font-medium text-accent-700 hover:underline dark:text-accent-300"
+        >
+          Open dashboard
+        </a>
+        <a
           className="text-sm font-medium text-accent-700 underline dark:text-accent-300"
           target="_blank"
           rel="noreferrer"
@@ -92,10 +133,16 @@ export function HostAccessCard({ slug }: { slug: string }) {
         </a>
       </div>
       <Muted>
-        Only in your one-on-one web chat with this agent. Full access never grants server access.
-        Each change requires official documentation and your approval.
+        Give this agent access in your one-on-one web chat. Chat changes require your approval.
+        Background checks and automatic starts are separate opt-ins. Changing access resets that
+        policy.
       </Muted>
       <ErrorText>{error ?? servers.error}</ErrorText>
+      {notice && (
+        <p role="status" className="text-sm text-teal-700 dark:text-teal-300">
+          {notice}
+        </p>
+      )}
       {servers.data?.hosts.map((host) => (
         <section
           key={host.id}
@@ -110,7 +157,8 @@ export function HostAccessCard({ slug }: { slug: string }) {
                 </Badge>
               </div>
               <Muted>
-                {platforms[host.platform]} {host.version}{" "}
+                {platforms[host.platform]} {host.version}
+                {host.native ? " · Native API" : ""}{" "}
                 {host.online && !host.changes ? " · Read-only connector" : ""}
               </Muted>
             </div>
@@ -129,6 +177,14 @@ export function HostAccessCard({ slug }: { slug: string }) {
               <option value="manage">Manage with approval</option>
             </SelectField>
           </div>
+          {host.access !== "off" && (
+            <MaintenanceEditor
+              key={host.id + JSON.stringify(host.maintenance) + host.access}
+              host={host}
+              busy={busy}
+              save={(next) => void run(() => savePolicy(host, next))}
+            />
+          )}
           <details className="mt-2 text-xs">
             <summary className="cursor-pointer text-slate-600 dark:text-slate-300">
               Connector details
@@ -137,6 +193,9 @@ export function HostAccessCard({ slug }: { slug: string }) {
               <p>
                 Last report · {host.lastSeen ? new Date(host.lastSeen).toLocaleString() : "None"}
               </p>
+              <p>Protected · {host.protectedTargets.join(", ") || "None"}</p>
+              {host.backups && <p>Local configuration backups enabled</p>}
+              {host.logAnalysis && <p>Local log classification enabled</p>}
               <p>Workloads · {host.targets.join(", ") || "None"}</p>
               {(host.platform === "unraid" || host.platform === "docker") && (
                 <p>Launch images · {host.images.join(", ") || "None"}</p>
@@ -217,6 +276,33 @@ export function HostAccessCard({ slug }: { slug: string }) {
               ))}
             </SelectField>
           </div>
+          {platform === "unraid" && (
+            <div>
+              <SelectField
+                label="Connection method"
+                value={native ? "api" : "host"}
+                onChange={(e) => setNative(e.target.value === "api")}
+              >
+                <option value="host">On Unraid · Local Docker tools</option>
+                <option value="api">Native Unraid API · Remote connector</option>
+              </SelectField>
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                {native
+                  ? "Use a dedicated API key on a trusted Linux machine. Supports inspection and approved lifecycle actions."
+                  : "Run on the server for diagnostics, controlled launches, configuration backups and recovery."}{" "}
+                {native && (
+                  <a
+                    href={guide.replace("server-management.md", "unraid-api.md")}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    API setup ↗
+                  </a>
+                )}
+              </p>
+            </div>
+          )}
           <div className="flex gap-2">
             <Button variant="primary" type="submit" disabled={busy}>
               Create connector

@@ -2,7 +2,9 @@
 
 To let a specific agent inspect the array and selected Docker containers or propose a documented change,
 follow the [read-only setup for server management](../../docs/server-management.md).
-This optional connector runs on the host. It requires no new mounts in Shipmate.
+The connector can run on the host or use [Unraid's API](../../docs/unraid-api.md) from a separate Linux machine.
+Neither option needs additional mounts in Shipmate. See [app planning](../../docs/app-planner.md)
+and [local Docker recovery](../../docs/server-recovery.md) for the supported options.
 
 
 Shipmate is one container on Unraid. Its database is built in, so there is nothing else to

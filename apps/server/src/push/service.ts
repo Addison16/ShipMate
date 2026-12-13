@@ -191,6 +191,32 @@ export class PushService {
 
   // ---------- events ----------
 
+  /** Keep workload names and incident details off the lock screen. */
+  async serverNotice(
+    userId: string,
+    id: string,
+    kind: "alert" | "recovery" | "action" | "blocked",
+  ) {
+    const titles = {
+      alert: "Server needs attention",
+      recovery: "Server alert cleared",
+      action: "Automatic start completed",
+      blocked: "Review a server action",
+    };
+    await this.#deliver(
+      userId,
+      "watches",
+      {
+        kind: "message",
+        title: titles[kind],
+        body: "Open Servers to review the latest checks and activity.",
+        url: "/#/servers",
+        tag: `server-${id}-${kind}`,
+      },
+      { ttl: 300 },
+    );
+  }
+
   /** One of the Bridge's events for `userId`; sends what deserves a notification. Never throws. */
   handle(userId: string, event: ServerEvent): void {
     void this.#handle(userId, event).catch((err) =>

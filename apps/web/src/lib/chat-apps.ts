@@ -1,8 +1,11 @@
 import {
+  type AppIcon,
   type ChatApp,
   chatApp,
   cleanAppTitle as clean,
+  MAX_LOGO_LENGTH,
   type PublishedAppRef,
+  sanitizeLogoSvg,
 } from "@shipmate/core";
 import { request } from "../api.js";
 import { parseMarkdown } from "./markdown.js";
@@ -14,6 +17,15 @@ export interface AppVersion extends ChatApp {
   messageId: string;
 }
 
+function publishedIcon(input: unknown): AppIcon | undefined {
+  if (!input || typeof input !== "object") return;
+  const { accent, svg } = input as Record<string, unknown>;
+  if (typeof accent !== "string" || !/^#[0-9a-f]{6}$/i.test(accent)) return;
+  if (typeof svg !== "string" || svg.length > MAX_LOGO_LENGTH) return;
+  const clean = sanitizeLogoSvg(svg);
+  if ("svg" in clean && clean.svg.length <= MAX_LOGO_LENGTH) return { accent, svg: clean.svg };
+}
+
 /** The apps a reply carries as files (`meta.apps`), read defensively. */
 export function publishedApps(meta: Record<string, unknown> | null | undefined): PublishedAppRef[] {
   const list = meta?.apps;
@@ -22,12 +34,14 @@ export function publishedApps(meta: Record<string, unknown> | null | undefined):
     if (!a || typeof a !== "object") return [];
     const o = a as Record<string, unknown>;
     if (typeof o.id !== "string" || typeof o.title !== "string" || !o.title.trim()) return [];
+    const icon = publishedIcon(o.icon);
     return [
       {
         id: o.id,
         title: clean(o.title) || "App",
         size: typeof o.size === "number" ? o.size : 0,
         files: typeof o.files === "number" ? o.files : 1,
+        ...(icon ? { icon } : {}),
         ...((o.link === "link" || o.link === "members") && typeof o.linkFor === "string"
           ? { link: o.link, linkFor: o.linkFor }
           : {}),

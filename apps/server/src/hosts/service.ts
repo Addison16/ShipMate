@@ -258,7 +258,7 @@ export class HostService {
       .select({ id: crewMembers.id, slug: crewMembers.slug, name: crewMembers.name })
       .from(crewMembers)
       .where(and(eq(crewMembers.status, "active"), isNull(crewMembers.retiredAt)));
-    return this.list("").map(({ access: _, maintenance: __, ...item }) => {
+    const hosts = this.list("").map(({ access: _, maintenance: __, ...item }) => {
       const host = this.#require(item.id);
       const last = this.#latest.get(item.id);
       const r = last?.report;
@@ -311,6 +311,8 @@ export class HostService {
             : [],
       };
     });
+    await this.journal.linkFindings(hosts);
+    return hosts;
   }
 
   async configure(id: string, settings: { protectedTargets: string[]; notes: string }) {
@@ -689,10 +691,11 @@ export class HostService {
         !current.findings.some((f) => f.target === "server" && f.severity === "critical")
       );
     };
+    const issueId = await this.journal.exitIssue(h.id, name, reading.at);
     if (!(await active())) return;
     const message = `Automatic start · ${name}`;
     const blocked = async (why: string) => {
-      await this.journal.blocked(h.id, name, `${message} · ${why}`);
+      await this.journal.blocked(h.id, name, `${message} · ${why}`, issueId);
       await this.#remember(h.id, "blocked", `${message} · ${why}`);
       await this.audit.record({
         userId: ownerId,
@@ -748,7 +751,7 @@ export class HostService {
         },
       });
     await record("authorized");
-    await this.journal.attempt(h.id, plan.planId, name, message);
+    await this.journal.attempt(h.id, plan.planId, name, message, issueId);
     const outcome =
       (await active()) && this.#unchanged(plan) && !this.#pending.has(h.id)
         ? await this.#dispatch(plan, active)

@@ -101,6 +101,64 @@ describe.skipIf(!TEST_DATABASE_URL)("persistent server history", () => {
     expect((await page(`${url}?filter=open`)).entries[0]?.id).not.toBe(initial?.id);
   });
 
+  it("keeps each occurrence, its notes and its export together even after the same fault returns", async () => {
+    const { id, token } = await pair("timeline");
+    const other = await pair("another");
+    const path = `/api/servers/${id}/history`;
+    const activeId = async () =>
+      (await app.services.hosts.dashboard())
+        .find((h) => h.id === id)
+        ?.findings.find((f) => f.code === "disk")?.issueId;
+    await poll(token, { diskUsedPercent: 88 });
+    await poll(other.token, { diskUsedPercent: 90 });
+    const issueId = await activeId();
+    expect(issueId).toEqual(expect.any(String));
+    const timeline = `${path}?issueId=${issueId}`;
+    const note = { issueId, summary: "Moved old backups", target: "server", outcome: "repaired" };
+    const foreign = `/api/servers/${other.id}/history`;
+    expect((await call(foreign, note)).statusCode).toBe(404);
+    expect((await call(`${foreign}?issueId=${issueId}`)).statusCode).toBe(404);
+    expect((await call(`${foreign}/download?issueId=${issueId}`)).statusCode).toBe(404);
+    expect((await call(path, { ...note, target: "unrelated" })).statusCode).toBe(400);
+    expect((await call(path, { ...note, issueId: "invalid" })).statusCode).toBe(400);
+    expect((await call(timeline, undefined, admin)).statusCode).toBe(403);
+    await poll(token, { diskUsedPercent: 97 });
+    const added = await call(path, note);
+    expect(added.statusCode).toBe(200);
+    const noteId = added.json().id;
+    expect((await call(path, { ...note, issueId: noteId })).statusCode).toBe(404);
+    expect((await page(timeline)).issue).toMatchObject({
+      id: issueId,
+      endedAt: null,
+      severity: "critical",
+    });
+    await poll(token, { diskUsedPercent: 65 });
+    await poll(token, { diskUsedPercent: 95 });
+    const nextId = await activeId();
+    expect(nextId).not.toBe(issueId);
+    expect((await page(`${path}?issueId=${nextId}`)).entries).toHaveLength(1);
+    expect(
+      (await call(path, { ...note, summary: "Checked after recovery", outcome: "follow-up" }))
+        .statusCode,
+    ).toBe(200);
+    const first = await page(timeline);
+    expect(first.issue?.endedAt).toEqual(expect.any(String));
+    expect(first.entries.map((r) => r.kind).sort()).toEqual([
+      "escalation",
+      "issue",
+      "note",
+      "note",
+      "recovery",
+    ]);
+    expect(first.entries.find((r) => r.id === noteId)).toMatchObject(note);
+    expect((await page(`${timeline}&filter=repairs`)).entries).toHaveLength(2);
+    const download = await call(`${path}/download?issueId=${issueId}`);
+    expect(download.body).toContain("Moved old backups");
+    expect(download.body).toContain("Checked after recovery");
+    expect(download.body).not.toContain(nextId);
+    expect((await call("/api/servers")).body).not.toContain(note.summary);
+  });
+
   it("holds sustained warnings through a missing baseline and records a single recovery on a healthy report", async () => {
     const { id, token } = await pair("processor");
     const path = `/api/servers/${id}/history`;

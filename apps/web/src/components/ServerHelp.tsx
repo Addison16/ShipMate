@@ -209,9 +209,10 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           <>
             Click <strong>issues flagged</strong> to see the evidence and next steps. In{" "}
             <strong>History</strong>, filter by Unresolved, Cleared or Repairs. Choose a month or
-            search for a workload. <strong>Add repair note</strong> records work you did yourself.
-            Only a later report can clear an alert. <strong>Download log</strong> saves all matching
-            pages. Reset filters first for the full log.
+            search for a workload. Open <strong>View timeline</strong> on an issue to see when it
+            changed. Choose <strong>Add repair note</strong> there to link your work to that
+            occurrence. Only a later report can clear an alert. <strong>Download log</strong> saves
+            all matching pages. Reset filters first for the full log.
           </>,
         ],
         [

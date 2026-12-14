@@ -24,18 +24,22 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
     reply.header("cache-control", "no-store");
     const { id } = req.params;
     s.hosts.journalName(id);
-    return s.hosts.journal.page(id, JournalQuery.parse(req.query));
+    const query = JournalQuery.parse(req.query);
+    const issue = query.issueId ? await s.hosts.journal.issue(id, query.issueId) : undefined;
+    const page = await s.hosts.journal.page(id, query);
+    return issue ? { ...page, issue } : page;
   });
   app.get<{ Params: { id: string } }>(`${journalPath}/download`, async (req, reply) => {
     requireRole(req.user, "owner");
     const { id } = req.params;
     const name = s.hosts.journalName(id);
     const query = JournalQuery.omit({ before: true }).parse(req.query);
+    if (query.issueId) await s.hosts.journal.issue(id, query.issueId);
     reply
       .header("cache-control", "no-store")
       .header(
         "content-disposition",
-        `attachment; filename="${name}-history-${query.month ?? "all"}.txt"`,
+        `attachment; filename="${name}-history-${query.issueId ?? query.month ?? "all"}.txt"`,
       )
       .type("text/plain; charset=utf-8");
     return reply.send(
@@ -47,8 +51,9 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
     reply.header("cache-control", "no-store");
     const { id } = req.params;
     s.hosts.journalName(id);
-    const { summary, target, outcome } = z
+    const { summary, target, outcome, issueId } = z
       .object({
+        issueId: z.string().uuid().optional(),
         summary: z
           .string()
           .trim()
@@ -60,7 +65,7 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
       })
       .strict()
       .parse(req.body);
-    const entry = await s.hosts.journal.note(id, summary, target, outcome);
+    const entry = await s.hosts.journal.note(id, summary, target, outcome, issueId);
     await s.audit.record({
       userId: req.user.id,
       crewMemberId: null,

@@ -85,9 +85,11 @@ export function ServerOverview({ host, onHistory }: { host: ServerDetail; onHist
 export function Doctor({
   host,
   flaggedOnly = false,
+  onIssue,
 }: {
   host: ServerDetail;
   flaggedOnly?: boolean;
+  onIssue?: (id: string) => void;
 }) {
   const severity = { critical: 0, warning: 1, info: 2 };
   const findings = host.findings
@@ -144,6 +146,16 @@ export function Doctor({
               <p className="mt-2 border-l-2 border-accent-500 pl-3 text-sm leading-relaxed">
                 {f.advice}
               </p>
+              {f.issueId && onIssue && (
+                <Button
+                  size="sm"
+                  className="mt-3 min-h-9"
+                  aria-haspopup="dialog"
+                  onClick={() => f.issueId && onIssue(f.issueId)}
+                >
+                  <NavIcon name="watches" size={15} /> View timeline
+                </Button>
+              )}
             </details>
           ))}
         </div>

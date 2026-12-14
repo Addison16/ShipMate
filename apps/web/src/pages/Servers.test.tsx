@@ -180,7 +180,7 @@ describe("Servers dashboard", () => {
     const h = {
       ...host,
       findings: [
-        ...host.findings,
+        ...host.findings.map((f) => ({ ...f, issueId: "issue-1" })),
         {
           target: "server",
           severity: "info" as const,
@@ -192,9 +192,10 @@ describe("Servers dashboard", () => {
       ],
     };
     expect(render(h)).toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*1 issue flagged/);
-    const html = renderToStaticMarkup(<Doctor host={h} flaggedOnly />);
+    const html = renderToStaticMarkup(<Doctor host={h} flaggedOnly onIssue={() => {}} />);
     expect(html).toContain("Flagged issues");
     expect(html).toContain("Inspect the probe.");
+    expect(html.match(/View timeline/g)).toHaveLength(1);
     expect(html).toMatch(/<details[^>]*open=/);
     expect(html).not.toContain("Information only");
     expect(render({ ...h, findings: [] })).not.toMatch(/\d+ issues? flagged/);
@@ -211,16 +212,19 @@ describe("Servers dashboard", () => {
     };
     const html = renderToStaticMarkup(
       <JournalRows
+        onIssue={() => {}}
         rows={[
           { ...base, id: "1", kind: "issue", outcome: null },
           { ...base, id: "2", kind: "repair", outcome: "completed" },
-          { ...base, id: "3", kind: "note", outcome: "repaired" },
+          { ...base, id: "3", kind: "note", outcome: "repaired", issueId: "1" },
+          { ...base, id: "4", kind: "note", outcome: "follow-up" },
         ]}
       />,
     );
     for (const text of ["Unresolved", "Action · completed", "Owner note · repaired"])
       expect(html).toContain(text);
     expect(html).not.toContain("Cleared");
+    expect(html.match(/View timeline/g)).toHaveLength(2);
   });
   it("uses the reported metrics, evidence, history and exact workload names", () => {
     const html = render(host);

@@ -1,13 +1,20 @@
 import { randomUUID } from "node:crypto";
-import type { ServerDetail, ServerFinding, ServerJournalPage } from "@shipmate/core";
+import type {
+  ServerDetail,
+  ServerFinding,
+  ServerJournalEntry,
+  ServerJournalPage,
+} from "@shipmate/core";
 import { type Db, serverJournal as log } from "@shipmate/db";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { HttpError } from "../auth.js";
 import { IncidentTracker, incidentKey, offlineFinding, type Reading } from "./monitor.js";
 
 export const JournalQuery = z
   .object({
     filter: z.enum(["all", "open", "cleared", "repairs", "issues"]).default("all"),
+    issueId: z.string().uuid().optional(),
     month: z
       .string()
       .regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/)
@@ -30,6 +37,10 @@ export const JournalQuery = z
 type Query = z.infer<typeof JournalQuery>;
 type Row = typeof log.$inferSelect;
 type NewRow = typeof log.$inferInsert;
+
+function entry({ hostId: _, code: __, at, endedAt, ...rest }: Row): ServerJournalEntry {
+  return { ...rest, at: at.toISOString(), endedAt: endedAt?.toISOString() ?? null };
+}
 
 function finding(row: Row): ServerFinding {
   const { code, target, severity } = row;
@@ -85,6 +96,44 @@ function needsBaseline(f: ServerFinding, reading: Reading, previous?: Reading) {
 export class ServerJournal {
   private pending = new Map<string, Promise<void>>();
   constructor(private db: Db) {}
+
+  /** Join only live warnings on the owner dashboard. Never add IDs to agent reports. */
+  async linkFindings(hosts: ServerDetail[]) {
+    const flagged = hosts.filter((h) => h.findings.some((f) => f.severity !== "info"));
+    if (!flagged.length) return;
+    const rows = await this.db
+      .select({ id: log.id, host: log.hostId, target: log.target, code: log.code })
+      .from(log)
+      .where(
+        and(
+          inArray(
+            log.hostId,
+            flagged.map((h) => h.id),
+          ),
+          eq(log.kind, "issue"),
+          isNull(log.endedAt),
+        ),
+      );
+    const ids = new Map(
+      rows.map((row) => [JSON.stringify([row.host, row.target, row.code]), row.id]),
+    );
+    for (const host of flagged) {
+      host.findings = host.findings.map((f) => {
+        const issueId =
+          f.severity !== "info" && ids.get(JSON.stringify([host.id, f.target, f.code]));
+        return issueId ? { ...f, issueId } : f;
+      });
+    }
+  }
+
+  async issue(hostId: string, id: string) {
+    const [row] = await this.db
+      .select()
+      .from(log)
+      .where(and(eq(log.hostId, hostId), eq(log.kind, "issue"), eq(log.id, id)));
+    if (!row) throw new HttpError(404, "No such issue for this server.");
+    return entry(row);
+  }
 
   async importRecent(hostId: string, items: ServerDetail["history"]) {
     if (!items.length) return;
@@ -177,8 +226,27 @@ export class ServerJournal {
     });
   }
 
-  async attempt(hostId: string, id: string, target: string, summary: string) {
-    await this.db.insert(log).values({ hostId, id, target, kind: "repair", summary });
+  // Automatic starts are triggered specifically by a nonzero exit. Capture its
+  // ID before the asynchronous checks so a later failure cannot claim this action.
+  async exitIssue(hostId: string, target: string, at: number) {
+    const [row] = await this.db
+      .select({ id: log.id })
+      .from(log)
+      .where(
+        and(
+          eq(log.hostId, hostId),
+          eq(log.target, target),
+          eq(log.code, "exit"),
+          eq(log.kind, "issue"),
+          isNull(log.endedAt),
+          lte(log.at, new Date(at)),
+        ),
+      );
+    return row?.id;
+  }
+
+  async attempt(hostId: string, id: string, target: string, summary: string, issueId?: string) {
+    await this.db.insert(log).values({ hostId, id, target, kind: "repair", summary, issueId });
   }
   async result(hostId: string, id: string, outcome: string) {
     await this.db
@@ -189,19 +257,38 @@ export class ServerJournal {
   async notice(hostId: string, summary: string) {
     await this.db.insert(log).values({ hostId, target: "server", kind: "notice", summary });
   }
-  async blocked(hostId: string, target: string, summary: string) {
+  async blocked(hostId: string, target: string, summary: string, issueId?: string) {
     await this.db
       .insert(log)
-      .values({ hostId, target, kind: "repair", summary, outcome: "blocked" });
+      .values({ hostId, target, kind: "repair", summary, outcome: "blocked", issueId });
   }
-  async note(hostId: string, summary: string, target: string, outcome: string) {
+  async note(hostId: string, summary: string, target: string, outcome: string, issueId?: string) {
+    const issue = issueId ? await this.issue(hostId, issueId) : null;
+    if (issue && issue.target !== target)
+      throw new HttpError(400, "The issue belongs to a different item.");
     const id = randomUUID();
-    await this.db.insert(log).values({ id, hostId, kind: "note", target, summary, outcome });
+    await this.db.insert(log).values({
+      id,
+      hostId,
+      kind: "note",
+      target,
+      summary,
+      outcome,
+      issueId: issue?.id ?? null,
+      detail: issue
+        ? `Issue · ${issue.summary} · First flagged ${issue.at.slice(0, 16).replace("T", " ")} UTC`
+        : null,
+    });
     return { id };
   }
 
   async page(hostId: string, query: Query, pageSize = 30): Promise<ServerJournalPage> {
-    const filters = [eq(log.hostId, hostId)];
+    const filters = [
+      eq(log.hostId, hostId),
+      query.issueId
+        ? or(and(eq(log.id, query.issueId), eq(log.kind, "issue")), eq(log.issueId, query.issueId))
+        : undefined,
+    ];
     if (query.filter === "repairs") filters.push(inArray(log.kind, ["repair", "note"]));
     if (query.filter === "issues")
       filters.push(inArray(log.kind, ["issue", "escalation", "recovery"]));
@@ -230,19 +317,14 @@ export class ServerJournal {
       .where(and(...filters))
       .orderBy(desc(log.at), desc(log.id))
       .limit(pageSize + 1);
-    const entries = rows
-      .slice(0, pageSize)
-      .map(({ hostId: _, code: __, at, endedAt, ...rest }) => ({
-        ...rest,
-        at: at.toISOString(),
-        endedAt: endedAt?.toISOString() ?? null,
-      }));
+    const entries = rows.slice(0, pageSize).map(entry);
     const last = entries.at(-1);
     return { entries, next: rows.length > pageSize && last ? `${last.at}_${last.id}` : null };
   }
 
   async *document(hostId: string, name: string, query: Query) {
     yield `Shipmate · ${name} · Server history (UTC)\n${query.month ?? "All months"} · ${query.filter}\n\n`;
+    if (query.issueId) yield `Issue ${query.issueId}\n\n`;
     let before: string | undefined;
     do {
       const { entries, next } = await this.page(hostId, { ...query, before }, 250);

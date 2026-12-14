@@ -88,7 +88,7 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
   diskUsedPercent?: number | undefined;
   array?: { state: string; disabled: number; missing: number; invalid: number } | undefined;
   targets: ServerWorkload[];
-  findings: ServerFinding[];
+  findings: (ServerFinding & { issueId?: string | undefined })[];
   history: Array<{
     at: string;
     kind: "alert" | "recovery" | "action" | "blocked";
@@ -110,6 +110,8 @@ export interface ServerJournalEntry {
   issueId: string | null;
 }
 export interface ServerJournalPage {
+  /** The original issue stays available even on later pages of a timeline. */
+  issue?: ServerJournalEntry;
   entries: ServerJournalEntry[];
   next: string | null;
 }

@@ -1,0 +1,1 @@
+CREATE INDEX "server_journal_issue" ON "server_journal" USING btree ("host_id","issue_id","at","id") WHERE "server_journal"."issue_id" is not null;

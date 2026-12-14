@@ -794,6 +794,9 @@ export const serverJournal = pgTable(
   },
   (t) => [
     index("server_journal_page").on(t.hostId, t.at, t.id),
+    index("server_journal_issue")
+      .on(t.hostId, t.issueId, t.at, t.id)
+      .where(sql`${t.issueId} is not null`),
     uniqueIndex("server_journal_open")
       .on(t.hostId, t.target, t.code)
       .where(sql`${t.kind} = 'issue' and ${t.endedAt} is null`),

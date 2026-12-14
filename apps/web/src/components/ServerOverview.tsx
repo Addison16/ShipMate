@@ -4,6 +4,7 @@ import { errorMessage } from "../api.js";
 import { copyText } from "../lib/clipboard.js";
 import { ContainerControls } from "./ContainerControls.js";
 import { NavIcon } from "./icons.js";
+import { Investigate } from "./ServerInvestigation.js";
 import { Badge, Button, Card, cx, ErrorText, focusRing, Muted, TextField } from "./ui.js";
 
 const heading =
@@ -146,6 +147,7 @@ export function Doctor({
               <p className="mt-2 border-l-2 border-accent-500 pl-3 text-sm leading-relaxed">
                 {f.advice}
               </p>
+              {f.severity !== "info" && <Investigate key={f.issueId} host={host} finding={f} />}
               {f.issueId && onIssue && (
                 <Button
                   size="sm"
@@ -167,7 +169,7 @@ export function Doctor({
       )}
       {!flaggedOnly && !host.agents.some((a) => a.policy.monitor) && (
         <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-          Push alerts are off. Configure monitoring in Access.
+          Push alerts are off. Choose an agent in Monitoring.
         </p>
       )}
     </Card>

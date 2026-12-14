@@ -32,7 +32,7 @@ import { fileRoutes } from "./routes/files.js";
 import { geminiCliRoutes } from "./routes/gemini-cli.js";
 import { healthRoutes } from "./routes/health.js";
 import { hostedAppRoutes } from "./routes/hosted-apps.js";
-import { HOST_POLL, hostRoutes } from "./routes/hosts.js";
+import { HOST_METRICS, HOST_POLL, hostRoutes } from "./routes/hosts.js";
 import { limitRoutes } from "./routes/limits.js";
 import { listRoutes } from "./routes/lists.js";
 import { localAiRoutes } from "./routes/local-ai.js";
@@ -66,6 +66,7 @@ import { createServices } from "./services.js";
 
 /** Routes reachable without signing in. */
 const PUBLIC = new Set([
+  HOST_METRICS, // Optional companion, authenticated with the same per-host bearer.
   HOST_POLL, // Authenticated with a per-host bearer token.
   HOST_SETUP, // One-time owner-issued pairing code in the Authorization header.
   HOST_INSTALLER, // Public release scripts only.

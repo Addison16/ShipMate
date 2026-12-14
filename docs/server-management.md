@@ -643,13 +643,15 @@ Leave it running while testing. Stop with Ctrl+C. For unattended use, configure 
 
 ## Monitoring and automatic recovery
 
+Open **Servers → Monitoring** for [agent checklists, repair verification, threshold settings, the optional companion and an independent watchdog](server-monitoring.md). Review the agent’s access there. To change grants use **Change access**. Existing connectors do not need to be replaced.
+
 Start with alerts. In **Agents → select the agent → Settings → Server management**, find the server, grant **Inspect only**, and expand **Maintenance policy**.
 
 1. Select **Monitor health and send alerts**. For more context, select **Investigate automatically**. Select **Save policy**. Changing the agent's access resets this policy, so review it after changing grants.
 2. Check **Servers → History**. Shipmate records new warnings, escalations and recoveries. If you use push notifications, allow routine notifications on that device. Alerts respect quiet hours. Open the dashboard for details.
 3. To test without disrupting a service, pause only a read-only test connector for over a minute. Verify an offline alert. Resume the connector and check for a recovery. Monitoring needs Shipmate itself to be running.
 
-Server Doctor uses local rules. It can flag sustained memory or CPU pressure, high load, storage use at 85% and 95%, Unraid disk warnings, memory kills, nonzero exits, failed health checks and rising restart counts. Automatic investigation adds evidence and suggested checks to the event without calling a model. For a deeper review, ask your enabled agent in a normal one-on-one owner chat *“Check tower's recent alerts and our notes. What should I verify before starting media-test?”*
+Server Doctor uses local rules. It can flag sustained memory or CPU pressure, high load, storage use at configurable thresholds (85% and 95% by default), Unraid disk warnings, memory kills, nonzero exits, failed health checks and rising restart counts. Automatic investigation adds evidence and suggested checks to the event without calling a model. For a deeper review, ask your enabled agent in a normal one-on-one owner chat *“Check tower's recent alerts and our notes. What should I verify before starting media-test?”*
 
 ### Optional automatic start after a failure
 

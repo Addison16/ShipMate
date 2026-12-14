@@ -1,10 +1,11 @@
-import type { ServerDetail } from "@shipmate/core";
+import { monitorDefaults, type ServerDetail } from "@shipmate/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { HostAccessCard } from "../components/HostAccessCard.js";
 import { ServerAlerts } from "../components/ServerAlerts.js";
 import { ServerInstructions } from "../components/ServerHelp.js";
 import { JournalRows } from "../components/ServerJournal.js";
+import { ServerMonitoring } from "../components/ServerMonitoring.js";
 import { Doctor } from "../components/ServerOverview.js";
 import { ServerScope, WorkloadSelection } from "../components/ServerScope.js";
 import { ServersPage } from "./Servers.js";
@@ -64,6 +65,53 @@ function render(...list: ServerDetail[]) {
 }
 
 describe("Servers dashboard", () => {
+  it("shows monitoring guidance and distinguishes fresh measurements from stale data", () => {
+    const renderMonitoring = (fresh: boolean) => {
+      const h: ServerDetail = {
+        ...host,
+        monitoring: {
+          policy: { ...monitorDefaults, rate: 0.12 },
+          received: 1000,
+          volumes: [],
+          pending: [],
+          sensors: fresh
+            ? {
+                checks: [
+                  { kind: "power", name: "meter", watts: 120 },
+                  { kind: "backup", name: "daily", ageHours: 1, verified: true, ok: true },
+                ],
+                unavailable: [],
+              }
+            : undefined,
+        },
+      };
+      return renderToStaticMarkup(
+        <ServerMonitoring
+          host={h}
+          hosts={[h, { ...host, id: "other" }]}
+          select={() => {}}
+          history={() => {}}
+          reload={async () => {}}
+        />,
+      );
+    };
+    const html = renderMonitoring(true);
+    for (const copy of [
+      "Investigate with AI",
+      "Agent supervision",
+      "Server comparison",
+      "Maintenance window",
+      "Checksum matched",
+      "Restore untested",
+      "$10.37",
+      "Download shipmate-monitor.py",
+      "Weekly Discord summary",
+    ])
+      expect(html).toContain(copy);
+    const stale = renderMonitoring(false);
+    expect(stale).toContain("Stale or awaiting fresh data");
+    expect(stale).not.toContain("$10.37");
+  });
   it("shows every supported Discord choice and checks only the saved selections", () => {
     const renderAlerts = (discord: ServerDetail["discord"]) =>
       renderToStaticMarkup(<ServerAlerts host={{ ...host, discord }} reload={async () => {}} />);
@@ -72,7 +120,7 @@ describe("Servers dashboard", () => {
       events: ["disk.critical", "disk.cleared", "online"],
     });
     expect(html).not.toContain("<select");
-    expect(html.match(/type="checkbox"/g)).toHaveLength(27);
+    expect(html.match(/type="checkbox"/g)).toHaveLength(44);
     expect(html.match(/checked=""/g)).toHaveLength(3);
     expect(html).toMatch(/aria-label="Low disk space · Critical"[^>]*checked=""/);
     expect(html).not.toMatch(/aria-label="Low disk space · Warning"[^>]*checked=""/);
@@ -80,10 +128,10 @@ describe("Servers dashboard", () => {
     expect(html).not.toContain("High CPU usage · Critical");
     expect(html).toContain("Select all");
     expect(html).toContain("Clear all");
-    expect(renderAlerts({ mode: "all" })).toContain("27 of 27 selected");
-    expect(renderAlerts({ mode: "only" })).toContain("7 of 27 selected");
+    expect(renderAlerts({ mode: "all" })).toContain("44 of 44 selected");
+    expect(renderAlerts({ mode: "only" })).toContain("9 of 44 selected");
     expect(renderAlerts({ mode: "custom", events: [] })).toContain("Paused");
-    expect(renderAlerts(undefined)).toContain("14 of 27 selected");
+    expect(renderAlerts(undefined)).toContain("18 of 44 selected");
   });
   it("offers a distinct host-only path and opt-in discovery for every platform", () => {
     for (const platform of ["docker", "unraid", "proxmox", "truenas"] as const) {

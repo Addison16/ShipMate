@@ -66,7 +66,7 @@ COPY --from=build /app/packages/cli/dist /app/cli
 # Inside a running container (docker exec) it finds the bundled database by its socket.
 RUN printf '#!/bin/sh\nif [ -z "$DATABASE_URL" ] && [ -S /run/postgresql/.s.PGSQL.5432 ]; then\n  export DATABASE_URL="postgres://shipmate@%%2Frun%%2Fpostgresql/shipmate"\nfi\nexec node /app/cli/index.js "$@"\n' > /usr/local/bin/shipmate && chmod +x /usr/local/bin/shipmate
 COPY templates /app/templates
-COPY deploy/hosts/shipmate-host.sh deploy/hosts/unraid-api.sh deploy/hosts/setup.sh /app/deploy/hosts/
+COPY deploy/hosts/shipmate-host.sh deploy/hosts/unraid-api.sh deploy/hosts/setup.sh deploy/hosts/shipmate-monitor.py /app/deploy/hosts/
 ENV SHIPMATE_CONNECTORS_DIR=/app/deploy/hosts
 COPY LICENSE NOTICE /app/
 ENV NODE_ENV=production PORT=3000 SHIPMATE_DATA_DIR=/data WEB_DIST=/app/web TEMPLATES_DIR=/app/templates CLAUDE_CONFIG_DIR=/data/claude CODEX_HOME=/data/codex SHIPMATE_CURSOR_HOME=/data/cursor SHIPMATE_SBX_HOME=/data/sbx GEMINI_CLI_HOME=/data/gemini SHIPMATE_GEMINI_HOME=/data/gemini \

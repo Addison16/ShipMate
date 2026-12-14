@@ -10,6 +10,7 @@ import { ServerFiles } from "../components/ServerFiles.js";
 import { ServerHelpButton } from "../components/ServerHelp.js";
 import { ServerJournal } from "../components/ServerJournal.js";
 import { ServerMetrics } from "../components/ServerMetrics.js";
+import { ServerMonitoring } from "../components/ServerMonitoring.js";
 import { ServerOverview } from "../components/ServerOverview.js";
 import { ServerPlanner } from "../components/ServerPlanner.js";
 import { ServerRack } from "../components/ServerRack.js";
@@ -48,6 +49,7 @@ export function ServersPage() {
   const list = useResource(() => request<ServerList>("GET", "/api/servers"), [], 15_000);
   const [connecting, setConnecting] = useState(false);
   const [selected, setSelected] = useState("");
+  const [section, setSection] = useState<Section>("Overview");
   const waiting = useApprovals().pending.filter((a) => a.serverChange);
   const hosts = list.data?.hosts ?? [];
   const host = hosts.find((h) => h.id === selected) ?? hosts[0];
@@ -155,7 +157,16 @@ export function ServersPage() {
                   ))}
                 </nav>
               )}
-              <ServerView key={host.id} host={host} reload={list.reload} saved={list.setData} />
+              <ServerView
+                key={host.id}
+                host={host}
+                hosts={hosts}
+                select={setSelected}
+                section={section}
+                setSection={setSection}
+                reload={list.reload}
+                saved={list.setData}
+              />
             </>
           ) : (
             <FirstServer connect={() => setConnecting(true)} />
@@ -255,7 +266,8 @@ function FirstServer({ connect }: { connect: () => void }) {
 }
 
 const sections = [
-  ["Overview", "health"],
+  ["Overview", "servers"],
+  ["Monitoring", "health"],
   ["Apps", "sandbox"],
   ["Files", "document"],
   ["Alerts", "bell"],
@@ -266,14 +278,23 @@ type Section = (typeof sections)[number][0];
 
 function ServerView({
   host,
+  hosts,
+  select,
+  section,
+  setSection,
   saved,
   reload,
 }: {
   host: ServerDetail;
+  hosts: ServerDetail[];
+  select: (id: string) => void;
+  section: Section;
+  setSection: (s: Section) => void;
   reload: () => Promise<void>;
   saved: (data: ServerList) => void;
 }) {
-  const [section, setSection] = useState<Section>("Overview");
+  if (section === "Apps" && host.platform !== "unraid" && host.platform !== "docker")
+    section = "Overview";
   const historyRef = useRef<HTMLElement>(null);
   function showHistory() {
     setSection("History");
@@ -283,14 +304,14 @@ function ServerView({
       region?.scrollIntoView({ block: "start" });
     });
   }
-  const [openedApps, setOpenedApps] = useState(false);
+  const [openedApps, setOpenedApps] = useState(section === "Apps");
   const apps = host.platform === "unraid" || host.platform === "docker";
   return (
     <>
       <ServerSummary host={host} onIssues={showHistory} />
       <nav
         aria-label="Server sections"
-        className="grid grid-cols-3 @xl:flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900"
+        className="flex flex-wrap rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900"
       >
         {sections.map(([name, icon]) =>
           name === "Apps" && !apps ? null : (
@@ -303,14 +324,15 @@ function ServerView({
                 setSection(name);
               }}
               className={cx(
-                "flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-0.5 text-xs font-medium transition @md:text-sm",
+                "flex min-h-10 grow basis-1/3 items-center justify-center gap-1.5 rounded-lg px-0.5 text-xs font-medium transition @md:text-sm @3xl:basis-0",
+                apps && "@[21rem]:basis-1/4 @3xl:basis-0",
                 focusRing,
                 section === name
                   ? "bg-white text-accent-800 shadow-sm dark:bg-slate-700 dark:text-accent-200"
                   : "text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-800",
               )}
             >
-              <span className="hidden @[22rem]:inline @xl:hidden @4xl:inline">
+              <span className="hidden @md:inline @xl:hidden @4xl:inline">
                 <NavIcon name={icon} size={17} />
               </span>
               {name === "Apps" ? (
@@ -331,6 +353,15 @@ function ServerView({
           <AddWorkloads host={host} />
           <ServerOverview host={host} onHistory={showHistory} />
         </>
+      )}
+      {section === "Monitoring" && (
+        <ServerMonitoring
+          host={host}
+          hosts={hosts}
+          select={select}
+          reload={reload}
+          history={showHistory}
+        />
       )}
       {section === "Files" && <ServerFiles host={host} />}
       {section === "Alerts" && <ServerAlerts host={host} reload={reload} />}

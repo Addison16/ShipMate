@@ -134,6 +134,26 @@ export class IncidentTracker {
     }
     for (const [id, item] of this.open) {
       if (active.has(id)) continue;
+      if (report?.waitingChecks?.has(id)) {
+        active.set(id, item);
+        continue;
+      }
+      if (
+        [
+          "endpoint",
+          "smart",
+          "volume",
+          "forecast",
+          "temperature",
+          "network",
+          "backup",
+          "collector",
+        ].includes(item.code)
+      ) {
+        if (report?.seenChecks?.has(id)) resolved.push(item);
+        else active.set(id, item);
+        continue;
+      }
       const current = report?.targets.find((t) => t.name === item.target);
       const unknown =
         !report ||

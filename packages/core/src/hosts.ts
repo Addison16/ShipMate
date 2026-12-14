@@ -64,6 +64,7 @@ export interface ServerWorkload {
 }
 
 export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "maintenance"> {
+  monitoring?: import("./monitoring.js").Monitoring;
   native: boolean;
   backups: boolean;
   logAnalysis: boolean;

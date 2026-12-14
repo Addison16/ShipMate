@@ -186,8 +186,33 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
     {
       name: "Health and alerts",
       icon: "bell",
-      guide: "server-management#monitoring-and-automatic-recovery",
+      guide: "server-monitoring",
       steps: [
+        [
+          "Investigate with an agent",
+          <>
+            Open <strong>Monitoring → Investigate with AI</strong> on a live alert. Check the
+            evidence and similar recoveries. Choose an agent with Inspect access. Review and send
+            the draft. For any change, confirm the target, recovery plan and official instructions
+            first.
+          </>,
+        ],
+        [
+          "Verify a repair",
+          <>
+            Watch <strong>Monitoring</strong> for pending checks. Open <strong>History</strong> for
+            the result. A completed command alone cannot prove that the application works. Give an
+            endpoint the exact workload name for an application check.
+          </>,
+        ],
+        [
+          "Add optional checks",
+          <>
+            Expand <strong>Set up sensors and an independent watchdog</strong> in Monitoring.
+            Download both files and run the local check before starting uploads. Keep all
+            credentials private. Use a separate device for the watchdog.
+          </>,
+        ],
         [
           "Read Server Doctor",
           <>

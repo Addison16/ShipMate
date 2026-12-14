@@ -1,14 +1,19 @@
 /** Keep alert choices and outgoing text tied to known Server Doctor signals.
  * The optional severity strings describe when the connector raises each level. */
 export const DISCORD_ISSUES = [
-  { code: "disk", label: "Low disk space", warning: "85% full", critical: "95% full" },
+  {
+    code: "disk",
+    label: "Low disk space",
+    warning: "Disk warning threshold",
+    critical: "Disk critical threshold",
+  },
   {
     code: "memory",
     label: "Memory pressure",
     warning: "Low available memory",
     critical: "Very low available memory",
   },
-  { code: "cpu", label: "High CPU usage", warning: "95% or higher on two reports" },
+  { code: "cpu", label: "High CPU usage", warning: "CPU threshold on two reports" },
   { code: "load", label: "High system load", warning: "Twice the CPU count on two reports" },
   { code: "array", label: "Unraid array fault", critical: "Array or disk fault" },
   { code: "failed", label: "Workload failure", critical: "Failed, dead or crashed" },
@@ -29,6 +34,23 @@ export const DISCORD_ISSUES = [
     code: "restarting",
     label: "Repeated restarts",
     warning: "Still restarting on the next report",
+  },
+  { code: "endpoint", label: "App unavailable", warning: "Unexpected HTTP response" },
+  { code: "smart", label: "SMART fault", critical: "Disk health or sector warning" },
+  { code: "temperature", label: "High temperature", warning: "Temperature threshold" },
+  {
+    code: "volume",
+    label: "Volume capacity",
+    warning: "Warning threshold",
+    critical: "Critical threshold",
+  },
+  { code: "forecast", label: "Storage forecast", warning: "Low estimated time remaining" },
+  { code: "backup", label: "Backup check", warning: "Overdue or failed" },
+  { code: "network", label: "Network quality", warning: "Latency or packet loss" },
+  {
+    code: "collector",
+    label: "Check data unavailable",
+    warning: "Stale or incomplete sensor report",
   },
 ] as const;
 

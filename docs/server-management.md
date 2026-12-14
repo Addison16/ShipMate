@@ -354,7 +354,7 @@ Pick a server to see what is running, when it last reported and what needs atten
 | **App planner** (Apps on mobile) | [Plan an installation or review a release](app-planner.md). Check required ports, appdata, version changes and first-party references. |
 | **Files** | [Browse your mapped locations and share a file temporarily](#share-a-file-temporarily). |
 | **Alerts** | [Connect a Discord webhook](#discord-alerts) and choose which events to send. |
-| **History** | Check the last 40 recorded events for this host, including alerts, changes and recovery attempts. |
+| **History** | [Review unresolved issues, repair attempts and confirmed recoveries](#issue-and-repair-history). Search or download a monthly log. |
 | **Access and notes** (Access on mobile) | Review agent grants, protect workloads and save up to 2,000 characters of operating notes. |
 
 **Protect critical workloads first.** Add their exact names under **Protected workloads** and save. For example, protect your reverse proxy, database, Shipmate and Home Assistant. Protection blocks Shipmate changes by every agent and removes matching automatic restart grants. Removing protection does not restore those grants. New pairings prefill `shipmate`, `Shipmate` and `ShipMate`. Check the actual names, especially on existing pairings.
@@ -430,6 +430,23 @@ cat /etc/ssh/ssh_host_ed25519_key.pub
 **Limits.** Use an existing JSON object up to 64 KiB with one property per line, ordinary paths without spaces, a real bind-mounted directory and no links. Supported paths are under `/mnt/<pool-or-user>/appdata/<app>/`, `/srv/<app>/`, `/opt/<app>/` or `$HOME/appdata/<app>/`. Up to eight aliases can each expose ten existing top-level booleans, signed 32-bit integers or simple strings up to 64 characters. A new value must have the same type. A file or policy change invalidates the edit. Avoid concurrently written directories and settings that affect credentials, security or command execution. Only choose values safe to put in agent context, approvals and audit history.
 
 **Revoke access.** Use **Remove all file permissions** and run its command to clear local file grants. Turn off the agent’s access separately. **Forget SSH key** deletes Shipmate’s key and invalidates waiting plans. Also remove the corresponding `shipmate-<server id>` line from `authorized_keys` on the host and any persistent copy. This leaves polling and existing connector permissions in place.
+
+### Issue and repair history
+
+**Click the amber “issues flagged” button on a server** to open the latest warnings and critical issues. Each expands to show the affected workload, evidence and a suggested next step. Open **Servers → History** any time to review older events.
+
+| What you need | Where to look |
+| --- | --- |
+| What still needs attention? | **Unresolved** shows issues with no confirmed recovery. A missing workload or an offline connector leaves its issues open. |
+| Did the problem clear? | **Cleared** shows the original issue and the time a later report confirmed recovery. **All issues** includes escalations and recovery events. A problem that comes back gets a new entry. |
+| What did we try? | **Repairs** shows owner, agent and automatic actions with their outcomes. A completed command can leave an issue unresolved. An unconfirmed result means Shipmate has no final answer. Check the server before retrying. |
+| Did someone fix it manually? | Choose **Add repair note**, select the server or workload, choose the outcome and describe the work. This records your assessment and leaves live detection alone. Leave out secrets. |
+| How do I keep a monthly copy? | Pick a month and choose **Download log**. The text file covers all matching pages for that server. Choose **Reset** first to download everything. Times and month boundaries use UTC. |
+
+Shipmate records warnings and critical issues without enabling agents or webhooks. The owner-only log lives in PostgreSQL, is included in Shipmate database backups and has **no automatic age or entry limit**. Monitor free space as it grows. The dashboard and agent context use a short preview. Manual repair notes stay out of agent context, Discord and the overview. The log records what Shipmate observed, actions run through Shipmate and the notes you add. It cannot see unrelated work performed outside Shipmate.
+
+> [!IMPORTANT]
+> On upgrade, Shipmate imports the previous summaries still available (up to 40 per pairing) without guessing their resolution. Discarded entries cannot be restored from that list. **Download your log before disconnecting a server.** The old pairing leaves the dashboard and a new pairing starts its own history.
 
 ### Discord alerts
 

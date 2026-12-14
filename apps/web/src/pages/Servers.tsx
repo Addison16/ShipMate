@@ -1,5 +1,5 @@
 import type { HostPlatform, ServerDetail } from "@shipmate/core";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { request } from "../api.js";
 import { useApprovals } from "../approvals.js";
 import { AddWorkloads } from "../components/AddWorkloads.js";
@@ -8,8 +8,9 @@ import { ServerAccess } from "../components/ServerAccess.js";
 import { ServerAlerts } from "../components/ServerAlerts.js";
 import { ServerFiles } from "../components/ServerFiles.js";
 import { ServerHelpButton } from "../components/ServerHelp.js";
+import { ServerJournal } from "../components/ServerJournal.js";
 import { ServerMetrics } from "../components/ServerMetrics.js";
-import { ServerHistory, ServerOverview } from "../components/ServerOverview.js";
+import { ServerOverview } from "../components/ServerOverview.js";
 import { ServerPlanner } from "../components/ServerPlanner.js";
 import { ServerRack } from "../components/ServerRack.js";
 import { ServerWizard } from "../components/ServerWizard.js";
@@ -273,11 +274,20 @@ function ServerView({
   saved: (data: ServerList) => void;
 }) {
   const [section, setSection] = useState<Section>("Overview");
+  const historyRef = useRef<HTMLElement>(null);
+  function showHistory() {
+    setSection("History");
+    requestAnimationFrame(() => {
+      const region = historyRef.current;
+      region?.focus({ preventScroll: true });
+      region?.scrollIntoView({ block: "start" });
+    });
+  }
   const [openedApps, setOpenedApps] = useState(false);
   const apps = host.platform === "unraid" || host.platform === "docker";
   return (
     <>
-      <ServerSummary host={host} />
+      <ServerSummary host={host} onIssues={showHistory} />
       <nav
         aria-label="Server sections"
         className="grid grid-cols-3 @xl:flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900"
@@ -319,12 +329,21 @@ function ServerView({
       {section === "Overview" && (
         <>
           <AddWorkloads host={host} />
-          <ServerOverview host={host} onHistory={() => setSection("History")} />
+          <ServerOverview host={host} onHistory={showHistory} />
         </>
       )}
       {section === "Files" && <ServerFiles host={host} />}
       {section === "Alerts" && <ServerAlerts host={host} reload={reload} />}
-      {section === "History" && <ServerHistory host={host} />}
+      {section === "History" && (
+        <section
+          ref={historyRef}
+          aria-label="Issues and repairs"
+          tabIndex={-1}
+          className="scroll-mt-20 space-y-4 outline-none"
+        >
+          <ServerJournal host={host} />
+        </section>
+      )}
       <div hidden={section !== "Access"}>
         <ServerAccess host={host} saved={saved} />
       </div>
@@ -344,7 +363,7 @@ function uptime(seconds: number) {
   return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
-function ServerSummary({ host: h }: { host: ServerDetail }) {
+function ServerSummary({ host: h, onIssues }: { host: ServerDetail; onIssues: () => void }) {
   const issues = h.findings.filter((f) => f.severity !== "info").length;
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
@@ -383,10 +402,19 @@ function ServerSummary({ host: h }: { host: ServerDetail }) {
           <ServerRack status={!h.online ? "offline" : issues ? "warning" : "online"} />
         </div>
         <p className="col-span-2 self-start flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-relaxed text-slate-200 @md:col-span-1">
-          {h.online && issues > 0 && (
-            <span className="rounded-md border border-amber-300/20 bg-amber-300/10 px-2 py-0.5 font-medium text-amber-200">
+          {issues > 0 && (
+            <button
+              type="button"
+              onClick={onIssues}
+              className={cx(
+                "inline-flex items-center gap-1.5 min-h-10 rounded-lg border border-amber-300/50 bg-amber-300/15 px-3 py-1 font-semibold text-amber-100 hover:bg-amber-300/25",
+                focusRing,
+              )}
+            >
+              <NavIcon name="health" size={16} />
               {issues} {issues === 1 ? "issue" : "issues"} flagged
-            </span>
+              <NavIcon name="chevron" size={15} />
+            </button>
           )}
           {h.online && <span>{h.changes ? "Changes enabled" : "Read-only connector"}</span>}
           {h.online && h.uptimeSeconds !== undefined && (

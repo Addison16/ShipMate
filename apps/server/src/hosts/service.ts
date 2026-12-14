@@ -25,6 +25,7 @@ import {
   type StoredHook,
 } from "./discord-alerts.js";
 import { diagnose } from "./doctor.js";
+import { ServerJournal } from "./journal.js";
 import {
   allowedByConnector,
   FailureTracker,
@@ -116,6 +117,7 @@ Only use server_status, server_research, server_plan and server_apply for server
 /** Connector tokens are hashed. Dedicated SSH keys are encrypted. Live reports, approvals and work never survive a restart. */
 export class HostService {
   #hosts: Host[] = [];
+  readonly journal: ServerJournal;
   #alerts = new Map<string, DiscordAlerts>();
   #samples = new Map<string, ServerSample[]>();
   readonly logs = new ContainerLogs((id) => this.#latest.get(id));
@@ -141,9 +143,12 @@ export class HostService {
     private readonly audit: AuditService,
     private readonly db: Db,
     private readonly vault: SecretVault,
-  ) {}
+  ) {
+    this.journal = new ServerJournal(db);
+  }
   async init() {
     this.#hosts = (await this.settings.getJson<Host[]>(KEY)) ?? [];
+    for (const h of this.#hosts) await this.journal.importRecent(h.id, h.history ?? []);
     this.#timer = setInterval(() => this.#checkOffline(), 15000);
     this.#timer.unref();
   }
@@ -240,6 +245,9 @@ export class HostService {
     this.#pending.get(id)?.finish("unknown");
   }
 
+  journalName(id: string) {
+    return this.#require(id).name;
+  }
   #require(id: string) {
     const host = this.#hosts.find((h) => h.id === id);
     if (!host) throw new HttpError(404, "No such server");
@@ -330,13 +338,9 @@ export class HostService {
     let alerts = this.#alerts.get(host.id);
     if (!alerts) {
       alerts = new DiscordAlerts(host.name, host.discord, this.vault, () => {
-        this.#background(
-          this.#remember(
-            host.id,
-            "blocked",
-            "Discord delivery failed. Check your webhook and send a test.",
-          ),
-        );
+        const message = "Discord delivery failed. Check your webhook and send a test.";
+        this.#background(this.journal.notice(host.id, message));
+        this.#background(this.#remember(host.id, "blocked", message));
       });
       this.#alerts.set(host.id, alerts);
     }
@@ -522,6 +526,7 @@ export class HostService {
     return plan;
   }
 
+  // Compatibility preview for the overview and agent context only. The owner journal has no retention cap.
   #remember(id: string, kind: ServerDetail["history"][number]["kind"], summary: string) {
     return this.#edit((hosts) => {
       const h = hosts.find((row) => row.id === id);
@@ -557,16 +562,14 @@ export class HostService {
 
   #observe(h: Host, reading?: Reading) {
     if (this.#closed) return;
-    if (h.discord) {
-      this.#channel(h).sample(reading);
-      if (reading && !h.lastOnline)
-        this.#background(
-          this.#edit((hosts) => {
-            const host = hosts.find((item) => item.id === h.id);
-            if (host) host.lastOnline = true;
-          }),
-        );
-    }
+    if (h.discord) this.#channel(h).sample(reading);
+    if (reading && !h.lastOnline)
+      this.#background(
+        this.#edit((hosts) => {
+          const host = hosts.find((item) => item.id === h.id);
+          if (host) host.lastOnline = true;
+        }),
+      );
     if (!Object.keys(h.rules ?? {}).length) return;
     const incidents = this.#incidents.get(h.id) ?? new IncidentTracker();
     this.#incidents.set(h.id, incidents);
@@ -651,8 +654,10 @@ export class HostService {
     for (const h of this.#hosts) {
       const last = this.#latest.get(h.id);
       if (this.#pending.get(h.id)?.sent) continue;
-      if (last ? !online(last.at) : h.lastOnline && Date.now() - this.#started >= 90000)
+      if (last ? !online(last.at) : h.lastOnline && Date.now() - this.#started >= 90000) {
+        this.#background(this.journal.sample(h.id));
         this.#observe(h);
+      }
     }
   }
 
@@ -687,6 +692,7 @@ export class HostService {
     if (!(await active())) return;
     const message = `Automatic start · ${name}`;
     const blocked = async (why: string) => {
+      await this.journal.blocked(h.id, name, `${message} · ${why}`);
       await this.#remember(h.id, "blocked", `${message} · ${why}`);
       await this.audit.record({
         userId: ownerId,
@@ -742,10 +748,12 @@ export class HostService {
         },
       });
     await record("authorized");
+    await this.journal.attempt(h.id, plan.planId, name, message);
     const outcome =
       (await active()) && this.#unchanged(plan) && !this.#pending.has(h.id)
         ? await this.#dispatch(plan, active)
         : "cancelled";
+    await this.journal.result(h.id, plan.planId, outcome);
     await record(outcome);
     await this.#remember(
       h.id,
@@ -803,6 +811,11 @@ export class HostService {
     );
     this.#latest.set(host.id, latest);
     this.#observe(host, latest);
+    await this.journal.sample(
+      host.id,
+      latest,
+      previous && online(previous.at) ? previous : undefined,
+    );
     const job = this.#pending.get(host.id);
     const logRequest = await this.logs.poll(host.id, logResult, !job);
     if (!job) return logRequest ? { job: null, logRequest } : { job: null };
@@ -997,6 +1010,7 @@ export class HostService {
         detail: { planId, change, version, platform, evidence, outcome },
       });
     await record("approved");
+    await this.journal.attempt(id, planId, change.target, summary);
     this.#trackers.delete(id);
     const outcome =
       (await authorized()) &&
@@ -1005,6 +1019,7 @@ export class HostService {
       !this.#awaiting.has(id)
         ? await this.#dispatch(plan, authorized)
         : "cancelled";
+    await this.journal.result(id, planId, outcome);
     await record(outcome);
     await this.#remember(
       id,
@@ -1239,7 +1254,10 @@ export class HostService {
               expires: args.expires,
             },
           });
+          const entry = c.action === "configure" ? `${summary} · ${c.file} / ${c.field}` : summary;
+          await this.journal.attempt(p.hostId, id, c.target, entry);
           if (answer !== "allow") {
+            await this.journal.result(p.hostId, id, "declined");
             await record("denied", "declined");
             return { outcome: "declined", retry: false };
           }
@@ -1249,6 +1267,7 @@ export class HostService {
             (await active()) && this.#unchanged(p)
               ? await this.#dispatch(p, active, signal)
               : "cancelled";
+          await this.journal.result(p.hostId, id, outcome);
           await record("approved", outcome);
           await this.#remember(
             p.hostId,

@@ -232,6 +232,13 @@
       "when": 1797212794459,
       "tag": "0032_app_icons",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797215177437,
+      "tag": "0033_server_journal",
+      "breakpoints": true
     }
   ]
 }

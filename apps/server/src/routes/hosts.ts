@@ -1,7 +1,9 @@
+import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { HttpError, requireRole } from "../auth.js";
 import { DiscordSettings } from "../hosts/discord-alerts.js";
+import { JournalQuery } from "../hosts/journal.js";
 import { HostName, Maintenance, Platform, Target } from "../hosts/policy.js";
 import { setupRoutes } from "../hosts/setup.js";
 import { listSoftware } from "../hosts/software.js";
@@ -15,6 +17,59 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
     reply.header("cache-control", "no-store");
     const hosts = await s.hosts.dashboard();
     return { hosts: hosts.map((h) => ({ ...h, connectorSha: connectorSha() })) };
+  });
+  const journalPath = "/api/servers/:id/history";
+  app.get<{ Params: { id: string } }>(journalPath, async (req, reply) => {
+    requireRole(req.user, "owner");
+    reply.header("cache-control", "no-store");
+    const { id } = req.params;
+    s.hosts.journalName(id);
+    return s.hosts.journal.page(id, JournalQuery.parse(req.query));
+  });
+  app.get<{ Params: { id: string } }>(`${journalPath}/download`, async (req, reply) => {
+    requireRole(req.user, "owner");
+    const { id } = req.params;
+    const name = s.hosts.journalName(id);
+    const query = JournalQuery.omit({ before: true }).parse(req.query);
+    reply
+      .header("cache-control", "no-store")
+      .header(
+        "content-disposition",
+        `attachment; filename="${name}-history-${query.month ?? "all"}.txt"`,
+      )
+      .type("text/plain; charset=utf-8");
+    return reply.send(
+      Readable.from(s.hosts.journal.document(id, name, query), { objectMode: false }),
+    );
+  });
+  app.post<{ Params: { id: string } }>(journalPath, { bodyLimit: 16000 }, async (req, reply) => {
+    requireRole(req.user, "owner");
+    reply.header("cache-control", "no-store");
+    const { id } = req.params;
+    s.hosts.journalName(id);
+    const { summary, target, outcome } = z
+      .object({
+        summary: z
+          .string()
+          .trim()
+          .min(1)
+          .max(3000)
+          .refine((v) => !v.includes("\u0000")),
+        target: Target,
+        outcome: z.enum(["repaired", "unresolved", "follow-up"]),
+      })
+      .strict()
+      .parse(req.body);
+    const entry = await s.hosts.journal.note(id, summary, target, outcome);
+    await s.audit.record({
+      userId: req.user.id,
+      crewMemberId: null,
+      action: "server.repair-note",
+      summary: "Added a server repair note",
+      decision: null,
+      detail: { id, entry: entry.id },
+    });
+    return entry;
   });
   app.put<{ Params: { id: string } }>("/api/servers/:id/settings", async (req, reply) => {
     requireRole(req.user, "owner");

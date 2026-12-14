@@ -436,6 +436,17 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
           outcome: choice === "deny" ? "declined" : choice === "allow" ? "completed" : "cancelled",
         });
       }
+      const journal = await t.app.services.hosts.journal.page(id, {
+        filter: "repairs",
+        q: "prefs / interval",
+      });
+      expect(journal.entries.map((row) => row.outcome).sort()).toEqual([
+        "cancelled",
+        "completed",
+        "declined",
+      ]);
+      expect(JSON.stringify(journal)).not.toContain(setting.digest);
+      expect(JSON.stringify(journal)).not.toContain("30 → 60");
       expect(changes).toHaveLength(1);
       expect(changes[0]).toMatchObject({ change: edit, digest: setting.digest });
     } finally {

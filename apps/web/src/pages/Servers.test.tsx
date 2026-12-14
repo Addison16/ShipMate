@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { HostAccessCard } from "../components/HostAccessCard.js";
 import { ServerAlerts } from "../components/ServerAlerts.js";
 import { ServerInstructions } from "../components/ServerHelp.js";
+import { JournalRows } from "../components/ServerJournal.js";
+import { Doctor } from "../components/ServerOverview.js";
 import { ServerScope, WorkloadSelection } from "../components/ServerScope.js";
 import { ServersPage } from "./Servers.js";
 
@@ -173,6 +175,52 @@ describe("Servers dashboard", () => {
     expect(html).toContain("#/bridge/c1");
     expect(html).toContain("Restart Bridge");
     expect(html).not.toContain("Other approval");
+  });
+  it("links the exact issue count to expanded warnings without informational findings", () => {
+    const h = {
+      ...host,
+      findings: [
+        ...host.findings,
+        {
+          target: "server",
+          severity: "info" as const,
+          code: "hint",
+          title: "Information only",
+          evidence: "",
+          advice: "",
+        },
+      ],
+    };
+    expect(render(h)).toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*1 issue flagged/);
+    const html = renderToStaticMarkup(<Doctor host={h} flaggedOnly />);
+    expect(html).toContain("Flagged issues");
+    expect(html).toContain("Inspect the probe.");
+    expect(html).toMatch(/<details[^>]*open=/);
+    expect(html).not.toContain("Information only");
+    expect(render({ ...h, findings: [] })).not.toMatch(/\d+ issues? flagged/);
+  });
+  it("distinguishes unresolved issues, successful actions and owner notes in history", () => {
+    const base = {
+      at: "2026-12-13T01:00:00Z",
+      summary: "Check disk",
+      detail: null,
+      target: "server",
+      severity: "warning" as const,
+      endedAt: null,
+      issueId: null,
+    };
+    const html = renderToStaticMarkup(
+      <JournalRows
+        rows={[
+          { ...base, id: "1", kind: "issue", outcome: null },
+          { ...base, id: "2", kind: "repair", outcome: "completed" },
+          { ...base, id: "3", kind: "note", outcome: "repaired" },
+        ]}
+      />,
+    );
+    for (const text of ["Unresolved", "Action · completed", "Owner note · repaired"])
+      expect(html).toContain(text);
+    expect(html).not.toContain("Cleared");
   });
   it("uses the reported metrics, evidence, history and exact workload names", () => {
     const html = render(host);

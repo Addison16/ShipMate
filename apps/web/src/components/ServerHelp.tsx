@@ -205,6 +205,16 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           </>,
         ],
         [
+          "Review flagged issues and repairs",
+          <>
+            Click <strong>issues flagged</strong> to see the evidence and next steps. In{" "}
+            <strong>History</strong>, filter by Unresolved, Cleared or Repairs. Choose a month or
+            search for a workload. <strong>Add repair note</strong> records work you did yourself.
+            Only a later report can clear an alert. <strong>Download log</strong> saves all matching
+            pages. Reset filters first for the full log.
+          </>,
+        ],
+        [
           "Discord alerts",
           <>
             Select <strong>Servers → Alerts</strong>. Add a webhook for a private Discord channel.

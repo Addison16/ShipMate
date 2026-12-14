@@ -82,30 +82,47 @@ export function ServerOverview({ host, onHistory }: { host: ServerDetail; onHist
   );
 }
 
-function Doctor({ host }: { host: ServerDetail }) {
+export function Doctor({
+  host,
+  flaggedOnly = false,
+}: {
+  host: ServerDetail;
+  flaggedOnly?: boolean;
+}) {
   const severity = { critical: 0, warning: 1, info: 2 };
-  const findings = [...host.findings].sort((a, b) => severity[a.severity] - severity[b.severity]);
+  const findings = host.findings
+    .filter((f) => !flaggedOnly || f.severity !== "info")
+    .sort((a, b) => severity[a.severity] - severity[b.severity]);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className={heading}>
           <NavIcon name="health" />
-          Server Doctor
+          {flaggedOnly ? "Flagged issues" : "Server Doctor"}
         </h3>
-        <Badge tone={host.logAnalysis ? "accent" : "neutral"}>
-          {host.logAnalysis ? "Log analysis on" : "Metrics only"}
-        </Badge>
+        {flaggedOnly ? (
+          <Badge tone="warn">{findings.length} flagged</Badge>
+        ) : (
+          <Badge tone={host.logAnalysis ? "accent" : "neutral"}>
+            {host.logAnalysis ? "Log analysis on" : "Metrics only"}
+          </Badge>
+        )}
       </div>
       {findings.length ? (
-        <div className="mt-3 max-h-96 divide-y divide-slate-200 overflow-y-auto dark:divide-slate-700">
+        <div
+          className={cx(
+            "mt-3 divide-y divide-slate-200 dark:divide-slate-700",
+            !flaggedOnly && "max-h-96 overflow-y-auto",
+          )}
+        >
           {findings.map((f, index) => (
             <details
               className="py-2 first:pt-0 last:pb-0"
               key={`${f.code}-${f.target}`}
-              open={index === 0}
+              open={flaggedOnly || index === 0}
             >
               <summary className={cx("cursor-pointer rounded text-sm font-semibold", focusRing)}>
-                <span className="sr-only">{f.severity} · </span>
+                <span className={flaggedOnly ? "mr-1 capitalize" : "sr-only"}>{f.severity} · </span>
                 <span className="mr-2">
                   <Badge
                     tone={
@@ -136,7 +153,7 @@ function Doctor({ host }: { host: ServerDetail }) {
           No issues flagged in this report.
         </div>
       )}
-      {!host.agents.some((a) => a.policy.monitor) && (
+      {!flaggedOnly && !host.agents.some((a) => a.policy.monitor) && (
         <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
           Push alerts are off. Configure monitoring in Access.
         </p>
@@ -291,22 +308,18 @@ const events = {
   recovery: ["Recovery", "ok"],
 } as const;
 
-export function ServerHistory({ host, onHistory }: { host: ServerDetail; onHistory?: () => void }) {
-  const rows = [...host.history]
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, onHistory ? 3 : 40);
+function ServerHistory({ host, onHistory }: { host: ServerDetail; onHistory: () => void }) {
+  const rows = [...host.history].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 3);
   return (
     <Card>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className={heading}>
           <NavIcon name="watches" />
-          {onHistory ? "Recent activity" : "Server history"}
+          Recent activity
         </h3>
-        {onHistory && (
-          <Button variant="ghost" size="sm" onClick={onHistory}>
-            View history <NavIcon name="chevron" size={15} />
-          </Button>
-        )}
+        <Button variant="ghost" size="sm" onClick={onHistory}>
+          View history <NavIcon name="chevron" size={15} />
+        </Button>
       </div>
       {!rows.length && <Muted>Alerts, recoveries and changes will appear here.</Muted>}
       <ol className="divide-y divide-slate-200 dark:divide-slate-700">

@@ -95,3 +95,21 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
     summary: string;
   }>;
 }
+
+export type ServerHistoryFilter = "all" | "open" | "cleared" | "repairs" | "issues";
+export interface ServerJournalEntry {
+  id: string;
+  kind: "issue" | "escalation" | "recovery" | "repair" | "note" | "notice" | "legacy";
+  at: string;
+  endedAt: string | null;
+  target: string | null;
+  severity: "warning" | "critical" | null;
+  summary: string;
+  detail: string | null;
+  outcome: string | null;
+  issueId: string | null;
+}
+export interface ServerJournalPage {
+  entries: ServerJournalEntry[];
+  next: string | null;
+}

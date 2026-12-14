@@ -307,6 +307,11 @@ describe.skipIf(!TEST_DATABASE_URL)("owner server centre", () => {
         expect(rows.map((x) => x.kind).sort()).toEqual(["action", "alert", "recovery"]);
         expect(rows.find((x) => x.kind === "alert")?.summary).toContain("code 1");
       });
+      const journal = await t.app.services.hosts.journal.page(id, { filter: "repairs" });
+      expect(journal.entries[0]).toMatchObject({
+        summary: expect.stringContaining("Automatic start"),
+        outcome: "completed",
+      });
       expect(t.app.services.approvals.list(owner)).toHaveLength(0);
       await poll();
       for (let i = 0; i < 3; i++) {

@@ -57,7 +57,7 @@ export function HostAccessCard({ slug }: { slug: string }) {
   async function remove(host: HostDto) {
     if (
       !window.confirm(
-        `Disconnect ${host.name} for ALL agents and invalidate its token? Work already picked up may finish.`,
+        `Disconnect ${host.name} for ALL agents and invalidate its token? Download its history first if you need a copy. This pairing will no longer be listed. Work already picked up may finish.`,
       )
     )
       return;

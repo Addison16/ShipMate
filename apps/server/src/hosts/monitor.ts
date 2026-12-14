@@ -118,6 +118,9 @@ export const incidentKey = (finding: ServerFinding) =>
 /** Notify on an opening or escalation. Hold issues across disconnect/missing data. */
 export class IncidentTracker {
   private open = new Map<string, ServerFinding>();
+  constructor(seed: ServerFinding[] = []) {
+    for (const finding of seed) this.open.set(incidentKey(finding), finding);
+  }
   sample(findings: ServerFinding[], report?: Report) {
     const raised: ServerFinding[] = [];
     const resolved: ServerFinding[] = [];

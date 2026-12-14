@@ -141,6 +141,14 @@ describe.skipIf(!TEST_DATABASE_URL)("owner dashboard container controls", () => 
     const [host] = await app.services.hosts.dashboard();
     expect(host?.agents).toEqual([]);
     expect(host?.history[0]?.summary).toContain("restart media on tower · completed");
+    const repairs = await app.services.hosts.journal.page(id, { filter: "repairs" });
+    expect(repairs.entries).toHaveLength(3);
+    for (const row of repairs.entries)
+      expect(row).toMatchObject({
+        target: "media",
+        outcome: "completed",
+        endedAt: expect.any(String),
+      });
     const audit = await app.services.audit.list({ limit: 20 });
     expect(audit.filter((item) => item.action === "server.change")).toHaveLength(6);
   });

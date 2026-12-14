@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on the managed Linux host. Outbound polling by default. Optional restricted SSH accepts only structured jobs.
+# Run on the managed Linux host. A shell job requires explicit local terminal mode.
 set -uo pipefail
 umask 077
 export LC_ALL=C
@@ -603,6 +603,18 @@ ssh_edit() (
 
 # Live checks use fixed commands. The client cannot pass a path, flag or device
 # outside the current whole-disk inventory. Do not return serials or raw logs.
+host_inventory() {
+  # Docker 24–28 have State but no HealthStatus formatter. Keep only known
+  # health labels from Status. Never send the unparsed status or command.
+  timeout 12 docker container ls -a --format '{{.Names}} {{.State}} {{.Status}}' |
+    jq -Rsc 'split("\n") | map(select(length>0)) as $rows | $rows | map(
+      (split(" ")) as $f | select(($f[0]|test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")) and
+        (($f[1] // "")|test("^[a-z_-]{1,32}$"))) |
+      [$f[0],$f[1],(if endswith("(healthy)") then "healthy" elif endswith("(unhealthy)") then "unhealthy"
+      elif endswith("(health: starting)") then "starting" else null end)]) |
+      {items:.[:1000],truncated:(length>1000 or length!=($rows|length))}'
+}
+
 host_disks() {
   local slots='{}' ini=/var/local/emhttp/disks.ini
   if [[ $platform == unraid && -r $ini ]]; then
@@ -623,7 +635,9 @@ host_disks() {
 host_smart() {
   local dev raw code=0
   dev=$(jq -er '.device | strings | select(test("^[a-z0-9]{2,32}$"))' <<<"$1") || return 1
-  host_disks | jq -e --arg d "$dev" 'any(.[]; .device==$d)' >/dev/null || return 1
+  # For an automatic reading also recheck the slot and alert before calling smartctl.
+  host_disks | jq -e --arg d "$dev" --arg slot "${2:-}" --arg status "${3:-}" '
+    any(.[]; .device==$d and ($slot=="" or (.slot==$slot and .status==$status)))' >/dev/null || return 1
   # smartctl reports health warnings through its exit bitmask as well as JSON.
   raw=$(timeout -k 1 12 smartctl -n standby -a -j "/dev/$dev" 2>/dev/null) || code=$?
   if [[ -z $raw ]]; then jq -cn --arg d "$dev" --argjson c "$code" '{device:$d,exitCode:$c,available:false}'; return; fi
@@ -666,10 +680,24 @@ ssh_request() {
   case "$kind" in
     check) data=$(jq -c .platform <<<"$policy") || return 1 ;;
     discover) data=$(discover_workloads) || return 1 ;;
-    inventory|disks|smart|terminal)
+    overview|inventory|disks|smart|terminal)
       jq -e '.sshHostMode=="checks" or .sshHostMode=="terminal"' <<<"$policy" >/dev/null || return 1
       case "$kind" in
-        inventory) data=$(discover_workloads) || return 1 ;;
+        overview)
+          # Keep the other observation when a platform lacks a command.
+          local inventory disks suspect reading=null
+          inventory=$(host_inventory) || inventory=null
+          disks=$(host_disks) || disks=null
+          # Only a single mapped, flagged Unraid disk. Never guess from totals,
+          # scan every disk, start a self-test, or retry a standby device.
+          if [[ $platform == unraid ]] && suspect=$(jq -ce '
+            map(select(.slot and (.status=="DISK_DSBL" or .status=="DISK_INVALID"))) |
+            select(length==1) | .[0]' <<<"$disks" 2>/dev/null); then
+            reading=$(host_smart "$suspect" "$(jq -r .slot <<<"$suspect")" "$(jq -r .status <<<"$suspect")") || reading=null
+          fi
+          data=$(printf '%s\n%s\n%s\n' "$inventory" "$disks" "$reading" |
+            jq -cse 'select(length==3) | {inventory:.[0],disks:.[1],smart:.[2]}') || return 1 ;;
+        inventory) data=$(host_inventory) || return 1 ;;
         disks) data=$(host_disks) || return 1 ;;
         smart) data=$(host_smart "$request") || return 1 ;;
         terminal) data=$(host_terminal "$request") || return 1 ;;
@@ -682,7 +710,7 @@ ssh_request() {
       if execute_job "$job" >/dev/null 2>&1; then data=true; else data=false; fi ;;
     *) return 1 ;;
   esac
-  jq -cn --arg p "$signature" --arg k "$kind" --argjson data "$data" '{policy:$p,kind:$k,data:$data}'
+  jq -c --arg p "$signature" --arg k "$kind" '{policy:$p,kind:$k,data:.}' <<<"$data"
 }
 
 execute_job() {

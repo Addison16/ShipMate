@@ -43,7 +43,7 @@ it.skipIf(!available)(
       cli(
         "docker",
         `if [[ $* == *--filter* ]];then exit 0;fi
-      if [[ $2 == ls ]];then echo unselected;fi`,
+      if [[ $2 == ls ]];then printf 'unselected exited Exited (0) 2 days ago\\nmedia running Up 5 hours (unhealthy)\\n';fi`,
       );
       cli(
         "smartctl",
@@ -95,11 +95,23 @@ it.skipIf(!available)(
         command: "printf host-output",
       };
       setup();
-      for (const kind of ["terminal", "inventory", "smart", "disks"])
+      for (const kind of ["terminal", "inventory", "smart", "disks", "overview"])
         expect(run(kind, { job }).status).not.toBe(0);
       setup("checks");
       expect(JSON.parse(run("report").stdout).sshHostMode).toBe("checks");
-      expect(checked("inventory")).toEqual({ containers: ["unselected"] });
+      const inventory = {
+        items: [
+          ["unselected", "exited", null],
+          ["media", "running", "unhealthy"],
+        ],
+        truncated: false,
+      };
+      expect(checked("inventory")).toEqual(inventory);
+      expect(checked("overview")).toEqual({
+        inventory,
+        disks: checked("disks"),
+        smart: checked("smart", { device: "sdb" }),
+      });
       expect(checked("disks")).toEqual([
         { device: "sdb", bytes: 80000000, slot: "disk2", status: "DISK_DSBL" },
       ]);
@@ -112,6 +124,18 @@ it.skipIf(!available)(
       });
       for (const device of ["sda", "../sdb", "/dev/sdb", "sdb;echo other"])
         expect(run("smart", { device }).status).not.toBe(0);
+      writeFileSync(file("slots"), '["disk2"]\ndevice="sdb"\nstatus="DISK_OK"\n');
+      expect(checked("overview").smart).toBeNull();
+      cli("lsblk", "printf 'sdb disk 80000000\\nsdc disk 80000000\\n'");
+      writeFileSync(
+        file("slots"),
+        '["disk2"]\ndevice="sdb"\nstatus="DISK_DSBL"\n["disk3"]\ndevice="sdc"\nstatus="DISK_INVALID"\n',
+      );
+      expect(checked("overview").smart).toBeNull();
+      cli("lsblk", "exit 1");
+      expect(checked("overview")).toEqual({ inventory, disks: null, smart: null });
+      cli("docker", "exit 1");
+      expect(checked("overview")).toEqual({ inventory: null, disks: null, smart: null });
       expect(run("terminal", { job }).status).not.toBe(0);
       setup("terminal", false);
       expect(run("terminal", { job }).status).not.toBe(0);

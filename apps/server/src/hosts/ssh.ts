@@ -4,7 +4,8 @@ import { z } from "zod";
 import { HttpError } from "../auth.js";
 
 // A dedicated key per pairing. No system SSH config, password, agent, forwarding,
-// PTY or user-supplied command. Always compare the complete binary host key.
+// PTY or variable SSH exec string. The opt-in terminal job goes over stdin.
+// Always compare the complete binary host key.
 export const SshEndpoint = z
   .object({
     host: z
@@ -60,7 +61,7 @@ export const Settings = z
   .max(80);
 export const Discovery = z.object({ containers: z.array(name).max(2000) });
 type Query =
-  | { kind: "check" | "discover" | "settings" | "inventory" | "disks"; policy: string }
+  | { kind: "check" | "discover" | "settings" | "inventory" | "disks" | "overview"; policy: string }
   | { kind: "smart"; policy: string; device: string }
   | { kind: "change" | "terminal"; policy: string; job: object };
 const failed = () =>
@@ -88,7 +89,13 @@ export function sshRequest(
     };
     const timer = setTimeout(
       () => finish(),
-      query.kind === "change" ? 125000 : query.kind === "terminal" ? 75000 : 25000,
+      query.kind === "change"
+        ? 125000
+        : query.kind === "terminal"
+          ? 75000
+          : query.kind === "overview"
+            ? 50000
+            : 25000,
     );
     timer.unref();
     const { host, port, username, hostKey } = connection.endpoint;

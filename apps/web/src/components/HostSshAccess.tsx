@@ -107,9 +107,10 @@ export function HostSshAccess({
         <>
           <h5 className="font-semibold">2. Choose managing agents</h5>
           <Muted>
-            Each permission starts off. Checks run on request without a prompt. Every terminal
-            command needs your approval in a direct owner chat. Changes to the host configuration
-            require new grants.
+            Each permission starts off. Status checks include stopped containers and disk slots.
+            When one mapped Unraid drive is disabled or invalid, Shipmate also requests its SMART
+            readings. Every terminal command needs your approval in a direct owner chat. Changes to
+            the host configuration require new grants.
           </Muted>
           {!agents.length && <p>Grant Manage in the agent’s settings first.</p>}
           {agents.map((a) => (
@@ -134,7 +135,7 @@ export function HostSshAccess({
                   disabled={busy || !host.online || active === "off"}
                   onChange={(e) => void setScope(a.slug, e.target.checked, !!a.hostTerminal)}
                 />
-                Live Docker and disk checks
+                Automatic Docker and disk checks
               </label>
               {active === "terminal" && (
                 <label className="flex min-h-10 items-center gap-2">

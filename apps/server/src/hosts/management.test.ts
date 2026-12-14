@@ -367,6 +367,13 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
                 const { kind, job } = JSON.parse(input);
                 if (kind === "change") changes.push(job);
                 if (kind === "terminal") commands.push(job);
+                const live = {
+                  items: [
+                    ["media", "running", "healthy"],
+                    ["unselected", "exited", null],
+                  ],
+                  truncated: false,
+                };
                 const data =
                   kind === "check"
                     ? "unraid"
@@ -379,9 +386,24 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
                               "base64",
                             ),
                           }
-                        : kind === "discover" || kind === "inventory"
-                          ? { containers: ["media", "unselected"] }
-                          : true;
+                        : kind === "overview"
+                          ? {
+                              inventory: live,
+                              disks: [
+                                {
+                                  device: "sdc",
+                                  bytes: 4000000,
+                                  slot: "disk2",
+                                  status: "DISK_DSBL",
+                                },
+                              ],
+                              smart: { device: "sdc", available: true, exitCode: 0, pending: 2 },
+                            }
+                          : kind === "inventory"
+                            ? live
+                            : kind === "discover"
+                              ? { containers: ["media", "unselected"] }
+                              : true;
                 stream.write(JSON.stringify({ policy: report.policy, kind, data }));
                 stream.exit(0);
                 stream.end();
@@ -440,7 +462,15 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       const checks = tools();
       if (!checks?.ssh) throw new Error("Missing checks");
       await expect(checks.ssh(inventory)).rejects.toThrow(/server_status/);
-      await checks.status({ host: "tower" });
+      expect(await checks.status({ host: "tower" })).toMatchObject([
+        {
+          liveChecks: {
+            outsideReport: [{ name: "unselected", state: "exited" }],
+            disks: [{ device: "sdc" }],
+            smart: { device: "sdc", pending: 2 },
+          },
+        },
+      ]);
       await expect(checks.ssh(inventory)).resolves.toMatchObject({ outsideReport: ["unselected"] });
       await expect(checks.ssh(command)).rejects.toThrow(/permission/);
       for (const decision of ["deny", "allow", "revoke"] as const) {

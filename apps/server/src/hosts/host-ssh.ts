@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { WebService } from "../services/web.js";
 import type { Report } from "./policy.js";
-import { Discovery } from "./ssh.js";
 
 const device = z
   .string()
@@ -61,24 +60,65 @@ const unraid = "https://docs.unraid.net/unraid-os";
 const smartGuide = `${unraid}/system-administration/monitor-performance/smart-reports-and-disk-health/`;
 const smartManual = "https://manpages.debian.org/trixie/smartmontools/smartctl.8.en.html";
 
+const inventory = z.object({
+  items: z
+    .array(
+      z.tuple([
+        z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/),
+        z.string().regex(/^[a-z_-]{1,32}$/),
+        z.enum(["healthy", "unhealthy", "starting"]).nullable(),
+      ]),
+    )
+    .max(1000),
+  truncated: z.boolean(),
+});
+const disks = z.array(disk).max(256);
+
+export function sshOverview(data: unknown, report: Report) {
+  const raw = z
+    .object({ inventory: inventory.nullable(), disks: disks.nullable(), smart: smart.nullish() })
+    .parse(data);
+  const flagged = raw.disks?.filter(
+    (d) => d.slot && (d.status === "DISK_DSBL" || d.status === "DISK_INVALID"),
+  );
+  const reading =
+    report.platform === "unraid" &&
+    flagged?.length === 1 &&
+    raw.smart?.device === flagged[0]?.device
+      ? raw.smart
+      : undefined;
+  const reported = new Set(report.targets.map((t) => t.name));
+  const extra = raw.inventory?.items.filter(([name]) => !reported.has(name));
+  return {
+    outsideReport:
+      extra?.slice(0, 100).map(([name, state, health]) => ({ name, state, health })) ??
+      "Unavailable",
+    inventoryTruncated: !!raw.inventory?.truncated || (extra?.length ?? 0) > 100,
+    disks: raw.disks ?? "Unavailable",
+    ...(reading ? { smart: reading, guide: smartGuide } : {}),
+    note: "Live SSH overview. Unknown health is not a failure. A missing or standby reading is inconclusive. Do not retry standby devices. Only the owner can add permanent monitoring.",
+  };
+}
+
 export function liveObservation(
   input: z.infer<typeof HostSshRequest>,
   data: unknown,
   report: Report,
 ) {
   if (input.operation === "inventory") {
-    const { containers } = Discovery.parse(data);
+    const { items, truncated } = inventory.parse(data);
     const known = new Set(report.targets.map((t) => t.name));
     return {
-      containers,
-      outsideReport: containers.filter((n) => !known.has(n)),
+      containers: items.map(([name, state, health]) => ({ name, state, health })),
+      truncated,
+      outsideReport: items.map(([n]) => n).filter((n) => !known.has(n)),
       scope:
-        "Live names only. The owner selects monitored containers in Overview → Add workloads → Find containers over SSH, then runs the update command and confirms with add.",
+        "Live Docker inspection. The owner selects monitored containers in Overview → Add workloads → Find containers over SSH, then runs the update command and confirms with add.",
     };
   }
   if (input.operation === "disks")
     return {
-      disks: z.array(disk).max(256).parse(data),
+      disks: disks.parse(data),
       scope:
         "Current device names can change. Use smart for the exact device. A missing slot or device is unknown.",
     };

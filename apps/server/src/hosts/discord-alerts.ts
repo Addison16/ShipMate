@@ -81,7 +81,22 @@ export class DiscordAlerts {
       throw new HttpError(502, "Discord did not confirm delivery. Check the saved webhook.");
   }
 
-  sample(reading?: Reading) {
+  async digest(text: string) {
+    if (!this.#selected.size || Date.now() < this.#retryAt) return false;
+    return this.#send("Weekly health report", text, 0x147b80);
+  }
+  #reminders = new Map<string, number>();
+  #quiet = "none";
+  sample(reading?: Reading, quiet: "none" | "all" | "warnings" = "none", remindMinutes = 0) {
+    if (quiet !== this.#quiet) {
+      // Re-evaluate current conditions on leaving maintenance, without a backlog.
+      this.#incidents = new IncidentTracker();
+      this.#notified.clear();
+      this.#pending.clear();
+      this.#reminders.clear();
+      this.#quiet = quiet;
+    }
+    if (quiet === "all") return;
     if (!this.#selected.size) return;
     // Track both levels even if only one is selected. An escalation into a muted
     // level or a missing reading must not announce that the issue cleared.
@@ -89,7 +104,20 @@ export class DiscordAlerts {
       reading?.findings ?? [offlineFinding],
       reading?.report,
     );
+    const active = reading?.findings ?? [offlineFinding];
+    const now = Date.now();
+    for (const f of active) {
+      if (f.severity === "info") continue;
+      const key = incidentKey(f);
+      const last = this.#reminders.get(key);
+      if (raised.includes(f) || last === undefined) this.#reminders.set(key, now);
+      else if (remindMinutes && now - last >= remindMinutes * 60000) {
+        this.#reminders.set(key, now);
+        raised.push(f);
+      }
+    }
     for (const f of raised) {
+      if (quiet === "warnings" && f.severity !== "critical") continue;
       if (f.code === "offline") {
         if (this.#selected.has("offline")) this.#pending.add("Alert · Connector offline");
         continue;
@@ -101,6 +129,8 @@ export class DiscordAlerts {
       this.#pending.add(`${f.severity === "critical" ? "Critical" : "Warning"} · ${issue.label}`);
     }
     for (const f of resolved) {
+      this.#reminders.delete(incidentKey(f));
+      if (quiet === "warnings" && f.severity !== "critical") continue;
       if (f.code === "offline") {
         if (this.#selected.has("online")) this.#pending.add("Recovered · Connector online");
         continue;

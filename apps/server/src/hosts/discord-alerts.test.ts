@@ -41,6 +41,21 @@ afterEach(() => {
 });
 
 describe("Discord server alerts", () => {
+  it("resumes ongoing incidents after maintenance and sends opt-in reminders", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", send);
+    const channel = create("all");
+    channel.sample(read("warning"), "warnings");
+    channel.sample(read("critical"), "all");
+    expect(send).not.toHaveBeenCalled();
+    channel.sample(read("warning"), "none", 1);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60000);
+    channel.sample(read("warning"), "none", 1);
+    expect(send).toHaveBeenCalledTimes(2);
+    channel.close();
+  });
   it("accepts only the exact Discord HTTPS endpoint and rejects redirects and token leaks", async () => {
     for (const address of [
       url.replace("https:", "http:"),
@@ -108,6 +123,8 @@ describe("Discord server alerts", () => {
       "failed.critical",
       "oom.critical",
       "crash_loop.critical",
+      "smart.critical",
+      "volume.critical",
     ]);
     expect(discordEvents()).toContain("online");
     expect(discordEvents()).toContain("disk.cleared");

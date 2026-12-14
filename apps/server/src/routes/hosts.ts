@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import { MonitorPolicySchema } from "@shipmate/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { HttpError, requireRole } from "../auth.js";
@@ -9,6 +13,7 @@ import { setupRoutes } from "../hosts/setup.js";
 import { listSoftware } from "../hosts/software.js";
 import type { Services } from "../services.js";
 
+export const HOST_METRICS = "/api/host-connector/metrics";
 export const HOST_POLL = "/api/host-connector/poll";
 export async function hostRoutes(app: FastifyInstance, s: Services) {
   const connectorSha = setupRoutes(app, s);
@@ -17,6 +22,54 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
     reply.header("cache-control", "no-store");
     const hosts = await s.hosts.dashboard();
     return { hosts: hosts.map((h) => ({ ...h, connectorSha: connectorSha() })) };
+  });
+  app.post(HOST_METRICS, { bodyLimit: 48000 }, (req, reply) => {
+    reply.header("cache-control", "no-store");
+    return s.hosts.metrics(req.headers.authorization, req.body);
+  });
+  app.get("/api/servers/companion.py", async (req, reply) => {
+    requireRole(req.user, "owner");
+    const dir =
+      process.env.SHIPMATE_CONNECTORS_DIR ??
+      fileURLToPath(new URL("../../../../deploy/hosts/", import.meta.url));
+    return reply
+      .header("content-disposition", 'attachment; filename="shipmate-monitor.py"')
+      .type("text/plain")
+      .send(readFileSync(join(dir, "shipmate-monitor.py"), "utf8"));
+  });
+  app.put<{ Params: { id: string } }>("/api/servers/:id/monitoring", async (req, reply) => {
+    requireRole(req.user, "owner");
+    reply.header("cache-control", "no-store");
+    const { policy, base } = z
+      .object({ policy: MonitorPolicySchema, base: MonitorPolicySchema })
+      .strict()
+      .parse(req.body);
+    const { id } = req.params;
+    await s.hosts.configureMonitoring(id, policy, base);
+    await s.audit.record({
+      userId: req.user.id,
+      crewMemberId: null,
+      action: "server.monitoring",
+      summary: "Edited monitoring preferences",
+      decision: null,
+      detail: { id },
+    });
+    return { ok: true };
+  });
+  app.get<{ Params: { id: string } }>("/api/servers/:id/weekly", async (req, reply) => {
+    requireRole(req.user, "owner");
+    reply.header("cache-control", "no-store");
+    s.hosts.journalName(req.params.id);
+    return { summary: await s.hosts.weeklySummary(req.params.id) };
+  });
+  app.get<{ Params: { id: string } }>("/api/servers/:id/investigate", async (req, reply) => {
+    requireRole(req.user, "owner");
+    reply.header("cache-control", "no-store");
+    const { target, code } = z
+      .object({ target: Target, code: z.string().regex(/^[a-z_]{1,50}$/) })
+      .strict()
+      .parse(req.query);
+    return s.hosts.investigation(req.params.id, target, code, true);
   });
   const journalPath = "/api/servers/:id/history";
   app.get<{ Params: { id: string } }>(journalPath, async (req, reply) => {
@@ -151,7 +204,7 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
   app.route<{ Params: { id: string } }>({
     method: ["PUT", "DELETE"],
     url: webhookPath,
-    bodyLimit: 1536,
+    bodyLimit: 4096,
     async handler(req, reply) {
       requireRole(req.user, "owner");
       reply.header("cache-control", "no-store");

@@ -1,4 +1,4 @@
-import type { ServerDetail } from "@shipmate/core";
+import { monitorDefaults, type ServerDetail } from "@shipmate/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TEST_DATABASE_URL, testApp } from "../testing.js";
 import { FailureTracker, IncidentTracker, offlineFinding, type Reading } from "./monitor.js";
@@ -254,6 +254,80 @@ describe.skipIf(!TEST_DATABASE_URL)("owner server centre", () => {
     }
     await protect([]);
   });
+  it("keeps investigations scoped and private while retaining linked outcomes", async () => {
+    const root = `/api/servers/${id}`;
+    const send = (payload: object, secret = token) =>
+      t.app.inject({
+        method: "POST",
+        url: "/api/host-connector/metrics",
+        headers: { authorization: `Bearer ${secret}` },
+        payload,
+      });
+    const batch = (ok: boolean) => ({
+      checks: [{ kind: "endpoint", name: media.name, ok, status: ok ? 200 : 503, ms: 12 }],
+      unavailable: [],
+    });
+    expect((await send(batch(false), "invalid")).statusCode).toBe(401);
+    expect((await send({ ...batch(true), token: "forbidden" })).statusCode).toBe(400);
+    expect((await send(batch(false))).statusCode).toBe(200);
+    await poll();
+    const issueId = (await dashboard())?.findings.find((f) => f.code === "endpoint")?.issueId;
+    expect(issueId).toBeTruthy();
+    const focus = { host: "tower", code: "endpoint", target: media.name };
+    const route = `${root}/investigate?target=${media.name}&code=endpoint`;
+    for (const url of [route, `${root}/weekly`, "/api/servers/companion.py"])
+      expect((await api("GET", url, undefined, admin)).statusCode).toBe(403);
+    expect((await api("GET", "/api/servers/companion.py")).body).toContain("def heartbeat");
+    expect(
+      (
+        await api("POST", `${root}/history`, {
+          issueId,
+          summary: "private action",
+          target: media.name,
+          outcome: "repaired",
+        })
+      ).statusCode,
+    ).toBe(200);
+    await send(batch(true));
+    await poll();
+    expect((await api("GET", route)).statusCode).toBe(409);
+    await send(batch(false));
+    await poll();
+    expect((await api("GET", route)).body).toContain("private action");
+    const agent = await tools().status(focus);
+    expect(agent).toMatchObject({
+      investigation: {
+        finding: { code: "endpoint" },
+        runbook: { links: expect.any(Array) },
+        previous: [{ repairs: [] }],
+      },
+    });
+    expect(JSON.stringify(agent)).not.toContain("private action");
+    expect(JSON.stringify(agent)).not.toContain(media.identity);
+    await expect(tools().status({ ...focus, host: "other" })).rejects.toThrow(/access/);
+    expect(await tools().status({ host: "tower", target: media.name })).toMatchObject({
+      sensor: { status: 503 },
+    });
+    expect((await api("GET", `${root}/weekly`)).json().summary).toContain("1 still open");
+    const pref = { base: monitorDefaults, policy: { ...monitorDefaults, cpu: 82 } };
+    expect((await api("PUT", `${root}/monitoring`, pref, admin)).statusCode).toBe(403);
+    expect(
+      (
+        await api("PUT", `${root}/monitoring`, {
+          ...pref,
+          policy: { ...monitorDefaults, weekly: true },
+        })
+      ).statusCode,
+    ).toBe(409);
+    expect((await api("PUT", `${root}/monitoring`, pref)).statusCode).toBe(200);
+    expect((await api("PUT", `${root}/monitoring`, pref)).statusCode).toBe(409);
+    expect((await dashboard())?.monitoring?.previous).toEqual(monitorDefaults);
+    await api("PUT", `${root}/monitoring`, { base: pref.policy, policy: monitorDefaults });
+    await send(batch(true));
+    await poll();
+    await send({ retire: true });
+    await poll();
+  });
   it("requires upstream evidence for updates, and pins recovery to the reviewed record", async () => {
     const input = { app: "podinfo", target: media.name, version: "6.11.2" };
     expect((await api("POST", `/api/servers/${id}/software`, input)).json().plan).toMatchObject({
@@ -281,6 +355,24 @@ describe.skipIf(!TEST_DATABASE_URL)("owner server centre", () => {
     const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     const failed = { ...example, targets: [down] };
     try {
+      const maintenance = { ...monitorDefaults, quietUntil: now + 60000 };
+      const prefs = `/api/servers/${id}/monitoring`;
+      expect(
+        (await api("PUT", prefs, { base: monitorDefaults, policy: maintenance })).statusCode,
+      ).toBe(200);
+      await poll();
+      for (let i = 0; i < 4; i++) {
+        now += 10000;
+        expect(await poll(failed)).toBeNull();
+      }
+      expect(notice).not.toHaveBeenCalled();
+      expect(
+        (await t.app.services.hosts.journal.page(id, { filter: "open" })).entries[0]?.target,
+      ).toBe(media.name);
+      await poll();
+      expect(
+        (await api("PUT", prefs, { base: maintenance, policy: monitorDefaults })).statusCode,
+      ).toBe(200);
       await poll();
       for (let i = 0; i < 3; i++) {
         now += 10000;

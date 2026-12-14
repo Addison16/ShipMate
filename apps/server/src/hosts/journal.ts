@@ -60,7 +60,9 @@ function needsBaseline(f: ServerFinding, reading: Reading, previous?: Reading) {
     (r.uptimeSeconds ?? Infinity) >= (before.uptimeSeconds ?? 0);
   switch (f.code) {
     case "cpu":
-      return (r.cpuPercent ?? 0) >= 95 && (!same || before.cpuPercent === undefined);
+      return (
+        (r.cpuPercent ?? 0) >= (r.cpuLimit ?? 95) && (!same || before.cpuPercent === undefined)
+      );
     case "load":
       return (
         !!r.cpuCount &&
@@ -73,7 +75,13 @@ function needsBaseline(f: ServerFinding, reading: Reading, previous?: Reading) {
     case "memory":
       return (
         !!r.totalMiB &&
-        (r.availableMiB ?? Infinity) <= Math.min(r.totalMiB * 0.1, 4096) &&
+        (r.availableMiB ?? Infinity) <=
+          Math.max(
+            Math.min(r.totalMiB * 0.03, 1024),
+            r.memoryLimit
+              ? (r.totalMiB * (100 - r.memoryLimit)) / 100
+              : Math.min(r.totalMiB * 0.1, 4096),
+          ) &&
         (!same || before.availableMiB === undefined || !before.totalMiB)
       );
     case "restarting":
@@ -246,6 +254,22 @@ export class ServerJournal {
   }
 
   async attempt(hostId: string, id: string, target: string, summary: string, issueId?: string) {
+    // A manual action can only be attributed unambiguously when one issue is open.
+    if (!issueId && target !== "server") {
+      const matches = await this.db
+        .select({ id: log.id })
+        .from(log)
+        .where(
+          and(
+            eq(log.hostId, hostId),
+            eq(log.target, target),
+            eq(log.kind, "issue"),
+            isNull(log.endedAt),
+          ),
+        )
+        .limit(2);
+      if (matches.length === 1) issueId = matches[0]?.id;
+    }
     await this.db.insert(log).values({ hostId, id, target, kind: "repair", summary, issueId });
   }
   async result(hostId: string, id: string, outcome: string) {
@@ -254,6 +278,75 @@ export class ServerJournal {
       .set({ outcome, endedAt: new Date() })
       .where(and(eq(log.id, id), eq(log.hostId, hostId), eq(log.kind, "repair")));
   }
+  async verdict(hostId: string, id: string, detail: string) {
+    await this.db
+      .update(log)
+      .set({ detail })
+      .where(
+        and(
+          eq(log.hostId, hostId),
+          eq(log.id, id),
+          eq(log.kind, "repair"),
+          eq(log.outcome, "completed"),
+        ),
+      );
+  }
+
+  async summary(hostId: string, now = Date.now()) {
+    const start = new Date(now - 7 * 86400000);
+    const [r] = await this.db
+      .select({
+        opened: sql<number>`count(*) filter(where ${log.kind}='issue' and ${log.at}>=${start.toISOString()}::timestamptz)`,
+        open: sql<number>`count(*) filter(where ${log.kind}='issue' and ${log.endedAt} is null)`,
+        cleared: sql<number>`count(*) filter(where ${log.kind}='recovery')`,
+        repairs: sql<number>`count(*) filter(where ${log.kind} in ('repair','note'))`,
+        failed: sql<number>`count(*) filter(where ${log.kind}='repair' and ${log.outcome} in ('failed','blocked'))`,
+      })
+      .from(log)
+      .where(
+        and(
+          eq(log.hostId, hostId),
+          or(gte(log.at, start), and(eq(log.kind, "issue"), isNull(log.endedAt))),
+        ),
+      );
+    return `Last 7 days · ${r?.opened} new · ${r?.cleared} recovered · ${r?.open} still open · ${r?.repairs} repair records · ${r?.failed} failed or blocked`;
+  }
+
+  /** Match by exact server, target and issue code. Private notes stay with the owner. */
+  async similar(hostId: string, target: string, code: string, owner = false) {
+    const rows = await this.db
+      .select({ id: log.id, at: log.at, ended: log.endedAt })
+      .from(log)
+      .where(
+        and(
+          eq(log.hostId, hostId),
+          eq(log.target, target),
+          eq(log.kind, "issue"),
+          eq(log.code, code),
+          isNotNull(log.endedAt),
+        ),
+      )
+      .orderBy(desc(log.at))
+      .limit(4);
+    return Promise.all(
+      rows.map(async (issue) => {
+        const repairs = await this.db
+          .select({ summary: log.summary, outcome: log.outcome, at: log.at, detail: log.detail })
+          .from(log)
+          .where(
+            and(
+              eq(log.hostId, hostId),
+              eq(log.issueId, issue.id),
+              owner ? inArray(log.kind, ["repair", "note"]) : eq(log.kind, "repair"),
+            ),
+          )
+          .orderBy(desc(log.at))
+          .limit(5);
+        return { opened: issue.at.toISOString(), cleared: issue.ended?.toISOString(), repairs };
+      }),
+    );
+  }
+
   async notice(hostId: string, summary: string) {
     await this.db.insert(log).values({ hostId, target: "server", kind: "notice", summary });
   }

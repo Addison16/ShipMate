@@ -1,4 +1,9 @@
-import type { ServerFinding, ServerWorkload } from "@shipmate/core";
+import {
+  type MonitorPolicy,
+  monitorDefaults,
+  type ServerFinding,
+  type ServerWorkload,
+} from "@shipmate/core";
 import type { Report } from "./policy.js";
 
 // Only these categories may cross the connector boundary. A log match is a lead,
@@ -56,14 +61,22 @@ const hints: Record<(typeof LOG_SYMPTOMS)[number], [string, string]> = {
 
 const rank = { critical: 0, warning: 1, info: 2 };
 
-function memoryPressure(r: Report) {
+function memoryPressure(r: Report, policy: MonitorPolicy) {
   const available = r.availableMiB;
   const total = r.totalMiB;
-  if (available === undefined || !total || available > Math.min(total * 0.1, 4096)) return 0;
-  return available <= Math.min(total * 0.03, 1024) ? 2 : 1;
+  if (available === undefined || !total) return 0;
+  if (available <= Math.min(total * 0.03, 1024)) return 2;
+  return available <=
+    (policy.memory === 0 ? Math.min(total * 0.1, 4096) : (total * (100 - policy.memory)) / 100)
+    ? 1
+    : 0;
 }
 
-function hostFindings(r: Report, previous?: Report): ServerFinding[] {
+function hostFindings(
+  r: Report,
+  previous: Report | undefined,
+  policy: MonitorPolicy,
+): ServerFinding[] {
   const findings: ServerFinding[] = [];
   const a = r.array;
   if (a && (a.disabled || a.invalid || a.missing || a.state !== "STARTED")) {
@@ -90,11 +103,11 @@ function hostFindings(r: Report, previous?: Report): ServerFinding[] {
   }
 
   const disk = r.diskUsedPercent;
-  if (disk !== undefined && disk >= 85) {
+  if (disk !== undefined && disk >= policy.diskWarning) {
     findings.push({
       target: "server",
       code: "disk",
-      severity: disk >= 95 ? "critical" : "warning",
+      severity: disk >= policy.diskCritical ? "critical" : "warning",
       title: "Low free space",
       evidence: `The monitored filesystem is ${disk}% full.`,
       advice:
@@ -104,7 +117,9 @@ function hostFindings(r: Report, previous?: Report): ServerFinding[] {
 
   // A percentage alone overstates pressure on large hosts. Require two readings
   // below both limits so a single transient dip does not page the owner.
-  const pressure = previous ? Math.min(memoryPressure(r), memoryPressure(previous)) : 0;
+  const pressure = previous
+    ? Math.min(memoryPressure(r, policy), memoryPressure(previous, policy))
+    : 0;
   if (previous && pressure) {
     findings.push({
       target: "server",
@@ -117,7 +132,7 @@ function hostFindings(r: Report, previous?: Report): ServerFinding[] {
     });
   }
 
-  if ((r.cpuPercent ?? 0) >= 95 && (previous?.cpuPercent ?? 0) >= 95) {
+  if ((r.cpuPercent ?? 0) >= policy.cpu && (previous?.cpuPercent ?? 0) >= policy.cpu) {
     findings.push({
       target: "server",
       code: "cpu",
@@ -252,7 +267,11 @@ function workloadFindings(work: ServerWorkload, previous?: ServerWorkload) {
 
 /** Compare consecutive observations from one connector. Never carry history over a
  * host reboot, policy or version change, or a replacement with the same name. */
-export function diagnose(report: Report, previous?: Report): ServerFinding[] {
+export function diagnose(
+  report: Report,
+  previous?: Report,
+  policy = monitorDefaults,
+): ServerFinding[] {
   const prior =
     previous &&
     previous.platform === report.platform &&
@@ -265,7 +284,7 @@ export function diagnose(report: Report, previous?: Report): ServerFinding[] {
     )
       ? previous
       : undefined;
-  const findings = hostFindings(report, prior);
+  const findings = hostFindings(report, prior, policy);
   const last = new Map(prior?.targets.map((t) => [t.name, t]));
   for (const target of report.targets) {
     const before = last.get(target.name);

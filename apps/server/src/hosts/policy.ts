@@ -95,7 +95,13 @@ export const Report = z
       .optional(),
   })
   .strict();
-export type Report = z.infer<typeof Report>;
+export type Report = z.infer<typeof Report> & {
+  /** Derived only inside the server, outside the connector wire schema. */
+  seenChecks?: Set<string>;
+  waitingChecks?: Set<string>;
+  cpuLimit?: number;
+  memoryLimit?: number;
+};
 export const Poll = z
   .object({
     report: Report,

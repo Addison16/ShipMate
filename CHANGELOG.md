@@ -6,6 +6,7 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Use Servers → Monitoring for focused agent investigations, repair verification, comparisons, configurable alerts, maintenance windows, opt-in weekly summaries and [optional host checks](docs/server-monitoring.md). Existing connectors keep working without extra software.
 - Click the flagged issue count to review evidence. Search and download server history with no automatic retention limit. Each occurrence has a separate timeline for repair notes, escalations and recovery.
 - Choose individual Discord webhook alerts and recoveries for each server. Previous alert preferences carry over, and you can pause delivery without deleting the webhook.
 - Set the homepage icon from an AI theme, a shared app or an upload. Each shared app has its own tab, Apple touch icon and manifest.

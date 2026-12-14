@@ -4,6 +4,8 @@ import {
   type DiscordEvent,
   discordEvents,
   followsIssue,
+  type MonitorPolicy,
+  monitorDefaults,
   type ServerDetail,
 } from "@shipmate/core";
 import { useState } from "react";
@@ -23,9 +25,11 @@ const connection = [
 ] as const;
 
 function AlertChecklist({
+  policy,
   selected,
   change,
 }: {
+  policy: MonitorPolicy;
   selected: ReadonlySet<DiscordEvent>;
   change: (events: ReadonlySet<DiscordEvent>) => void;
 }) {
@@ -117,9 +121,9 @@ function AlertChecklist({
                     className="px-2 py-2 text-left text-xs font-medium @md:px-4 @md:text-sm"
                   >
                     {label}
-                    {code === "disk" && (
+                    {(code === "disk" || code === "volume") && (
                       <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
-                        85% / 95% full
+                        {policy.diskWarning}% / {policy.diskCritical}% full
                       </span>
                     )}
                   </th>
@@ -277,6 +281,7 @@ export function ServerAlerts({
             hint="Keep this URL private. Shipmate stores it encrypted."
           />
           <AlertChecklist
+            policy={host.monitoring?.policy ?? monitorDefaults}
             selected={selected}
             change={(events) => {
               resetFeedback();

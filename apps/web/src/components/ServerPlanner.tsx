@@ -48,7 +48,7 @@ function draftFor(mode: Draft["mode"], profile?: SoftwareProfile, target?: Serve
 }
 
 /** Match only known repositories. A container name alone doesn't identify a publisher. */
-function matchProfile(profiles: SoftwareProfile[], image?: string) {
+export function matchProfile(profiles: SoftwareProfile[], image?: string) {
   const repo = image?.replace(/^(index\.)?docker\.io\//, "").split(/[:@]/)[0];
   return profiles.find((p) => p.repository === repo || (repo && p.aliases?.includes(repo)));
 }

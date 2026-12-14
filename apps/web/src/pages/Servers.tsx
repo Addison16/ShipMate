@@ -2,9 +2,13 @@ import type { HostPlatform, ServerDetail } from "@shipmate/core";
 import { useState } from "react";
 import { request } from "../api.js";
 import { useApprovals } from "../approvals.js";
+import { AddWorkloads } from "../components/AddWorkloads.js";
 import { type IconName, NavIcon } from "../components/icons.js";
 import { ServerAccess } from "../components/ServerAccess.js";
+import { ServerAlerts } from "../components/ServerAlerts.js";
+import { ServerFiles } from "../components/ServerFiles.js";
 import { ServerHelpButton } from "../components/ServerHelp.js";
+import { ServerMetrics } from "../components/ServerMetrics.js";
 import { ServerHistory, ServerOverview } from "../components/ServerOverview.js";
 import { ServerPlanner } from "../components/ServerPlanner.js";
 import { ServerRack } from "../components/ServerRack.js";
@@ -150,7 +154,7 @@ export function ServersPage() {
                   ))}
                 </nav>
               )}
-              <ServerView key={host.id} host={host} saved={list.setData} />
+              <ServerView key={host.id} host={host} reload={list.reload} saved={list.setData} />
             </>
           ) : (
             <FirstServer connect={() => setConnecting(true)} />
@@ -159,6 +163,7 @@ export function ServersPage() {
       {connecting && (
         <ServerWizard
           slug="captain"
+          existing={hosts.map((host) => host.name)}
           onClose={(id) => {
             setConnecting(false);
             if (id) setSelected(id);
@@ -251,12 +256,22 @@ function FirstServer({ connect }: { connect: () => void }) {
 const sections = [
   ["Overview", "health"],
   ["Apps", "sandbox"],
+  ["Files", "document"],
+  ["Alerts", "bell"],
   ["History", "watches"],
   ["Access", "settings"],
 ] as const satisfies ReadonlyArray<readonly [string, IconName]>;
 type Section = (typeof sections)[number][0];
 
-function ServerView({ host, saved }: { host: ServerDetail; saved: (data: ServerList) => void }) {
+function ServerView({
+  host,
+  saved,
+  reload,
+}: {
+  host: ServerDetail;
+  reload: () => Promise<void>;
+  saved: (data: ServerList) => void;
+}) {
   const [section, setSection] = useState<Section>("Overview");
   const [openedApps, setOpenedApps] = useState(false);
   const apps = host.platform === "unraid" || host.platform === "docker";
@@ -265,7 +280,7 @@ function ServerView({ host, saved }: { host: ServerDetail; saved: (data: ServerL
       <ServerSummary host={host} />
       <nav
         aria-label="Server sections"
-        className="flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900"
+        className="grid grid-cols-3 @xl:flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900"
       >
         {sections.map(([name, icon]) =>
           name === "Apps" && !apps ? null : (
@@ -285,25 +300,30 @@ function ServerView({ host, saved }: { host: ServerDetail; saved: (data: ServerL
                   : "text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-800",
               )}
             >
-              <span className="hidden @md:inline">
+              <span className="hidden @[22rem]:inline @xl:hidden @4xl:inline">
                 <NavIcon name={icon} size={17} />
               </span>
               {name === "Apps" ? (
                 <>
-                  <span className="@xl:hidden">Apps</span>
-                  <span className="hidden @xl:inline">App planner</span>
+                  <span className="@4xl:hidden">Apps</span>
+                  <span className="hidden @4xl:inline">App planner</span>
                 </>
               ) : (
                 name
               )}
-              {name === "Access" && <span className="sr-only @xl:not-sr-only">and notes</span>}
+              {name === "Access" && <span className="sr-only @4xl:not-sr-only">and notes</span>}
             </button>
           ),
         )}
       </nav>
       {section === "Overview" && (
-        <ServerOverview host={host} onHistory={() => setSection("History")} />
+        <>
+          <AddWorkloads host={host} />
+          <ServerOverview host={host} onHistory={() => setSection("History")} />
+        </>
       )}
+      {section === "Files" && <ServerFiles host={host} />}
+      {section === "Alerts" && <ServerAlerts host={host} reload={reload} />}
       {section === "History" && <ServerHistory host={host} />}
       <div hidden={section !== "Access"}>
         <ServerAccess host={host} saved={saved} />
@@ -324,52 +344,8 @@ function uptime(seconds: number) {
   return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
-function Metric({
-  label,
-  value,
-  percent,
-  hint,
-}: {
-  label: string;
-  value: string;
-  percent?: number;
-  hint?: string;
-}) {
-  return (
-    <div className="min-w-0 space-y-1 p-3 @lg:px-5">
-      <dt className="text-xs font-medium text-slate-600 dark:text-slate-300">{label}</dt>
-      <dd className="text-xl font-semibold tracking-tight tabular-nums @lg:text-2xl">{value}</dd>
-      {percent !== undefined ? (
-        <div className="flex h-4 items-center" aria-hidden="true">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-            <div
-              style={{ width: `${Math.max(0, Math.min(percent, 100))}%` }}
-              className={cx(
-                "h-full rounded-full transition-[width] duration-500",
-                percent >= 95
-                  ? "bg-rose-500"
-                  : percent >= 85
-                    ? "bg-amber-500"
-                    : "bg-accent-600 dark:bg-accent-400",
-              )}
-            />
-          </div>
-        </div>
-      ) : (
-        <p className="text-xs text-slate-500 dark:text-slate-400">{hint ?? "No reading"}</p>
-      )}
-    </div>
-  );
-}
-
 function ServerSummary({ host: h }: { host: ServerDetail }) {
   const issues = h.findings.filter((f) => f.severity !== "info").length;
-  const memory =
-    h.totalMiB && h.availableMiB !== undefined
-      ? Math.round(100 * (1 - h.availableMiB / h.totalMiB))
-      : undefined;
-  const running = h.targets.filter((t) => t.state.toLowerCase() === "running").length;
-  const pct = (n?: number) => (n === undefined ? "—" : `${Math.round(n)}%`);
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
       <div
@@ -424,20 +400,7 @@ function ServerSummary({ host: h }: { host: ServerDetail }) {
         </p>
       </div>
       {h.online ? (
-        <dl className="grid grid-cols-2 gap-px bg-slate-200 [&>div]:bg-white @xl:grid-cols-4 dark:bg-slate-700 dark:[&>div]:bg-slate-900">
-          <Metric label="Workloads" value={`${running} / ${h.targets.length}`} hint="Running" />
-          <Metric label="Memory in use" value={pct(memory)} percent={memory} />
-          <Metric label="Storage used" value={pct(h.diskUsedPercent)} percent={h.diskUsedPercent} />
-          {h.cpuPercent !== undefined ? (
-            <Metric label="CPU in use" value={pct(h.cpuPercent)} percent={h.cpuPercent} />
-          ) : (
-            <Metric
-              label="System load"
-              value={h.load?.toFixed(2) ?? "—"}
-              hint={h.load !== undefined ? "1 minute average" : undefined}
-            />
-          )}
-        </dl>
+        <ServerMetrics host={h} />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-sm">
           <p>

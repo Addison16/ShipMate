@@ -21,6 +21,128 @@ const script = readFileSync(
 );
 
 describe.skipIf(!available)("outbound connector with simulated platform CLIs", () => {
+  it("batches read-only work and limits discovery and reports to the intended data", () => {
+    const dir = mkdtempSync(join(tmpdir(), "shipmate-batch-"));
+    const file = (name: string) => join(dir, name);
+    const fake = (name: string, src: string) =>
+      writeFileSync(
+        file(name),
+        `#!/bin/bash
+echo "${name} $1 $2" >> "$TRACE"
+${src}`,
+        { mode: 0o700 },
+      );
+    const read = (platform: string, targets: string[], mode = "--check") => {
+      writeFileSync(file("trace"), "");
+      writeFileSync(
+        file("config"),
+        JSON.stringify({
+          platform,
+          targets,
+          token: key,
+          url: "http://127.0.0.1",
+          changes: false,
+          diagnostics: false,
+          images: [],
+        }),
+        { mode: 0o600 },
+      );
+      const res = spawnSync("bash", [file("connector"), file("config"), mode], {
+        env: { PATH: `${dir}:/usr/bin:/bin`, TRACE: file("trace") },
+        encoding: "utf8",
+        timeout: 6000,
+      });
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout).not.toContain("private-test");
+      return JSON.parse(res.stdout);
+    };
+    const trace = () => readFileSync(file("trace"), "utf8").trim().split("\n");
+    try {
+      writeFileSync(file("connector"), script.replaceAll("/etc/", file("etc/")));
+      fake(
+        "docker",
+        `case "$1 $2" in
+        "version --format") echo 28.0.1;;
+        "container ls") exit 0;;
+        "container inspect")
+          shift 4
+          for n; do
+            case "$n" in missing) continue;; deadbeef) n=private-test;; esac
+            echo "/$n ${identity} running healthy 0 0 false"
+          done
+          exit 1;;
+      esac`,
+      );
+      const names = Array.from({ length: 77 }, (_, i) => `web-${i}`);
+      const report = read("docker", [...names, "missing", "deadbeef", "last"]);
+      expect(report.targets.map((w: { name: string }) => w.name)).toEqual(
+        [...names, "last"].sort(),
+      );
+      expect(trace()).toEqual([
+        "docker version --format",
+        "docker container ls",
+        "docker container inspect",
+      ]);
+      fake(
+        "qm",
+        `[[ "$1" == list ]] || exit 1
+        echo 'VMID NAME STATUS MEM(MiB) BOOTDISK(GiB) PID'
+        echo '  101 photo-vm running 2048 32 102'
+        echo '  102 another stopped 1024 16 0'`,
+      );
+      fake(
+        "pct",
+        `[[ "$1" == list ]] || exit 1
+        echo 'VMID Status Lock Name'
+        echo '100 stopped backup guest-locked'
+        echo '104 running        my-ct'`,
+      );
+      fake("pveversion", "echo pve-manager/9.0.3/abc");
+      expect(read("proxmox", [], "--discover")).toEqual({
+        containers: ["ct:100", "ct:104", "vm:101", "vm:102"],
+        labels: {
+          "ct:100": "guest-locked",
+          "ct:104": "my-ct",
+          "vm:101": "photo-vm",
+          "vm:102": "another",
+        },
+      });
+      const guests = read("proxmox", ["vm:101", "ct:100"]);
+      expect(guests.targets).toHaveLength(2);
+      expect(guests.targets).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: "vm:101", state: "running" }),
+          expect.objectContaining({ name: "ct:100", state: "stopped" }),
+        ]),
+      );
+      expect(JSON.stringify(guests)).not.toMatch(/guest-locked|photo-vm|another|my-ct|commands/);
+      expect(trace().map((cmd) => cmd.trim())).toEqual(["pveversion", "qm list", "pct list"]);
+      fake(
+        "midclt",
+        `case "$2" in
+        system.version) echo TrueNAS-SCALE-25.10.1;;
+        app.query) echo '[{"id":"media","state":"RUNNING","version":"1","config":"private-test"},{"id":"other","state":"STOPPED","version":"1"}]';;
+      esac`,
+      );
+      expect(read("truenas", [], "--discover")).toEqual({ containers: ["media", "other"] });
+      expect(read("truenas", []).targets).toEqual([]);
+      expect(trace()).toEqual(["midclt call system.version"]);
+      const apps = read("truenas", ["media"]);
+      expect(apps.targets).toEqual([
+        {
+          name: "media",
+          state: "RUNNING",
+          identity: createHash("sha256")
+            .update('{"id":"media","state":"RUNNING","version":"1"}\n')
+            .digest("hex"),
+        },
+      ]);
+      expect(trace()).toEqual(["midclt call system.version", "midclt call app.query"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20000);
+
   for (const [platform, target, action, expected] of [
     ["docker", "media", "restart", `restart ${identity}`],
     ["unraid", "media", "stop", `stop ${identity}`],
@@ -30,6 +152,9 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
     ["proxmox", "vm:101", "start", "start 101"],
     ["truenas", "media", "redeploy", "call -j app.redeploy media"],
     ["docker", "media", "remove", ""],
+    ["docker", "media", "logs", `logs --timestamps --tail 80 -- ${identity}`],
+    ["docker", "media", "logs-disabled", ""],
+    ["docker", "media", "logs-replaced", ""],
     ["docker", "media", "restart-disabled", ""],
     ["docker", "media", "restart-replaced", ""],
     ["docker", "media", "restart-expired", ""],
@@ -54,8 +179,27 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
           res.writeHead(400).end();
           return;
         }
-        const { report, result } = Poll.parse(payload);
+        const { report, result, logResult } = Poll.parse(payload);
         reports.push(report);
+        if (action.startsWith("logs")) {
+          if (logResult) {
+            events.push(logResult.ok ? "ok" : "rejected", logResult.text);
+            res.end('{"job":null}');
+          } else
+            res.end(
+              JSON.stringify({
+                job: null,
+                logRequest: {
+                  id: "38087133-2095-405e-921b-05fa3ff307fe",
+                  expires: Date.now() + 60000,
+                  target,
+                  policy: report.policy,
+                  identity: action === "logs-replaced" ? "d".repeat(64) : identity,
+                },
+              }),
+            );
+          return;
+        }
         if (result) {
           events.push(result.ok ? "ok" : "rejected");
           res.end('{"job":null}');
@@ -95,7 +239,8 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
             url,
             token: key,
             platform,
-            changes: action !== "restart-disabled",
+            changes: action !== "restart-disabled" && !action.startsWith("logs"),
+            logViewer: action === "logs" || action === "logs-replaced",
             targets: target === "server" ? [] : [target.startsWith("sm-") ? "media" : target],
             diagnostics: action !== "diagnostics-disabled",
             images: ["nginx:1.27"],
@@ -123,12 +268,13 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
           "docker",
           `case "$1 $2" in
           "version --format") echo 28.0.1;;
+          "logs --timestamps") echo "$*" >> "$EVENTS"; echo "app ready"; echo "password=hidden"; echo "a warning" >&2;;
           "container ls")
             if [[ -s "$EVENTS" && "$*" == *"label=io.shipmate.managed=${label}"* ]]; then
               echo 'sm-preview ${identity}'
               echo 'sm-swapped ${"d".repeat(64)}'
             fi;;
-          "container inspect") echo "/$5 ${identity} running healthy 2 0 false";;
+          "container inspect") shift 4; for n; do echo "/$n ${identity} running healthy 2 0 false"; done;;
           *) echo "$*" >> "$EVENTS";;
         esac`,
         );
@@ -167,7 +313,12 @@ describe.skipIf(!available)("outbound connector with simulated platform CLIs", (
           });
           expect(JSON.stringify(reports)).not.toContain("omit-me");
         } else expect(reports[0]?.array).toBeUndefined();
-        expect(events).toEqual([expected ? "ok" : "rejected"]);
+        if (action.startsWith("logs")) {
+          expect(events).toEqual(
+            expected ? ["ok", "app ready\n[sensitive line hidden]\na warning\n"] : ["rejected", ""],
+          );
+          expect(JSON.stringify(reports)).not.toMatch(/app ready|password|a warning/);
+        } else expect(events).toEqual([expected ? "ok" : "rejected"]);
         if (expected) expect(commands).toContain(expected);
         else expect(commands).toBe("");
         if (action === "launch") {

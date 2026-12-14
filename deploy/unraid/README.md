@@ -1,11 +1,11 @@
 # Shipmate on Unraid
 
-To let a specific agent inspect the array and selected Docker containers or propose a documented change,
-follow the [read-only setup for server management](../../docs/server-management.md).
-The connector can run on the host or use [Unraid's API](../../docs/unraid-api.md) from a separate Linux machine.
-Neither option needs additional mounts in Shipmate. See [app planning](../../docs/app-planner.md)
-and [local Docker recovery](../../docs/server-recovery.md) for the supported options.
+> [!TIP]
+> **Already running Shipmate?** Skip the install. [Connect Unraid in the wizard](../../docs/server-management.md#shipmate-runs-on-this-unraid-server) or [use the native API from another Linux machine](../../docs/unraid-api.md#guided-installation).
 
+[Add workloads and view logs](../../docs/server-management.md#server-charts-and-container-controls) · [Share files](../../docs/server-management.md#share-a-file-temporarily) · [Discord alerts](../../docs/server-management.md#discord-alerts)
+
+[Install Shipmate](#install-about-5-minutes) · [Find the host port](#connect-an-agent-to-unraid) · [Check the folders](#what-goes-where) · [After a reboot](../../docs/server-management.md#after-a-reboot)
 
 Shipmate is one container on Unraid. Its database is built in, so there is nothing else to
 install first: no Postgres container, no database password, no compose file.
@@ -47,7 +47,7 @@ Most are already right. Change only what the table says:
 | **Network Type** | `bridge` | Leave as is. |
 | **Web UI port** | `3000` | Change it only if something else already uses 3000, e.g. to `3080`. |
 | **Data** | `/mnt/user/appdata/shipmate` | Leave as is. Everything Shipmate keeps lives here, the database included. |
-| **Docker socket** | `/var/run/docker.sock` | Keep it to let the Shipyard work on code in sandboxes. Delete this entry if you don't want that. |
+| **Docker socket** | `/var/run/docker.sock` | Optional for local Shipyard sandboxes and one-click updates. Remove this mapping for a new install that only needs chat and server management. |
 | **DATABASE_URL** | *(leave empty)* | Empty means "use the built-in database". |
 | **SHIPMATE_URL** | `http://192.168.1.10:3000` | Your server's IP and the Web UI port. Later, behind a reverse proxy, your https address. |
 | **SHIPMATE_SECRET** | *(leave empty)* | Shipmate makes one on first start and keeps it in the Data folder. |
@@ -69,6 +69,21 @@ choosing a model and meeting the Captain. That is the whole install.
 **On your phone:** open the same address and use **Add to Home Screen**. For notifications
 and voice on a phone, Shipmate needs https; see [Reverse proxy](#reverse-proxy) below.
 
+### Connect an agent to Unraid
+
+In Unraid’s **>_** terminal, list the published ports and names, including stopped containers.
+
+```bash
+docker --context default ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+```
+
+1. **Find the host port** before the arrow in the Shipmate row. For `0.0.0.0:3080->3000/tcp`, use **3080**.
+2. **In Unraid**, create the [private shipmate-admin share](../../docs/server-management.md#shipmate-runs-on-this-unraid-server). Keep it out of [container mappings](../../docs/server-management.md#folders-and-permissions). The connector runs on Unraid and needs no Docker socket mount inside Shipmate.
+3. **In Shipmate**, open **Servers → Connect a server → Unraid → On this Unraid server**. Enter the host port. Choose **Continue → Host status only** to skip names or **Find containers automatically** to pick from a checklist.
+4. **[Finish setup](../../docs/server-management.md#finish-setup)**. Paste the command in Unraid Terminal. With discovery, return to Shipmate to choose containers after the command runs. Each agent starts off.
+
+On v0.6.7, use **Read status only** with a blank list for host health or [copy container names](../../docs/server-management.md#copy-container-names). Once connected, [plan apps](../../docs/app-planner.md) or [review Docker recovery](../../docs/server-recovery.md).
+
 ### Updating
 
 When **Health** in Shipmate says a newer release is out, go to the Docker tab and press
@@ -85,9 +100,13 @@ folder, and the database is upgraded automatically on start.
 - **"the bundled database did not start":** the lines after it in the log say why. The usual
   cause is the Data folder on the array with the mover moving it; see the note on cache
   disks under [What goes where](#what-goes-where).
-- **Check everything at once:** in the Unraid terminal run
-  `docker exec -it Shipmate shipmate doctor`. It checks the database, data folder, key,
-  Docker socket and free space, and says what to fix.
+- **Check the app itself** from the Unraid terminal. This checks the database, data folder, key, Docker socket and free space. Use the exact container name if you changed it.
+
+  ```bash
+  docker --context default exec -it Shipmate shipmate doctor
+  ```
+
+  For an offline connector, [check the connection separately](../../docs/server-management.md#check-the-route-to-shipmate).
 
 **No socket?** If you removed the Docker socket, you can still run Shipyard sandboxes on
 another machine (rootless Podman, or a Docker host with TLS). Share
@@ -100,7 +119,8 @@ another machine (rootless Podman, or a Docker host with TLS). Share
 | On the Unraid server | In the container | What it holds |
 |---|---|---|
 | `/mnt/user/appdata/shipmate` | `/data` | Crew folders, skills, Shipyard workspaces, chat files, sign-ins, the generated key (`.secret`), `backups/`, and the built-in database in `postgres/` (accounts, conversations, settings, encrypted keys) |
-| `/var/run/docker.sock` | `/var/run/docker.sock` | Optional: Shipyard sandboxes and one-click updates |
+| `/mnt/user/shipmate-admin` | **Leave unmapped** | Private local connector files, separate from appdata. Keep SMB and NFS exports off. |
+| `/var/run/docker.sock` | `/var/run/docker.sock` | Optional for local Shipyard sandboxes and one-click updates. Grants broad Docker control. |
 | port `3000` | `3000/tcp` | Web app, API and WebSocket |
 
 Keep appdata on a pool (cache) disk with the share set to stay there (e.g. **Primary storage:

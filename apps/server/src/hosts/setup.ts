@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type HostSetup, type SetupTicket, setupProblem } from "@shipmate/core";
+import { type HostSetup, type SetupTicket, setupProblem, validSetupTarget } from "@shipmate/core";
 import { authSessions, users } from "@shipmate/db";
 import { and, eq, gt } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -21,6 +21,8 @@ const Plan = z
     platform: Platform,
     targets: z.array(z.string()).max(80),
     changes: z.boolean(),
+    discover: z.boolean().optional(),
+    logViewer: z.boolean().optional(),
     url: z.string(),
     apiUrl: z.string().optional(),
   })
@@ -33,13 +35,29 @@ function installer() {
   const read = (name: string) => readFileSync(join(dir, name), "utf8");
   // The public download is identical for every owner. Use the files from this
   // installation, never a moving upstream branch or a host-provided path.
+  const host = read("shipmate-host.sh");
   const source = read("setup.sh")
-    .replace("# INSERT HOST SCRIPT", () => read("shipmate-host.sh").trimEnd())
+    .replace("# INSERT HOST SCRIPT", () => host.trimEnd())
     .replace("# INSERT API SCRIPT", () => read("unraid-api.sh").trimEnd());
-  return { source, sha: digest(source) };
+  return { source, sha: digest(source), host, hostSha: digest(host) };
 }
 
+const Inventory = z
+  .object({
+    containers: z.array(z.string().max(63)).max(1000),
+    labels: z
+      .record(
+        z.string().regex(/^(ct|vm):[1-9]\d{2,8}$/),
+        z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/),
+      )
+      .optional(),
+  })
+  .strict();
+
 interface Pending {
+  containers?: string[];
+  labels?: Record<string, string>;
+  selected?: string[];
   options: HostSetup;
   user: string;
   session: string;
@@ -53,13 +71,19 @@ export function setupRoutes(app: FastifyInstance, s: Services) {
   function prune() {
     for (const [id, ticket] of pending) if (ticket.expires <= Date.now()) pending.delete(id);
   }
-  app.get(HOST_INSTALLER, (_req, reply) => {
+  // Discard abandoned name lists even if no other owner opens setup.
+  const cleanup = setInterval(prune, 30_000).unref();
+  app.addHook("onClose", async () => {
+    clearInterval(cleanup);
+    pending.clear();
+  });
+  app.get<{ Querystring: { file?: string } }>(HOST_INSTALLER, (req, reply) => {
     bundle ??= installer();
     return reply
       .type("text/plain; charset=utf-8")
       .header("x-content-type-options", "nosniff")
       .header("cache-control", "no-store")
-      .send(bundle.source);
+      .send(req.query.file === "host" ? bundle.host : bundle.source);
   });
   app.post("/api/hosts/setup", { bodyLimit: 12_000 }, (req, reply) => {
     requireRole(req.user, "owner");
@@ -97,8 +121,47 @@ export function setupRoutes(app: FastifyInstance, s: Services) {
     reply.header("cache-control", "no-store");
     prune();
     const { id } = req.params;
-    return { pending: pending.has(id), host: s.hosts.list("").find((h) => h.id === id) ?? null };
+    const ticket = pending.get(id);
+    const sameSession = ticket?.session === s.sessions.currentId(req);
+    return {
+      pending: !!ticket,
+      host: s.hosts.list("").find((h) => h.id === id) ?? null,
+      ...(sameSession && ticket?.containers ? { containers: ticket.containers } : {}),
+      ...(sameSession && ticket?.labels ? { labels: ticket.labels } : {}),
+      ...(sameSession && ticket?.selected ? { selected: ticket.selected } : {}),
+    };
   });
+  app.put<{ Params: { id: string } }>(
+    "/api/hosts/setup/:id/targets",
+    { bodyLimit: 12_000 },
+    (req, reply) => {
+      requireRole(req.user, "owner");
+      reply.header("cache-control", "no-store");
+      prune();
+      const ticket = pending.get(req.params.id);
+      if (!ticket || ticket.session !== s.sessions.currentId(req) || ticket.user !== req.user.id)
+        throw new HttpError(403, "Reopen setup in the original owner session.");
+      if (!ticket.options.discover || !ticket.containers)
+        throw new HttpError(409, "No list is waiting for selection.");
+      const { targets } = z
+        .object({ targets: z.array(z.string()).max(80) })
+        .strict()
+        .parse(req.body);
+      const options = { ...ticket.options, discover: false, targets };
+      // Read-only discovery can finish with no selection. Never enable logs in that case.
+      if (!targets.length) delete options.logViewer;
+      const error = setupProblem(options);
+      if (error) throw new HttpError(400, error);
+      const available = new Set(ticket.containers);
+      if (targets.some((name) => !available.has(name)))
+        throw new HttpError(400, "Choose names reported by this connector.");
+      ticket.options = options;
+      ticket.selected = targets;
+      delete ticket.containers;
+      delete ticket.labels;
+      return { ok: true };
+    },
+  );
   app.delete<{ Params: { id: string } }>("/api/hosts/setup/:id", (req) => {
     requireRole(req.user, "owner");
     // Closing a wizard can revoke an unused code, never a paired host.
@@ -131,9 +194,29 @@ export function setupRoutes(app: FastifyInstance, s: Services) {
     reply.header("cache-control", "no-store");
     return (await authorized(req.headers.authorization)).ticket.options;
   });
-  app.post(HOST_SETUP, { bodyLimit: 128 }, async (req, reply) => {
+  app.post(HOST_SETUP, { bodyLimit: 110_000 }, async (req, reply) => {
     reply.header("cache-control", "no-store");
     const { id, ticket } = await authorized(req.headers.authorization);
+    // Only the installer holding this code can supply the short-lived list.
+    // A separate signed-in owner request chooses the final allowlist.
+    if (req.body != null) {
+      if (pending.get(id) !== ticket || !ticket.options.discover || ticket.containers)
+        throw new HttpError(409, "Workload discovery is not pending.");
+      const { containers, labels } = Inventory.parse(req.body);
+      const names = new Set(containers);
+      const { platform } = ticket.options;
+      if (containers.some((name) => !validSetupTarget(platform, name)))
+        throw new HttpError(400, "Check the workload names for this platform.");
+      if (labels) {
+        if (platform !== "proxmox" || Object.keys(labels).some((id) => !names.has(id)))
+          throw new HttpError(400, "Guest labels must match the reported Proxmox IDs.");
+        ticket.labels = labels;
+      }
+      ticket.containers = [...names].sort();
+      return { ok: true };
+    }
+    if (ticket.options.discover)
+      throw new HttpError(409, "Confirm the workload list in Shipmate first.");
     if (!pending.delete(id)) throw new HttpError(401, "Setup code already used.");
     const { name, platform } = ticket.options;
     const pair = await s.hosts.pair(name, platform, id);
@@ -147,4 +230,8 @@ export function setupRoutes(app: FastifyInstance, s: Services) {
     });
     return pair;
   });
+  return () => {
+    bundle ??= installer();
+    return bundle.hostSha;
+  };
 }

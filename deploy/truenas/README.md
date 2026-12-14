@@ -1,9 +1,25 @@
 # Shipmate on TrueNAS SCALE
 
-To let a specific agent inspect selected Apps or request a start, stop or redeploy through the native Apps API,
-follow the [read-only setup for server management](../../docs/server-management.md).
-This optional connector runs on the host. It requires no new mounts in Shipmate.
+> [!TIP]
+> **Already running Shipmate?** Skip the install. [Connect TrueNAS Apps](../../docs/server-management.md#truenas-apps) from **System → Shell** on the host. The connector uses `midclt` and a private persistent home directory. It needs no database dataset, app data mount or socket inside Shipmate.
 
+**For a checklist**, choose **Servers → Connect a server → TrueNAS Apps → Continue → Find apps automatically**. If Shipmate runs here, choose **On this same host** and enter its published port before continuing. Run the wizard command in the host shell and return to Shipmate to pick apps. No SSH account is needed.
+
+**For manual entry**, paste this read-only block in the TrueNAS shell to see the version, app IDs and states.
+
+```bash
+(
+  set -o pipefail
+  midclt call system.version
+  midclt call app.query | jq -r '.[] | [.id, .state] | @tsv'
+)
+```
+
+1. [Check the route](../../docs/server-management.md#check-the-route-to-shipmate). Open **Servers → Connect a server → TrueNAS Apps** in Shipmate.
+2. Choose **Continue → Host status only** to skip app IDs. To monitor an app, choose **Enter app IDs**, paste an exact ID from the first column and keep **Read status only**.
+3. [Finish setup](../../docs/server-management.md#finish-setup) in the TrueNAS shell.
+
+## New installation
 
 Shipmate runs as a custom app: the Shipmate container plus PostgreSQL, from the
 [docker-compose.yml](docker-compose.yml) in this folder. It targets TrueNAS SCALE 24.10
@@ -31,7 +47,7 @@ To use a Postgres you already run, delete the `db` service and `depends_on`, and
 and the `DATABASE_URL` line: Shipmate then uses the database built into its image, kept in the
 data dataset under `postgres/` (see [docs/configuration.md](../../docs/configuration.md#the-database)).
 
-**Docker socket:** mounting `/var/run/docker.sock` lets the Shipyard run code in per-project
+**Docker socket** — For a new install that only needs chat and server management, remove the socket line. Mounting `/var/run/docker.sock` lets the Shipyard run code in per-project
 sandbox containers. Whatever holds the socket controls Docker on the NAS; remove the line to
 keep the Shipyard off.
 

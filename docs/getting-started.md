@@ -2,12 +2,14 @@
 
 [One-container install](../README.md#one-docker-container) · [Bundled Ollama](#install-with-ollama) ·
 [Existing server](#connect-an-existing-model-server) · [Remote access](#access-from-another-device) ·
-[Updates](#update-shipmate) · [Troubleshooting](#troubleshooting)
+[Connect a server](server-management.md#connect-with-the-wizard) · [Updates](#update-shipmate) · [Troubleshooting](#troubleshooting)
 
 The single-container install includes the database. The Compose install below runs a separate
 Postgres container and can also run Ollama. **Pick one install.** Starting both creates two
 different sets of data, and both try to use port 3000. To switch later, follow the
 [backup and restore steps](configuration.md#the-database).
+
+**Already running Shipmate on a server?** To let an agent inspect workloads, [choose the host terminal and copy the commands](server-management.md#connect-with-the-wizard). Keep the existing data volume. [Server management](server-management.md#folders-and-permissions) needs no new host mounts in the app.
 
 ## Install with Ollama
 

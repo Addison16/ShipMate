@@ -179,7 +179,7 @@ export async function createServices(
   const emit = (userId: string, event: ServerEvent) => bridge?.emit(userId, event);
   const approvals = new ApprovalService(emit);
   const web = new WebService(settings, options.web);
-  const hosts = new HostService(settings, web, approvals, audit, db);
+  const hosts = new HostService(settings, web, approvals, audit, db, vault);
   await hosts.init();
   // Shared lists go to everyone's open web apps; private ones only to their owner.
   const lists = new ListService(db, (ownerId, event) =>

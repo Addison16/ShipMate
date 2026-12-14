@@ -2,21 +2,41 @@
 
 [Server management](server-management.md) can keep a local copy of each container's configuration before a change. On a local Docker or Unraid CLI connector you can also undo the last supported change or replace a restricted, stateless Shipmate launch.
 
-**Keep your regular data backups.** An inspection snapshot contains configuration, labels and environment variables, possibly including passwords, API tokens and health-check output. It excludes file contents, databases, appdata, volumes and Unraid templates. The connector keeps the snapshot on your host. Treat the directory like a credentials vault.
+> [!WARNING]
+> **Keep your regular data backups.** These local snapshots cover container settings only. They exclude databases, appdata, volumes and Unraid templates. Labels and environment variables can contain passwords or API tokens. Keep this folder private.
 
 ## Enable private snapshots
 
 1. Start with a working read-only connector and an expendable container. This feature uses the host Docker CLI. Native Unraid API, Proxmox and TrueNAS connections do not create these snapshots.
 2. Stop the connector. Choose a persistent local filesystem with Unix permissions and directory locking. Keep this location outside shared folders, container mounts, agent workspaces and public backups. All parent directories must be trusted. Check available disk space. The host needs `realpath`, `mktemp`, `flock` and GNU-style `mv -T`.
-3. As the account that runs the connector, create a new directory under your existing private connector directory. Adjust the example to match your install.
+3. [Find your connector directory](server-management.md#after-a-reboot). Paste this block in Bash as the same account. At the prompt enter the full trusted directory name, including the hidden `.shipmate-` folder for wizard installs. This creates one new `recovery` folder and prints the path as a JSON field. It leaves existing backups and configuration untouched.
 
 ```bash
-cd /mnt/user/shipmate-admin/tower || exit 1
-umask 077
-mkdir -m 700 recovery
+(
+  set -eu
+  printf 'Full path to your private connector folder  '
+  IFS= read -r dir
+  [[ $dir == /* && $(realpath -e -- "$dir") == "$dir" && $(stat -c '%u:%a' -- "$dir") == "$EUID:700" ]] || exit 1
+  cd -- "$dir"
+  test -f connector.json && test ! -L connector.json || exit 1
+  jq -e '(.platform=="unraid" or .platform=="docker") and (has("unraidApi")|not) and (has("backupDir")|not)' connector.json >/dev/null
+  umask 077
+  mkdir -m 700 recovery
+  printf '"backupDir": '
+  jq -n --arg value "$dir/recovery" '$value'
+)
 ```
 
-4. In your private connector JSON, add a field like `"backupDir": "/mnt/user/shipmate-admin/tower/recovery"`. Use an absolute, canonical path without symlinks or a trailing slash. Run `bash ./shipmate-host.sh ./connector.json --check`. Verify `backups` is true and the workload list is correct.
+4. Add the printed field inside the top-level JSON object in `connector.json`, with a comma between fields. Use an absolute, canonical path without symlinks or a trailing slash. Open a shell in the same trusted connector directory and check the local report. Verify `backups` is true and the workload list is correct.
+
+```bash
+(
+  set -o pipefail
+  bash ./shipmate-host.sh ./connector.json --check |
+    jq -e '{backups, changes, workloads: [.targets[].name]}'
+)
+```
+
 5. Follow the [owner approval setup](server-management.md#4-allow-one-reviewed-change). When a Docker action runs, the connector writes a mode-600 `*.inspect.json` snapshot and maintains a private `last-*.json` record. A failed snapshot blocks the operation. The connector never executes commands from a saved file.
 
 ## Test the recovery path

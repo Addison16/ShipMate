@@ -27,6 +27,7 @@ const Port = z.number().int().min(1).max(65535);
 const Workload = z
   .object({
     name: Target,
+    logs: z.boolean().optional(),
     identity: z.string().regex(/^[a-f0-9]{64}$/),
     state: z.string().regex(/^[A-Za-z_-]{1,32}$/),
     health: z
@@ -74,6 +75,8 @@ export const Report = z
     autoRestart: z.array(Target).max(20).optional(),
     logAnalysis: z.boolean().optional(),
     usedPorts: z.array(Port).max(2048).optional(),
+    gpuCount: z.number().int().min(1).max(256).optional(),
+    gpuPercent: z.number().min(0).max(100).optional(),
     cpuCount: z.number().int().positive().optional(),
     cpuPercent: z.number().min(0).max(100).optional(),
     load: z.number().nonnegative().optional(),
@@ -96,6 +99,10 @@ export type Report = z.infer<typeof Report>;
 export const Poll = z
   .object({
     report: Report,
+    logResult: z
+      .object({ id: z.string().uuid(), ok: z.boolean(), text: z.string().max(12000) })
+      .strict()
+      .optional(),
     result: z.object({ id: z.string().uuid(), ok: z.boolean() }).strict().optional(),
   })
   .strict();

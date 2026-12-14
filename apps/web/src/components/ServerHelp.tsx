@@ -2,6 +2,7 @@ import type { HostPlatform } from "@shipmate/core";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { useThemeWords } from "../appearance.js";
 import { type IconName, NavIcon } from "./icons.js";
+import { workloadNoun } from "./ServerScope.js";
 import { Button, cx, focusRing, SelectField } from "./ui.js";
 
 type Connection = HostPlatform | "api";
@@ -17,15 +18,15 @@ const methods: Record<Connection, [string, string]> = {
   ],
   docker: [
     "Docker Engine",
-    "Run on the Linux Docker host. List exact Docker container names. The wizard monitors the root filesystem.",
+    "Run on the Linux Docker host. Choose a container after setup starts or enter exact names. The wizard monitors the root filesystem.",
   ],
   proxmox: [
     "Proxmox VE",
-    "Run on the node that owns the guests. Use vm:101 for VM 101 or ct:100 for container 100. Pair a Docker VM separately to see its apps.",
+    "Open Proxmox → Node → Shell on the node that owns the guests. Select guests by name or ID, such as vm:101 or ct:100. Pair a Docker VM separately to see its apps.",
   ],
   truenas: [
     "TrueNAS Apps",
-    "Run on the TrueNAS host with midclt available. Use the exact installed app IDs shown by TrueNAS Apps.",
+    "Open the TrueNAS host shell with midclt access and a private, persistent home. Choose installed apps from the list.",
   ],
 };
 
@@ -111,9 +112,13 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
         [
           "Start with read-only access",
           <>
-            Enter exact names or leave the list blank for host status only. Keep{" "}
-            <strong>Read status only</strong>. Choose <strong>Get setup command</strong>.{" "}
-            {methods[method][1]}
+            Select <strong>Host status only</strong> for server health. To include workloads, choose{" "}
+            <strong>Find {workloadNoun(method === "api" ? "unraid" : method)} automatically</strong>
+            . You’ll pick from a list after running the command. Choose{" "}
+            <strong>Get setup command</strong>.
+            <span className="mt-2 block rounded-lg bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+              {methods[method][1]}
+            </span>
           </>,
         ],
         [
@@ -121,7 +126,9 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           <>
             Choose <strong>Copy setup command</strong>, paste in the host terminal and press Enter.
             Wait for <strong>One-time code (hidden)</strong>. Copy and paste the code there within
-            ten minutes. Follow the prompts. Save the restart command for the next reboot.
+            ten minutes. <strong>Keep the terminal open.</strong> If you chose discovery, return to
+            Shipmate to confirm the list. Finish the prompts in the terminal and save the restart
+            command.
           </>,
         ],
         [
@@ -190,7 +197,23 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           </>,
         ],
         [
-          "Enable alerts",
+          "Check containers and charts",
+          <>
+            The charts use recent connector reports. Expand a Docker workload to see owner controls.{" "}
+            <strong>View logs</strong> requires on-demand logs on the local connector. Start, stop
+            and restart require enabled changes and a separate review.
+          </>,
+        ],
+        [
+          "Discord alerts",
+          <>
+            Select <strong>Servers → Alerts</strong>. Add a webhook for a private Discord channel.
+            Choose which events to send, enable alerts and send a test. Remove the webhook here to
+            stop sending them.
+          </>,
+        ],
+        [
+          "Enable agent alerts",
           <>
             In the agent’s server settings, expand <strong>Maintenance policy</strong>. Select{" "}
             <strong>Monitor health and send alerts</strong> and save. Allow {words.watches}{" "}
@@ -214,6 +237,36 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
             <strong>Restart failed containers</strong> and confirm. This can start a failed
             container without asking again, at most once every six hours. Disable it before
             maintenance.
+          </>,
+        ],
+      ],
+    },
+    {
+      name: "Files and links",
+      icon: "document",
+      guide: "server-management#share-a-file-temporarily",
+      steps: [
+        [
+          "Choose a folder or single file",
+          <>
+            Open <strong>Servers → Files</strong>. Enter a folder label or filename, copy the
+            container path and add one mapping per location. Choose <strong>Read Only</strong>. Keep
+            private files, backups and connector keys outside it.
+          </>,
+        ],
+        [
+          "Share one file",
+          <>
+            Choose <strong>Share</strong>, set an expiry, then{" "}
+            <strong>Create link → Copy link</strong>. Anyone with the link and network access can
+            download it without signing in.
+          </>,
+        ],
+        [
+          "Stop sharing",
+          <>
+            Choose <strong>Active links → Revoke</strong>. Copies already downloaded stay with the
+            recipient.
           </>,
         ],
       ],
@@ -316,9 +369,9 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
         [
           "Missing workloads or tools",
           <>
-            Check exact names in <code>targets</code> and restart the connector after edits. Verify
-            the agent’s access and use a normal one-on-one owner chat with a model that supports
-            tools.
+            Open <strong>Overview → Add workloads</strong> and follow the instructions on the host.
+            Verify the agent’s access and use a normal one-on-one owner chat with a model that
+            supports tools.
           </>,
         ],
         [

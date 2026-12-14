@@ -2,6 +2,7 @@ import type { ServerDetail, ServerWorkload } from "@shipmate/core";
 import { useState } from "react";
 import { errorMessage } from "../api.js";
 import { copyText } from "../lib/clipboard.js";
+import { ContainerControls } from "./ContainerControls.js";
 import { NavIcon } from "./icons.js";
 import { Badge, Button, Card, cx, ErrorText, focusRing, Muted, TextField } from "./ui.js";
 
@@ -184,6 +185,7 @@ function Workloads({ host }: { host: ServerDetail }) {
 }
 
 function Workload({ host, target: t }: { host: ServerDetail; target: ServerWorkload }) {
+  const [expanded, setExpanded] = useState(false);
   const [copy, setCopy] = useState("");
   const [error, setError] = useState("");
   const blocked = host.protectedTargets.includes(t.name);
@@ -222,7 +224,12 @@ function Workload({ host, target: t }: { host: ServerDetail; target: ServerWorkl
     }
   }
   return (
-    <details className="group py-3 last:pb-0">
+    <details
+      className="group py-3 last:pb-0"
+      onToggle={(e) => {
+        if (e.target === e.currentTarget) setExpanded(e.currentTarget.open);
+      }}
+    >
       <summary
         className={cx(
           "flex cursor-pointer list-none items-center gap-2 rounded text-sm [&::-webkit-details-marker]:hidden",
@@ -258,6 +265,8 @@ function Workload({ host, target: t }: { host: ServerDetail; target: ServerWorkl
         )}
         {t.rollback && <p>Recovery point · {rollback}</p>}
         {blocked && <p>Protected from agent changes and automatic restarts.</p>}
+        <ContainerControls host={host} target={t} expanded={expanded} />
+        <p className="font-semibold">Agent prompts</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => void prompt("diagnose")}>
             Copy diagnosis prompt

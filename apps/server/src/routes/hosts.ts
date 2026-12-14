@@ -1,6 +1,7 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { HttpError, requireRole } from "../auth.js";
+import { DiscordSettings } from "../hosts/discord-alerts.js";
 import { HostName, Maintenance, Platform, Target } from "../hosts/policy.js";
 import { setupRoutes } from "../hosts/setup.js";
 import { listSoftware } from "../hosts/software.js";
@@ -8,11 +9,12 @@ import type { Services } from "../services.js";
 
 export const HOST_POLL = "/api/host-connector/poll";
 export async function hostRoutes(app: FastifyInstance, s: Services) {
-  setupRoutes(app, s);
+  const connectorSha = setupRoutes(app, s);
   app.get("/api/servers", async (req, reply) => {
     requireRole(req.user, "owner");
     reply.header("cache-control", "no-store");
-    return { hosts: await s.hosts.dashboard() };
+    const hosts = await s.hosts.dashboard();
+    return { hosts: hosts.map((h) => ({ ...h, connectorSha: connectorSha() })) };
   });
   app.put<{ Params: { id: string } }>("/api/servers/:id/settings", async (req, reply) => {
     requireRole(req.user, "owner");
@@ -30,7 +32,8 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
       decision: null,
       detail: { id: req.params.id, protectedTargets: settings.protectedTargets },
     });
-    return { hosts: await s.hosts.dashboard() };
+    const hosts = await s.hosts.dashboard();
+    return { hosts: hosts.map((h) => ({ ...h, connectorSha: connectorSha() })) };
   });
   app.put<{ Params: { slug: string; id: string } }>(
     "/api/crew/:slug/hosts/:id/maintenance",
@@ -58,6 +61,58 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
       return { hosts: s.hosts.list(crew.id) };
     },
   );
+  const webhookPath = "/api/servers/:id/discord";
+  app.route<{ Params: { id: string } }>({
+    method: ["PUT", "DELETE"],
+    url: webhookPath,
+    bodyLimit: 640,
+    async handler(req, reply) {
+      requireRole(req.user, "owner");
+      reply.header("cache-control", "no-store");
+      const config = req.method === "DELETE" ? null : DiscordSettings.parse(req.body);
+      await s.hosts.configureDiscord(req.params.id, config);
+      await s.audit.record({
+        userId: req.user.id,
+        crewMemberId: null,
+        action: "server.discord",
+        summary: config ? "Configured Discord alerts" : "Removed Discord webhook",
+        decision: null,
+        detail: { id: req.params.id, mode: config?.mode ?? "off" },
+      });
+      return { ok: true };
+    },
+  });
+  app.post<{ Params: { id: string } }>(`${webhookPath}/test`, async (req, reply) => {
+    requireRole(req.user, "owner");
+    reply.header("cache-control", "no-store");
+    await s.hosts.testDiscord(req.params.id);
+    return { ok: true };
+  });
+  function dashboardOwner(req: FastifyRequest) {
+    requireRole(req.user, "owner");
+    const session = s.sessions.currentId(req);
+    if (!session) throw new HttpError(401, "Sign in again to manage containers.");
+    return { userId: req.user.id, session };
+  }
+  app.post<{ Params: { id: string } }>("/api/servers/:id/preview", async (req, reply) => {
+    const owner = dashboardOwner(req);
+    reply.header("cache-control", "no-store");
+    const selection = z
+      .object({ target: Target, action: z.enum(["start", "stop", "restart"]) })
+      .strict()
+      .parse(req.body);
+    return s.hosts.previewContainer(req.params.id, owner, selection);
+  });
+  app.post<{ Params: { id: string } }>("/api/servers/:id/confirm", async (req, reply) => {
+    const owner = dashboardOwner(req);
+    reply.header("cache-control", "no-store");
+    const { planId } = z.object({ planId: z.string().uuid() }).strict().parse(req.body);
+    // The connector might not poll until several seconds after confirmation.
+    return s.hosts.confirmContainer(req.params.id, owner, planId, async () => {
+      const current = await s.sessions.user(req);
+      return current?.role === "owner" && current.id === owner.userId && !reply.raw.destroyed;
+    });
+  });
   app.get<{ Params: { id: string } }>("/api/servers/:id/software", async (req) => {
     requireRole(req.user, "owner");
     if (!s.hosts.list("").some((h) => h.id === req.params.id))
@@ -69,7 +124,29 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
     reply.header("cache-control", "no-store");
     return { plan: await s.hosts.software(req.params.id, req.body) };
   });
-  app.post(HOST_POLL, { bodyLimit: 100_000 }, (req, reply) => {
+  app.post<{ Params: { id: string } }>(
+    "/api/servers/:id/logs",
+    { bodyLimit: 500 },
+    async (req, reply) => {
+      requireRole(req.user, "owner");
+      reply.header("cache-control", "no-store");
+      const { target } = z.object({ target: Target }).strict().parse(req.body);
+      const id = req.params.id;
+      await s.audit.record({
+        userId: req.user.id,
+        crewMemberId: null,
+        action: "server.logs",
+        summary: "Requested recent container logs",
+        decision: null,
+        detail: { id, target },
+      });
+      return s.hosts.logs.read(id, target, async () => {
+        const owner = await s.sessions.user(req);
+        return !reply.raw.destroyed && owner?.id === req.user.id && owner.role === "owner";
+      });
+    },
+  );
+  app.post(HOST_POLL, { bodyLimit: 180_000 }, (req, reply) => {
     reply.header("cache-control", "no-store");
     return s.hosts.poll(req.headers.authorization, req.body);
   });

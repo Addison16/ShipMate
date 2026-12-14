@@ -5,9 +5,11 @@ import type {
   HostPlatform,
   MaintenancePolicy,
   ServerDetail,
+  ServerSample,
 } from "@shipmate/core";
 import type { HostTools } from "@shipmate/crew";
 import { crewMembers, type Db, users } from "@shipmate/db";
+import type { SecretVault } from "@shipmate/providers";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { HttpError } from "../auth.js";
@@ -15,6 +17,8 @@ import type { ApprovalService } from "../services/approvals.js";
 import type { AuditService } from "../services/audit.js";
 import type { SettingsService } from "../services/settings.js";
 import type { WebService } from "../services/web.js";
+import { ContainerLogs } from "./container-logs.js";
+import { DiscordAlerts, type DiscordSettings, type StoredHook } from "./discord-alerts.js";
 import { diagnose } from "./doctor.js";
 import {
   allowedByConnector,
@@ -38,6 +42,7 @@ interface Host {
   notes?: string;
   rules?: Record<string, { ownerId: string; policy: MaintenancePolicy }>;
   history?: ServerDetail["history"];
+  discord?: StoredHook;
   lastOnline?: boolean;
   lastAttempts?: Record<string, number>;
   revision: string;
@@ -94,6 +99,9 @@ Only use server_status, server_research, server_plan and server_apply for server
 /** Credentials are one-way hashes. Live reports, approvals and work never survive a restart. */
 export class HostService {
   #hosts: Host[] = [];
+  #alerts = new Map<string, DiscordAlerts>();
+  #samples = new Map<string, ServerSample[]>();
+  readonly logs = new ContainerLogs((id) => this.#latest.get(id));
   #latest = new Map<string, Reading>();
   #trackers = new Map<string, FailureTracker>();
   #incidents = new Map<string, IncidentTracker>();
@@ -115,6 +123,7 @@ export class HostService {
     private readonly approvals: ApprovalService,
     private readonly audit: AuditService,
     private readonly db: Db,
+    private readonly vault: SecretVault,
   ) {}
   async init() {
     this.#hosts = (await this.settings.getJson<Host[]>(KEY)) ?? [];
@@ -123,6 +132,10 @@ export class HostService {
   }
   close() {
     this.#closed = true;
+    this.#previews.clear();
+    this.logs.close();
+    for (const alerts of this.#alerts.values()) alerts.close();
+    this.#alerts.clear();
     clearInterval(this.#timer);
     for (const job of this.#pending.values()) job.finish(job.sent ? "unknown" : "cancelled");
   }
@@ -177,7 +190,7 @@ export class HostService {
         platform,
         tokenHash: hash(token),
         grants: {},
-        protectedTargets: ["shipmate", "ShipMate"],
+        protectedTargets: ["shipmate", "ShipMate", "Shipmate"],
         revision: randomUUID(),
       });
     });
@@ -202,6 +215,9 @@ export class HostService {
       hosts.splice(i, 1);
     });
     this.#latest.delete(id);
+    this.#samples.delete(id);
+    this.logs.cancel(id);
+    this.#forgetAlerts(id);
     this.#trackers.delete(id);
     this.#incidents.delete(id);
     this.#pending.get(id)?.finish("unknown");
@@ -224,6 +240,7 @@ export class HostService {
       return {
         ...item,
         notes: host.notes ?? "",
+        ...(host.discord ? { discord: { mode: host.discord.mode } } : {}),
         history: host.history ?? [],
         agents: agents
           .filter((agent) => host.grants[agent.id])
@@ -233,7 +250,15 @@ export class HostService {
             access: host.grants[agent.id] ?? "off",
             policy: policyFor(host, agent.id),
           })),
+        // The local update command can check the binding without receiving
+        // the raw policy digest used by the connector protocol.
+        configurationCheck: r ? hash(`${host.id}:${r.policy}`) : undefined,
+        cpuCount: r?.cpuCount,
         cpuPercent: r?.cpuPercent,
+        gpuCount: r?.gpuCount,
+        gpuPercent: r?.gpuPercent,
+        nativeRestart: r?.nativeRestart,
+        samples: this.#samples.get(item.id) ?? [],
         load: r?.load,
         uptimeSeconds: r?.uptimeSeconds,
         availableMiB: r?.availableMiB,
@@ -264,6 +289,46 @@ export class HostService {
       h.revision = randomUUID();
     });
     this.#trackers.delete(id);
+  }
+
+  #forgetAlerts(id: string) {
+    this.#alerts.get(id)?.close();
+    this.#alerts.delete(id);
+  }
+  #channel(host: Host) {
+    if (!host.discord) throw new HttpError(409, "Save a Discord webhook first.");
+    let alerts = this.#alerts.get(host.id);
+    if (!alerts) {
+      alerts = new DiscordAlerts(host.name, host.discord, this.vault, () => {
+        this.#background(
+          this.#remember(
+            host.id,
+            "blocked",
+            "Discord delivery failed. Check your webhook and send a test.",
+          ),
+        );
+      });
+      this.#alerts.set(host.id, alerts);
+    }
+    return alerts;
+  }
+  async configureDiscord(id: string, config: z.infer<typeof DiscordSettings> | null) {
+    await this.#edit((hosts) => {
+      const host = hosts.find((h) => h.id === id);
+      if (!host) throw new HttpError(404, "No such server");
+      if (!config) {
+        delete host.discord;
+        return;
+      }
+      const ciphertext = config.url ? this.vault.encrypt(config.url) : host.discord?.ciphertext;
+      if (!ciphertext) throw new HttpError(400, "Paste the Discord webhook URL first.");
+      host.discord = { mode: config.mode, ciphertext };
+      if (this.#latest.has(id)) host.lastOnline = true;
+    });
+    this.#forgetAlerts(id);
+  }
+  testDiscord(id: string) {
+    return this.#channel(this.#require(id)).test();
   }
 
   async maintain(id: string, crewId: string, ownerId: string, policy: MaintenancePolicy) {
@@ -370,7 +435,18 @@ export class HostService {
   }
 
   #observe(h: Host, reading?: Reading) {
-    if (this.#closed || !Object.keys(h.rules ?? {}).length) return;
+    if (this.#closed) return;
+    if (h.discord) {
+      this.#channel(h).sample(reading);
+      if (reading && !h.lastOnline)
+        this.#background(
+          this.#edit((hosts) => {
+            const host = hosts.find((item) => item.id === h.id);
+            if (host) host.lastOnline = true;
+          }),
+        );
+    }
+    if (!Object.keys(h.rules ?? {}).length) return;
     const incidents = this.#incidents.get(h.id) ?? new IncidentTracker();
     this.#incidents.set(h.id, incidents);
     const { raised, resolved } = incidents.sample(
@@ -568,7 +644,7 @@ export class HostService {
     const digest = token && hash(token);
     const host = this.#hosts.find((h) => h.tokenHash === digest);
     if (!host) throw new HttpError(401, "Invalid connector token");
-    const { report, result } = Poll.parse(body);
+    const { report, result, logResult } = Poll.parse(body);
     if (report.platform !== host.platform)
       throw new HttpError(409, "Wrong platform for this connector");
     if (new Set(report.targets.map((t) => t.name)).size !== report.targets.length)
@@ -579,10 +655,36 @@ export class HostService {
       report,
       findings: diagnose(report, previous && online(previous.at) ? previous.report : undefined),
     };
+    const samples =
+      previous &&
+      previous.report.policy === report.policy &&
+      previous.report.version === report.version &&
+      (report.uptimeSeconds ?? Infinity) >= (previous.report.uptimeSeconds ?? 0)
+        ? (this.#samples.get(host.id) ?? [])
+        : [];
+    const memory =
+      report.totalMiB && report.availableMiB !== undefined && report.totalMiB >= report.availableMiB
+        ? 100 * (1 - report.availableMiB / report.totalMiB)
+        : undefined;
+    // An immediate result poll must not overweight this moment in the chart.
+    const sample = {
+      at: latest.at,
+      cpu: report.cpuPercent,
+      gpu: report.gpuPercent,
+      memory,
+      disk: report.diskUsedPercent,
+    };
+    if (latest.at - (samples.at(-1)?.at ?? 0) < 5000) samples.pop();
+    samples.push(sample);
+    this.#samples.set(
+      host.id,
+      samples.slice(-60).filter((entry) => entry.at >= latest.at - 900_000),
+    );
     this.#latest.set(host.id, latest);
     this.#observe(host, latest);
     const job = this.#pending.get(host.id);
-    if (!job) return { job: null };
+    const logRequest = await this.logs.poll(host.id, logResult, !job);
+    if (!job) return logRequest ? { job: null, logRequest } : { job: null };
     const p = job.plan;
     if (job.sent) {
       if (result?.id === p.planId) job.finish(result.ok ? "completed" : "failed");
@@ -663,6 +765,124 @@ export class HostService {
       this.#pending.set(plan.hostId, job);
       signal?.addEventListener("abort", cancel, { once: true });
     });
+  }
+
+  // Owner reviews cannot be presented to an agent or redeemed by another browser session.
+  #previews = new Map<string, { userId: string; session: string; native: boolean; plan: Plan }>();
+  async previewContainer(
+    id: string,
+    owner: { userId: string; session: string },
+    selection: { target: string; action: "start" | "stop" | "restart" },
+  ) {
+    const host = this.#require(id);
+    const last = this.#latest.get(id);
+    if (!last || !online(last.at)) throw new HttpError(409, unavailable);
+    if (host.platform !== "unraid" && host.platform !== "docker")
+      throw new HttpError(409, "These controls require a Docker container.");
+    const { report } = last;
+    const change = { ...selection, host: host.name };
+    if (host.protectedTargets?.includes(change.target))
+      throw new HttpError(403, "This container is protected.");
+    const state = report.targets.find((t) => t.name === change.target)?.state.toLowerCase();
+    const allowed = change.action === "start" ? ["exited", "stopped", "created"] : ["running"];
+    if (!state || !allowed.includes(state))
+      throw new HttpError(409, "Check the selected container and its current state.");
+    let check: Plan["check"];
+    let evidence: Plan["evidence"];
+    try {
+      check = validateChange(report, change);
+      evidence = await officialGuidance(this.web, report, change);
+    } catch (error) {
+      throw new HttpError(
+        409,
+        error instanceof Error ? error.message : "Cannot verify this change.",
+      );
+    }
+    const plan: Plan = {
+      planId: randomUUID(),
+      hostId: id,
+      revision: host.revision,
+      platform: host.platform,
+      version: report.version,
+      policy: report.policy,
+      expires: Date.now() + 120_000,
+      change,
+      check,
+      evidence,
+    };
+    if (this.#closed || !this.#unchanged(plan))
+      throw new HttpError(409, "Server state changed during review. Check the latest report.");
+    for (const [key, item] of this.#previews)
+      if (
+        item.plan.expires <= Date.now() ||
+        (item.session === owner.session &&
+          item.plan.hostId === id &&
+          item.plan.change.target === change.target)
+      )
+        this.#previews.delete(key);
+    if (this.#previews.size >= 64)
+      throw new HttpError(429, "Too many active reviews. Wait two minutes and try again.");
+    this.#previews.set(plan.planId, { ...owner, native: !!report.native, plan });
+    return {
+      planId: plan.planId,
+      version: plan.version,
+      expires: new Date(plan.expires).toISOString(),
+      impact: check.impact,
+      evidence,
+    };
+  }
+
+  async confirmContainer(
+    id: string,
+    owner: { userId: string; session: string },
+    planId: string,
+    active: Actor["active"],
+  ) {
+    const review = this.#previews.get(planId);
+    if (
+      !review ||
+      review.plan.hostId !== id ||
+      review.session !== owner.session ||
+      review.userId !== owner.userId
+    )
+      throw new HttpError(409, "Review this action again in the original owner session.");
+    this.#previews.delete(planId);
+    const { plan } = review;
+    const { change, version, evidence, platform } = plan;
+    const authorized = async () =>
+      (await active().catch(() => false)) &&
+      !this.#closed &&
+      !!this.#latest.get(id)?.report.native === review.native;
+    if (this.#pending.has(id) || this.#awaiting.has(id))
+      throw new HttpError(409, "This server already has a pending change.");
+    if (!this.#unchanged(plan))
+      throw new HttpError(409, "The review expired or the container changed. Review it again.");
+    const summary = `Owner · ${change.action} ${change.target} on ${change.host}`;
+    const record = (outcome: string) =>
+      this.audit.record({
+        userId: owner.userId,
+        crewMemberId: null,
+        action: "server.change",
+        summary: `${summary} · ${outcome}`,
+        decision: "approved",
+        detail: { planId, change, version, platform, evidence, outcome },
+      });
+    await record("approved");
+    this.#trackers.delete(id);
+    const outcome =
+      (await authorized()) &&
+      this.#unchanged(plan) &&
+      !this.#pending.has(id) &&
+      !this.#awaiting.has(id)
+        ? await this.#dispatch(plan, authorized)
+        : "cancelled";
+    await record(outcome);
+    await this.#remember(
+      id,
+      outcome === "completed" ? "action" : "blocked",
+      `${summary} · ${outcome}`,
+    );
+    return { outcome };
   }
 
   /** A fresh plan store per owner turn. Cached engines resolve this object via their current turn. */

@@ -12,6 +12,7 @@ export * from "./phone.js";
 export * from "./routine.js";
 export * from "./sandbox.js";
 export * from "./search.js";
+export * from "./server-files.js";
 export * from "./skill.js";
 export * from "./software.js";
 export * from "./task.js";

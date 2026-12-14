@@ -373,6 +373,7 @@ Use notes for facts such as “Plex needs the media share mounted before startin
 
 **If the update stops before asking you to type `add`**, the saved list and the installed script stay in place. A verified download only confirms the file checksum.
 
+- **Docker reports `map has no entry for key "Health"` or only some containers appear** — Older connectors could miss containers without a health check. Upgrade Shipmate, select **Update the host connector**, then copy and run a fresh update command. Leave the names in your list. Containers without a health check can still report their running or stopped state.
 - **Over 80 workloads** — The form estimates the total from the latest report. The host counts the full saved list, including missing entries. With one saved name you can add 79 new names. Pasting a saved name once does not use another slot.
 - **The connector did not report a name** — Check the exact spelling and the installer’s access. A container can appear in the Docker list even when inspection fails. Existing names are checked too. On local Docker or Unraid, paste the following as the original installer and enter the reported name. It prints only the container name on success. A leading slash is normal.
 

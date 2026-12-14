@@ -408,9 +408,12 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           "Missing workloads or tools",
           <>
             Open <strong>Overview → Add workloads</strong> and follow the instructions on the host.
-            The 80-workload limit includes saved entries. If the connector lists a missing name,
-            check its spelling and whether the installer can inspect it. On Docker or Unraid with
-            the local connector, replace NAME with the reported container and run
+            The 80-workload limit includes saved entries. Older local connectors could skip
+            containers without a Docker health check. After upgrading Shipmate, choose{" "}
+            <strong>Update the host connector</strong> and copy a fresh command. If the connector
+            lists a missing name, check its spelling and whether the installer can inspect it. On
+            Docker or Unraid with the local connector, replace NAME with the reported container and
+            run
             <pre className="my-2 whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 text-xs text-teal-100">
               {"docker --context default container inspect --format '{{.Name}}' NAME"}
             </pre>

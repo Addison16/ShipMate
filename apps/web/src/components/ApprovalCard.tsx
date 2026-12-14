@@ -89,6 +89,17 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
       )}
       {approval.serverChange && (
         <div className="mt-2 space-y-2 break-words rounded-lg bg-white/60 p-3 text-sm dark:bg-slate-950/40">
+          {approval.serverChange.command && (
+            <div className="space-y-1">
+              <strong>Full command on the server</strong>
+              <pre
+                dir="ltr"
+                className="whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 font-mono text-xs text-teal-100"
+              >
+                {approval.serverChange.command}
+              </pre>
+            </div>
+          )}
           <p className="font-medium">{approval.serverChange.impact}</p>
           <p>Agent’s assessment · {approval.serverChange.reason}</p>
           <p className="text-xs font-semibold">

@@ -71,8 +71,20 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
   autoRestart: string[];
   protectedTargets: string[];
   notes: string;
-  agents: Array<{ slug: string; name: string; access: HostAccess; policy: MaintenancePolicy }>;
-  ssh?: { enabled: boolean; publicKey: string; address?: string };
+  agents: Array<{
+    slug: string;
+    name: string;
+    access: HostAccess;
+    policy: MaintenancePolicy;
+    hostChecks?: boolean;
+    hostTerminal?: boolean;
+  }>;
+  ssh?: {
+    enabled: boolean;
+    publicKey: string;
+    address?: string;
+    hostMode?: "checks" | "terminal";
+  };
   connectorSha?: string | undefined;
   configurationCheck?: string | undefined;
   discord?: DiscordPreferences | undefined;

@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Opt into live Docker inventory, disk and SMART checks or individually approved host Bash commands on local Unraid and Docker hosts. Each agent needs a separate grant. [Read the SSH access warning and setup instructions](docs/server-management.md#ssh-host-access).
+
 - Fix Docker and Unraid imports, monitoring and identity checks for containers without a Docker health check. Existing local connectors need **Overview → Add workloads → Update the host connector** after upgrading Shipmate.
 - See the estimated workload total before copying an update. The host checks the saved count and identifies missing workloads and unavailable log access separately before saving.
 - Copy SSH setup as one line with a visible end marker and recovery instructions for incomplete Unraid terminal pastes.

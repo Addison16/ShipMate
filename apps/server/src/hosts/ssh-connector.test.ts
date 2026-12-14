@@ -21,6 +21,146 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const runner = fileURLToPath(new URL("../../../../deploy/hosts/shipmate-host.sh", import.meta.url));
 
 it.skipIf(!available)(
+  "runs host checks and terminal jobs only with matching local consent",
+  () => {
+    const home = mkdtempSync(join(tmpdir(), "shipmate-host-ssh-"));
+    const file = (f: string) => join(home, f);
+    const cli = (name: string, body: string) =>
+      writeFileSync(file(name), `#!/bin/bash\n${body}\n`, { mode: 0o700 });
+    try {
+      writeFileSync(
+        file("connector"),
+        readFileSync(runner, "utf8")
+          .replaceAll("/etc/unraid-version", file("version"))
+          .replaceAll("/var/local/emhttp/disks.ini", file("slots")),
+      );
+      writeFileSync(file("version"), 'version="7.2.3"\n');
+      writeFileSync(
+        file("slots"),
+        '["disk2"]\ndevice="sdb"\nstatus="DISK_DSBL"\nid="secret-serial"\n',
+      );
+      cli("lsblk", "printf 'sdb disk 80000000\\nloop0 loop 10\\n'");
+      cli(
+        "docker",
+        `if [[ $* == *--filter* ]];then exit 0;fi
+      if [[ $2 == ls ]];then printf 'unselected exited Exited (0) 2 days ago\\nmedia running Up 5 hours (unhealthy)\\n';fi`,
+      );
+      cli(
+        "smartctl",
+        `[[ "$*" == "-n standby -a -j /dev/sdb" ]] || exit 1
+      echo '{"serial_number":"secret-serial","smart_status":{"passed":false},"ata_smart_attributes":{"table":[{"id":197,"raw":{"value":4}}]}}'
+      exit 8`,
+      );
+      let policy = "";
+      const setup = (mode?: string, changes = true) => {
+        const contents = JSON.stringify({
+          token: "a".repeat(64),
+          url: "https://example.test",
+          platform: "unraid",
+          targets: [],
+          images: [],
+          diagnostics: false,
+          changes,
+          sshHostMode: mode,
+        });
+        writeFileSync(file("config"), contents, { mode: 0o600 });
+        policy = hash(contents);
+      };
+      const run = (kind: string, fields: object = {}) =>
+        spawnSync(
+          "bash",
+          [file("connector"), file("config"), kind === "report" ? "--check" : "--ssh"],
+          {
+            encoding: "utf8",
+            timeout: 5000,
+            cwd: home,
+            env: {
+              HOME: home,
+              SSH_ORIGINAL_COMMAND: "shipmate-repair",
+              PATH: `${home}:/usr/bin:/bin`,
+            },
+            input: `${JSON.stringify({ kind, policy, ...fields })}\n`,
+          },
+        );
+      const checked = (kind: string, fields: object = {}) => {
+        const r = run(kind, fields);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).not.toContain("secret-serial");
+        return JSON.parse(r.stdout).data;
+      };
+      const job = {
+        platform: "unraid",
+        version: "7.2.3",
+        expires: Date.now() + 90000,
+        command: "printf host-output",
+      };
+      setup();
+      for (const kind of ["terminal", "inventory", "smart", "disks", "overview"])
+        expect(run(kind, { job }).status).not.toBe(0);
+      setup("checks");
+      expect(JSON.parse(run("report").stdout).sshHostMode).toBe("checks");
+      const inventory = {
+        items: [
+          ["unselected", "exited", null],
+          ["media", "running", "unhealthy"],
+        ],
+        truncated: false,
+      };
+      expect(checked("inventory")).toEqual(inventory);
+      expect(checked("overview")).toEqual({
+        inventory,
+        disks: checked("disks"),
+        smart: checked("smart", { device: "sdb" }),
+      });
+      expect(checked("disks")).toEqual([
+        { device: "sdb", bytes: 80000000, slot: "disk2", status: "DISK_DSBL" },
+      ]);
+      expect(checked("smart", { device: "sdb" })).toEqual({
+        device: "sdb",
+        exitCode: 8,
+        passed: false,
+        pending: 4,
+        available: true,
+      });
+      for (const device of ["sda", "../sdb", "/dev/sdb", "sdb;echo other"])
+        expect(run("smart", { device }).status).not.toBe(0);
+      writeFileSync(file("slots"), '["disk2"]\ndevice="sdb"\nstatus="DISK_OK"\n');
+      expect(checked("overview").smart).toBeNull();
+      cli("lsblk", "printf 'sdb disk 80000000\\nsdc disk 80000000\\n'");
+      writeFileSync(
+        file("slots"),
+        '["disk2"]\ndevice="sdb"\nstatus="DISK_DSBL"\n["disk3"]\ndevice="sdc"\nstatus="DISK_INVALID"\n',
+      );
+      expect(checked("overview").smart).toBeNull();
+      cli("lsblk", "exit 1");
+      expect(checked("overview")).toEqual({ inventory, disks: null, smart: null });
+      cli("docker", "exit 1");
+      expect(checked("overview")).toEqual({ inventory: null, disks: null, smart: null });
+      expect(run("terminal", { job }).status).not.toBe(0);
+      setup("terminal", false);
+      expect(run("terminal", { job }).status).not.toBe(0);
+      setup("terminal");
+      for (const bad of [
+        { expires: 1 },
+        { version: "7.2.1" },
+        { platform: "docker" },
+        { command: "echo hidden\n" },
+        { command: "a".repeat(513) },
+      ])
+        expect(run("terminal", { job: { ...job, ...bad } }).status).not.toBe(0);
+      expect(run("terminal", { job, policy: "c".repeat(64) }).status).not.toBe(0);
+      const output = checked("terminal", { job });
+      expect(output.exitCode).toBe(0);
+      expect(Buffer.from(output.output, "base64").toString()).toBe("host-output");
+      expect(checked("terminal", { job: { ...job, command: "exit 7" } }).exitCode).toBe(7);
+    } finally {
+      rmSync(home, { force: true, recursive: true });
+    }
+  },
+  30000,
+);
+
+it.skipIf(!available)(
   "limits SSH jobs to monitored containers and selected, unchanged settings",
   () => {
     const home = mkdtempSync(join(tmpdir(), "shipmate-repair-"));

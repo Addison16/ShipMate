@@ -431,10 +431,30 @@ docker --context default ps -a --format '{{.Names}}'
 cat /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-**What the key permits.** Shipmate encrypts a dedicated private key using its instance secret and verifies the Ed25519 host key on every connection. The [OpenSSH forced command](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT) accepts structured requests for a pairing check, container discovery, selected settings and approved operations. It provides no terminal, forwarding, arbitrary command or file browser. The agent never sees the key. Discovery results go only to the owner. The agent sees monitored workloads. Its SSH start, stop and restart requests use the same version, approval, identity and state checks as the polling connector. Owner controls, monitoring, automatic recovery and other operations continue through the connector.
+**What the key permits by default.** Shipmate encrypts a dedicated private key using its instance secret and verifies the Ed25519 host key on every connection. The [OpenSSH forced command](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT) accepts structured requests for a pairing check, container discovery, selected settings and approved operations. Standard repairs offer no terminal, forwarding, arbitrary command or file browser. The agent never sees the key. Discovery results go only to the owner unless additional live checks are granted. The agent sees monitored workloads. Its SSH start, stop and restart requests use the same version, approval, identity and state checks as the polling connector. Owner controls, monitoring, automatic recovery and other operations continue through the connector.
 
 > [!WARNING]
 > Keep SSH private on a LAN or VPN. The SSH account can control Docker. Protect the connector, all parent directories, SSH login files, backups and Shipmate secret from other users and agent workspaces. Use a private admin share on Unraid. Verify key persistence and the restricted login after reboot. Keep separate console access.
+
+### SSH host access
+
+Use this option for a local Docker or Unraid host with working SSH. Existing pairings stay on **Standard repairs**. Choose the least access the task needs.
+
+| Mode | What an enabled agent can do |
+| --- | --- |
+| Standard repairs | View monitored workloads and propose supported operations on permitted targets. |
+| Live checks | A status check reads Docker states, including stopped and unmonitored containers, and available disk slots. If exactly one mapped Unraid drive reports disabled or invalid, Shipmate also requests SMART counters. An agent can request readings for a listed device without an approval prompt. There is no periodic drive scan. |
+| Host terminal | Also permit a managing agent to propose a single noninteractive Bash command. The owner sees the login, host, full command and references and must approve each run. Checks and commands have separate agent switches. |
+
+> [!WARNING]
+> **Host terminal gives the paired Shipmate installation the privileges of the SSH account.** An approved command can access data outside the monitored list, including protected workloads and credentials. A root command can destroy data. An attacker controlling the installation or its private key could use the same privileges. Keep standard repairs if you need enforceable workload restrictions. Never put credentials into a command. Output is sent to the model and may persist in chat. Filtering cannot remove every secret. See the [Unraid command line guide](https://docs.unraid.net/unraid-os/system-administration/advanced-tools/command-line-interface/).
+
+1. Use **Servers → Access and notes → SSH repairs** to verify the connection. In the agent’s settings, grant **Manage** on this host only. Host terminal also requires approved workload actions on the host.
+2. Under **SSH host access**, choose **Live checks** or **Host terminal**. Select **Copy host access command**. Run it as the original installer on the host. It verifies and replaces the local connector, so back up custom changes. For terminal access, type `TERMINAL` at the warning, then `add` at the save prompt.
+3. Wait for a fresh report. Under **Choose managing agents**, enable **Automatic Docker and disk checks**, **Request terminal commands**, or both. A changed connector configuration requires new grants. A different SSH endpoint or losing Manage clears the grants.
+4. Start a one-on-one owner chat. Try *List Docker containers outside monitoring. Which Unraid slot reports a problem? Read its SMART counters and explain what remains unknown.* The server needs `lsblk` and [smartctl with JSON support](https://manpages.debian.org/trixie/smartmontools/smartctl.8.en.html) for disk checks. Standby checks may wake some devices. Unavailable readings and missing slots remain unknown. Compare with [Unraid disk health](https://docs.unraid.net/unraid-os/system-administration/monitor-performance/smart-reports-and-disk-health/). Discovery does not grant persistent management. Use **Overview → Add workloads** to select permanent targets.
+5. To test the terminal, ask *Show the hostname and uptime using an approved terminal command.* Review the exact command and decline anything unexpected. The published version and topic guide provide context. They cannot certify arbitrary Bash. The tool requires matching public documentation and a live connector. Each command starts in the login account’s home directory without a terminal session, input or persistent state. Commands are limited to 512 printable ASCII characters with a 45-second timeout. Results include the exit code and up to 12,000 bytes of filtered output. A timeout or lost connection can leave effects behind. Check on the host before trying again.
+6. Use **Revoke host access** to clear the agent’s extra rights. To withdraw terminal authority from the installation, choose **Standard repairs** and run the removal command. In an emergency, remove the matching `shipmate-` key line on the host and forget the SSH key in Shipmate. Revocation does not undo an already dispatched command.
 
 #### Allow one configuration edit
 

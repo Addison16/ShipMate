@@ -68,6 +68,7 @@ export const Report = z
     targets: z.array(Workload).max(100),
     images: z.array(Image).max(50),
     diagnostics: z.boolean(),
+    sshHostMode: z.enum(["checks", "terminal"]).optional(),
     changes: z.boolean(),
     native: z.boolean().optional(),
     nativeRestart: z.boolean().optional(),

@@ -83,6 +83,25 @@ it("counts distinct additions against reported workloads and excludes separate l
 const available =
   process.platform === "linux" &&
   ["bash", "jq", "flock", "curl"].every((b) => spawnSync("which", [b]).status === 0);
+it("keeps host terminal authority separate from standard updates and live checks", () => {
+  const enabled = { ...host, connectorSha: "b".repeat(64) };
+  const make = (mode: "terminal" | "checks" | "off") =>
+    workloadCommand(enabled, "", false, false, true, undefined, mode).command;
+  expect(make("checks")).toContain('.sshHostMode="checks"');
+  expect(make("checks")).not.toContain("Type TERMINAL");
+  expect(make("terminal")).toContain("Type TERMINAL");
+  expect(make("terminal")).toContain("select(.changes==true)");
+  expect(make("off")).toContain("del(.sshHostMode)");
+  expect(workloadCommand(enabled, "media", false, false, true).command).not.toContain(
+    "sshHostMode",
+  );
+  expect(
+    workloadCommand(enabled, "media", false, false, true, undefined, "terminal").command,
+  ).toBeUndefined();
+  if (available)
+    for (const mode of ["terminal", "checks", "off"] as const)
+      expect(spawnSync("bash", ["-n"], { input: make(mode) }).status).toBe(0);
+});
 it.skipIf(!available)(
   "adds only checked names, preserves private settings and restarts the wizard runner once",
   () => {

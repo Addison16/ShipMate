@@ -435,6 +435,16 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           </>,
         ],
         [
+          "Live SSH checks and host commands",
+          <>
+            After connecting SSH, open <strong>Access → SSH host access</strong>. Choose Live checks
+            for Docker names and disk health or Host terminal for individual Bash commands. Run the
+            host access command as the original installer and review the warning. Select each
+            managing agent separately after the next report. Only approve commands you understand.
+            Root can change protected workloads and all server files.
+          </>,
+        ],
+        [
           "A plan is blocked",
           <>
             Check protected names and permissions on both sides. Enable{" "}

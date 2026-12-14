@@ -195,7 +195,8 @@ load_config() {
     | select(((.logAnalysis // false)|type=="boolean") and ((.checkPorts // false)|type=="boolean"))
     | .targets as $allow | (.autoRestart // []) as $auto
     | select($auto|type=="array" and length<=20 and all(.[];. as $n|($allow|index($n))!=null))
-    | {platform,targets,images,changes,diagnostics,logViewer:(.logViewer==true),autoRestart:$auto,logAnalysis:(.logAnalysis // false),checkPorts:(.checkPorts // false)}' "$config") || fail "Check platform, targets, images, changes and diagnostics in the JSON."
+    | {platform,targets,images,changes,diagnostics,logViewer:(.logViewer==true),autoRestart:$auto,logAnalysis:(.logAnalysis // false),checkPorts:(.checkPorts // false)}
+      + (if (.platform=="unraid" or .platform=="docker") and (has("unraidApi")|not) and (.sshHostMode=="checks" or .sshHostMode=="terminal") then {sshHostMode} else {} end)' "$config") || fail "Check platform, targets, images, changes and diagnostics in the JSON."
   platform=$(jq -r .platform <<<"$policy")
   signature=$(hash_text <"$config") || fail "Could not read policy"
   token=$(jq -er .token "$config") || fail "Missing token"
@@ -485,6 +486,7 @@ snapshot() {
     --argjson available "$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)" \
     --argjson total "$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)" \
     '{platform,version:$v,policy:$p,targets:$t,changes,images,diagnostics,logAnalysis,autoRestart,backups:$backups,load:$load,uptimeSeconds:$uptime,availableMiB:$available,totalMiB:$total,diskUsedPercent:$used}
+      + (if .sshHostMode then {sshHostMode} else {} end)
       + $a + $gpu + (if $cpu!=null then {cpuPercent:$cpu} else {} end)
       + (if $cpus>0 then {cpuCount:$cpus} else {} end) + (if $ports then {usedPorts:$ports} else {} end)' <<<"$policy"
 }
@@ -599,6 +601,61 @@ ssh_edit() (
   trap - EXIT
 )
 
+# Live checks use fixed commands. The client cannot pass a path, flag or device
+# outside the current whole-disk inventory. Do not return serials or raw logs.
+host_disks() {
+  local slots='{}' ini=/var/local/emhttp/disks.ini
+  if [[ $platform == unraid && -r $ini ]]; then
+    slots=$(awk -F'"' '
+      function flush(){if(slot!="" && dev!="") print dev,slot,status}
+      /^\[/ {flush(); dev=status=slot=""; if ($2~/^(disk[0-9]+|parity[0-9]*|cache[0-9]*)$/) slot=$2}
+      /^device="/ && $2~/^[a-z0-9]+$/ {dev=$2}
+      /^status="/ && $2~/^[A-Z0-9_]+$/ {status=$2}
+      END{flush()}' "$ini" |
+      jq -Rsc 'split("\n") | map(select(length>0) | split(" ") | {(.[0]):{slot:.[1],status:.[2]}}) | add // {}') || slots='{}'
+  fi
+  timeout 5 lsblk -dnb -o NAME,TYPE,SIZE |
+    jq -Rsc --argjson slots "$slots" 'split("\n") | map([scan("[^[:space:]]+")] |
+      select(.[1]=="disk" and (.[0]|test("^((sd|vd|xvd)[a-z]+|nvme[0-9]+n[0-9]+)$"))) |
+      {device:.[0],bytes:(.[2]|tonumber)} + ($slots[.[0]] // {})) | .[:256]'
+}
+
+host_smart() {
+  local dev raw code=0
+  dev=$(jq -er '.device | strings | select(test("^[a-z0-9]{2,32}$"))' <<<"$1") || return 1
+  host_disks | jq -e --arg d "$dev" 'any(.[]; .device==$d)' >/dev/null || return 1
+  # smartctl reports health warnings through its exit bitmask as well as JSON.
+  raw=$(timeout -k 1 12 smartctl -n standby -a -j "/dev/$dev" 2>/dev/null) || code=$?
+  if [[ -z $raw ]]; then jq -cn --arg d "$dev" --argjson c "$code" '{device:$d,exitCode:$c,available:false}'; return; fi
+  jq -ce --arg d "$dev" --argjson c "$code" '
+    def attr($i): [.ata_smart_attributes.table[]? | select(.id==$i) | .raw.value | numbers][0];
+    {passed:.smart_status.passed, celsius:.temperature.current, reallocated:attr(5),
+      reportedUncorrectable:attr(187), commandTimeouts:attr(188), pending:attr(197),
+      uncorrectable:attr(198), crcErrors:attr(199), mediaErrors:.nvme_smart_health_information_log.media_errors}
+    | with_entries(select((.value|type)=="number" or (.value|type)=="boolean"))
+    | . + {device:$d,exitCode:$c,available:(length>0)}' <<<"$raw"
+}
+
+# This opt-in grants the paired installation the login account's privileges.
+# A normal SSH pairing never accepts shell jobs. Each invocation is independent.
+host_terminal() (
+  local cmd version result
+  jq -e '.sshHostMode=="terminal" and .changes==true' <<<"$policy" >/dev/null || exit 1
+  exec 9<"$config" && flock -n 9 || exit 1
+  version=$(detect_version) || exit 1
+  cmd=$(jq -er --arg v "$version" --arg p "$platform" '.job |
+    select(.platform==$p and .version==$v and (.expires|type=="number" and .>now*1000 and .<=now*1000+330000)) |
+    .command | strings | select(length>0 and length<=512 and (test("[^ -~]")|not))' <<<"$1") || exit 1
+  [[ $(hash_text <"$config") == "$signature" ]] || exit 1
+  command -v base64 >/dev/null || exit 1
+  cd -- "$HOME" || exit 1
+  # Drain excess bytes so a closed pipe does not interrupt the approved command.
+  result=$(timeout -k 2 45 env -i HOME="$HOME" PATH="$PATH" LC_ALL=C /bin/bash --noprofile --norc -c "$cmd" </dev/null 9<&- 2>&1 |
+    { head -c 12001; cat >/dev/null; } | base64 -w0
+    printf ' %s' "${PIPESTATUS[0]}")
+  jq -cn --arg output "${result% *}" --argjson code "${result##* }" '{output:$output,exitCode:$code}'
+)
+
 ssh_request() {
   local request kind job data
   [[ ${SSH_ORIGINAL_COMMAND:-} == shipmate-repair && $native_enabled == false &&
@@ -609,6 +666,14 @@ ssh_request() {
   case "$kind" in
     check) data=$(jq -c .platform <<<"$policy") || return 1 ;;
     discover) data=$(discover_workloads) || return 1 ;;
+    inventory|disks|smart|terminal)
+      jq -e '.sshHostMode=="checks" or .sshHostMode=="terminal"' <<<"$policy" >/dev/null || return 1
+      case "$kind" in
+        inventory) data=$(discover_workloads) || return 1 ;;
+        disks) data=$(host_disks) || return 1 ;;
+        smart) data=$(host_smart "$request") || return 1 ;;
+        terminal) data=$(host_terminal "$request") || return 1 ;;
+      esac ;;
     settings) data=$(ssh_settings) || return 1 ;;
     change)
       job=$(jq -ce '.job | select(.automatic==null and (.change.action=="start" or .change.action=="stop" or

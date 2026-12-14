@@ -4,6 +4,7 @@ import { errorMessage, request } from "../api.js";
 import { keyCommand } from "../lib/ssh-command.js";
 import { workloadCommand } from "../lib/workload-command.js";
 import { CopyCommand } from "./AddWorkloads.js";
+import { HostSshAccess } from "./HostSshAccess.js";
 import {
   Badge,
   Button,
@@ -159,7 +160,7 @@ export function SshRepairs({
         </Muted>
         <div className="space-y-1 rounded-xl bg-slate-100 p-3 text-xs break-words dark:bg-slate-800">
           <p>
-            <strong>Visible to enabled agents</strong> ·{" "}
+            <strong>Monitored workloads</strong> ·{" "}
             {host.online ? host.targets.map((t) => t.name).join(", ") || "Host only" : "Offline"}
           </p>
           <p>
@@ -271,6 +272,7 @@ export function SshRepairs({
               Find containers in Overview → Add workloads. Use the agent settings below to grant
               Manage access. Keep automatic restarts off if you want approval every time.
             </Muted>
+            <HostSshAccess key={host.ssh?.hostMode ?? "off"} host={host} saved={saved} />
             {writable && <FileAccess host={host} />}
           </>
         )}

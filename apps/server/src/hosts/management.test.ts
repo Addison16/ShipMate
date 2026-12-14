@@ -333,6 +333,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
     if (pub instanceof Error || Array.isArray(pub)) throw new Error("Invalid key");
     const hostKey = ssh2.utils.generateKeyPairSync("ed25519");
     const changes: unknown[] = [];
+    const commands: unknown[] = [];
     const setting = {
       target: "media",
       file: "prefs",
@@ -365,14 +366,22 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
               stream.on("end", () => {
                 const { kind, job } = JSON.parse(input);
                 if (kind === "change") changes.push(job);
+                if (kind === "terminal") commands.push(job);
                 const data =
                   kind === "check"
                     ? "unraid"
                     : kind === "settings"
                       ? [setting]
-                      : kind === "discover"
-                        ? { containers: ["media", "unselected"] }
-                        : true;
+                      : kind === "terminal"
+                        ? {
+                            exitCode: 0,
+                            output: Buffer.from("two containers\nsecret=private\n").toString(
+                              "base64",
+                            ),
+                          }
+                        : kind === "discover" || kind === "inventory"
+                          ? { containers: ["media", "unselected"] }
+                          : true;
                 stream.write(JSON.stringify({ policy: report.policy, kind, data }));
                 stream.exit(0);
                 stream.end();
@@ -410,6 +419,67 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       const status = JSON.stringify(await turn.status());
       expect(status).toContain("interval");
       expect(status).not.toMatch(/digest|encrypted|unselected/);
+      const scopes = `${url}/agents/captain`;
+      const both = { checks: true, terminal: true };
+      const inventory = { host: "tower", operation: "inventory" };
+      const command = {
+        host: "tower",
+        operation: "terminal",
+        command: "docker ps -a",
+        topic: "docker",
+      };
+      expect(turn.hostSsh).toBe(false);
+      expect((await api("PUT", scopes, both, admin)).statusCode).toBe(403);
+      expect((await api("PUT", scopes, both)).statusCode).toBe(409);
+      const advanced = { ...report, sshHostMode: "terminal" as const };
+      await poll(advanced);
+      await grant("inspect");
+      expect((await api("PUT", scopes, both)).statusCode).toBe(409);
+      await grant("manage");
+      expect((await api("PUT", scopes, { ...both, terminal: false })).statusCode).toBe(200);
+      const checks = tools();
+      if (!checks?.ssh) throw new Error("Missing checks");
+      await expect(checks.ssh(inventory)).rejects.toThrow(/server_status/);
+      await checks.status({ host: "tower" });
+      await expect(checks.ssh(inventory)).resolves.toMatchObject({ outsideReport: ["unselected"] });
+      await expect(checks.ssh(command)).rejects.toThrow(/permission/);
+      for (const decision of ["deny", "allow", "revoke"] as const) {
+        const grantResult = await api("PUT", scopes, both);
+        expect(grantResult.statusCode, grantResult.body).toBe(200);
+        const direct = tools();
+        if (!direct?.ssh) throw new Error("Missing terminal plan");
+        expect(direct.hostSsh).toBe(true);
+        await direct.status({ host: "tower" });
+        await expect(direct.ssh({ ...command, command: "a\nb" })).rejects.toThrow();
+        const plan = (await direct.ssh(command)) as { planId: string };
+        const pending = direct.apply(
+          plan.planId,
+          "Inspect the requested Docker inventory on this server.",
+        );
+        const a = t.app.services.approvals;
+        await vi.waitFor(() => expect(a.list(userId)).toHaveLength(1));
+        const card = a.list(userId)[0];
+        if (!card) throw new Error("Missing command approval");
+        expect(card.everyTime).toBe(true);
+        expect(card.serverChange?.command).toBe(command.command);
+        expect(card.summary).toContain("demo@127.0.0.1");
+        if (decision === "revoke") await api("PUT", scopes, { checks: false, terminal: false });
+        a.decide(userId, card.id, decision === "deny" ? "deny" : "allow");
+        const result = await pending;
+        expect(result).toMatchObject({
+          outcome:
+            decision === "deny" ? "declined" : decision === "revoke" ? "cancelled" : "completed",
+        });
+        if (decision === "allow") {
+          expect(JSON.stringify(result)).toContain("two containers");
+          expect(JSON.stringify(result)).not.toContain("private");
+        }
+        await expect(direct.apply(plan.planId, reason)).rejects.toThrow(/plan/);
+      }
+      expect(commands).toHaveLength(1);
+      expect(commands[0]).toMatchObject({ command: command.command, version: report.version });
+      expect(tools()?.hostSsh).toBe(false);
+      await poll();
       const edit = { ...change, action: "configure", file: "prefs", field: "interval", value: 60 };
       await expect(turn.plan(edit)).rejects.toThrow(/Stop/);
       const stopped = { ...report, targets: [{ ...workload, state: "exited" }] };

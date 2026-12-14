@@ -175,6 +175,38 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
     },
   );
   const sshPath = "/api/servers/:id/ssh";
+  app.put<{ Params: { id: string; slug: string } }>(
+    `${sshPath}/agents/:slug`,
+    async (req, reply) => {
+      requireRole(req.user, "owner");
+      reply.header("cache-control", "no-store");
+      const { id, slug } = req.params;
+      const scopes = z
+        .object({ checks: z.boolean(), terminal: z.boolean() })
+        .strict()
+        .parse(req.body);
+      const crew = await s.crew.row(slug);
+      if (
+        (scopes.checks || scopes.terminal) &&
+        (crew.status !== "active" ||
+          crew.retiredAt ||
+          (crew.ownerId && crew.ownerId !== req.user.id))
+      )
+        throw new HttpError(403, "Select an active shared agent or your own private agent.");
+      await s.hosts.grantHostSsh(id, crew.id, req.user.id, scopes);
+      await s.audit.record({
+        userId: req.user.id,
+        crewMemberId: crew.id,
+        action: "server.ssh.grant",
+        summary: `SSH access for ${slug} · live checks ${scopes.checks ? "on" : "off"} · terminal ${scopes.terminal ? "on" : "off"}`,
+        decision: null,
+        detail: { id, ...scopes },
+      });
+      return {
+        hosts: (await s.hosts.dashboard()).map((h) => ({ ...h, connectorSha: connectorSha() })),
+      };
+    },
+  );
   for (const action of ["key", "connect", "forget", "discover"] as const) {
     app.post<{ Params: { id: string } }>(`${sshPath}/${action}`, async (req, reply) => {
       requireRole(req.user, "owner");

@@ -3747,7 +3747,10 @@ export class Bridge {
     const consultFor = mode && "consultFor" in mode ? mode.consultFor : undefined;
     const helperId = mode && "helper" in mode ? mode.helper : undefined;
     const key = sessionKey(folder.slug, mode);
-    if (run.hosts.get(key)?.servers?.manage !== context.servers?.manage) {
+    if (
+      run.hosts.get(key)?.servers?.manage !== context.servers?.manage ||
+      run.hosts.get(key)?.servers?.hostSsh !== context.servers?.hostSsh
+    ) {
       run.sessions.get(key)?.dispose();
       run.sessions.delete(key);
     }

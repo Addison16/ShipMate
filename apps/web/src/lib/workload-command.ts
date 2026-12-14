@@ -31,6 +31,7 @@ export function workloadCommand(
   changes = false,
   upgrade = false,
   rule?: FileRule | null,
+  hostMode?: "checks" | "terminal" | "off",
 ) {
   const names = workloadNames(input);
   const { platform, name, native, id, configurationCheck } = host;
@@ -47,6 +48,18 @@ export function workloadCommand(
     return { error: "Refresh the dashboard for a verified connector download." };
   if (rule !== undefined && (native || !["docker", "unraid"].includes(platform)))
     return { error: "Choose a local Docker connector." };
+  if (
+    hostMode !== undefined &&
+    (!["checks", "terminal", "off"].includes(hostMode) ||
+      native ||
+      !["docker", "unraid"].includes(platform) ||
+      !upgrade ||
+      rule !== undefined ||
+      changes ||
+      logs ||
+      names.length)
+  )
+    return { error: "Update the local connector separately to change SSH host access." };
   if (
     rule &&
     (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(rule.target) ||
@@ -70,11 +83,17 @@ export function workloadCommand(
         "Choose a container, a short alias, an absolute .json path without spaces and up to 10 non-sensitive field names.",
     };
   const grant =
-    rule === undefined
-      ? ""
-      : rule === null
-        ? " | .sshFiles=[]"
-        : ` | select(.changes and (.targets|index("${rule.target}"))) | .sshFiles=(((.sshFiles // []) | map(select(.file!="${rule.file}"))) + [${JSON.stringify({ file: rule.file, path: rule.path, target: rule.target, fields: rule.fields })}]) | select((.sshFiles|length)<=8)`;
+    hostMode === "off"
+      ? " | del(.sshHostMode)"
+      : hostMode === "terminal"
+        ? ' | select(.changes==true) | .sshHostMode="terminal"'
+        : hostMode
+          ? ` | .sshHostMode="${hostMode}"`
+          : rule === undefined
+            ? ""
+            : rule === null
+              ? " | .sshFiles=[]"
+              : ` | select(.changes and (.targets|index("${rule.target}"))) | .sshFiles=(((.sshFiles // []) | map(select(.file!="${rule.file}"))) + [${JSON.stringify({ file: rule.file, path: rule.path, target: rule.target, fields: rule.fields })}]) | select((.sshFiles|length)<=8)`;
   if (!names.length && !logs && !changes && !upgrade && rule === undefined)
     return { error: "Enter at least one name or ID." };
   if (names.length > 80)
@@ -173,6 +192,18 @@ export function workloadCommand(
       ? `echo 'SSH file permissions after saving (same alias replaces the old entry)'
   jq '.sshFiles' "$next"`
       : ""
+  }
+  ${
+    hostMode === "terminal"
+      ? `echo 'DANGER: This gives the paired Shipmate installation command access as your SSH login. Root can read secrets or erase this server. Trust this installation and protect its key.'
+  printf 'Type TERMINAL to authorize host commands on this server  '
+  IFS= read -r consent
+  [[ $consent == TERMINAL ]] || stop "Cancelled. Nothing changed."`
+      : hostMode === "checks"
+        ? "echo 'Allow the paired Shipmate installation to read Docker inventory and disk health.'"
+        : hostMode === "off"
+          ? "echo 'Remove additional SSH checks and terminal access.'"
+          : ""
   }
   printf 'Existing agent access applies to this list. Type add to save  '
   IFS= read -r confirm

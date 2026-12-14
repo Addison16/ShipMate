@@ -54,6 +54,7 @@ it("displays server risks and official sources before a single-use approval", ()
         everyTime: true,
         serverChange: {
           impact: "Brief interruption",
+          command: "docker ps -a",
           reason: "Health check failed",
           urls: ["https://docs.unraid.net/"],
           expires: "2026-12-12T12:05:00Z",
@@ -64,6 +65,8 @@ it("displays server risks and official sources before a single-use approval", ()
   expect(html).toContain('href="https://docs.unraid.net/"');
   expect(html).toContain("Restart Bridge on tower");
   expect(html).toContain("Brief interruption");
+  expect(html).toContain("Full command on the server");
+  expect(html).toContain("docker ps -a");
   expect(html).toContain("Health check failed");
   expect(html).toContain(">Approve</button>");
   expect(html).not.toContain("Always allow");

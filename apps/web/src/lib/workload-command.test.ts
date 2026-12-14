@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { keyCommand } from "./ssh-command.js";
-import { workloadCommand } from "./workload-command.js";
+import { workloadCommand, workloadEstimate, workloadNames } from "./workload-command.js";
 
 const config = {
   platform: "docker",
@@ -63,6 +63,23 @@ it("accepts exact platform names and rejects shell syntax, invalid metadata and 
   expect(workloadCommand(relay, "media", true).command).toBeUndefined();
 });
 
+it("counts distinct additions against reported workloads and excludes separate launches", () => {
+  const picked = workloadNames("one, two,\n three, two, ");
+  expect(picked).toEqual(["one", "two", "three", "two"]);
+  expect(
+    workloadEstimate(
+      [
+        { name: "one", state: "running" },
+        { name: "other", state: "exited" },
+        { name: "sm-launched", state: "running", managed: true },
+      ],
+      picked,
+    ),
+  ).toEqual({ reported: 2, added: 2, total: 4 });
+  const tooMany = Array.from({ length: 81 }, (_, i) => `test-${i}`).join(",");
+  expect(workloadCommand(host, tooMany).error).toContain("81 names");
+});
+
 const available =
   process.platform === "linux" &&
   ["bash", "jq", "flock", "curl"].every((b) => spawnSync("which", [b]).status === 0);
@@ -87,7 +104,7 @@ it.skipIf(!available)(
         `#!/bin/bash
 case "$1 $2" in
  "version --format") echo 28.0.1;;
- "container inspect") shift 4; for n; do [[ $n == one || $n == two ]] && echo "/$n ${"b".repeat(64)} running healthy 0 0 false"; done;;
+ "container inspect") shift 4; for n; do [[ $n == one || $n == two || $n == test-* ]] && echo "/$n ${"b".repeat(64)} running healthy 0 0 false"; done;;
 esac
 `,
         { mode: 0o700 },
@@ -101,11 +118,12 @@ esac
         base = home,
         changes = false,
         connectorSha?: string,
+        logs = true,
       ) => {
         const { command } = workloadCommand(
           { ...host, configurationCheck: policy, connectorSha },
           names,
-          true,
+          logs,
           changes,
           !!connectorSha,
         );
@@ -116,11 +134,23 @@ esac
           env: { HOME: base, PATH: `${dir}:/usr/bin:/bin` },
         });
         expect(`${command}${result.stdout}${result.stderr}`).not.toContain(config.token);
-        expect(readdirSync(dir).some((f) => f.startsWith(".targets."))).toBe(false);
+        expect(readdirSync(dir).some((f) => /^\.(targets|runner)\./.test(f))).toBe(false);
         return result;
       };
       expect(run("two", "add\n", "b".repeat(64)).status).toBe(1);
-      expect(run("missing", "add\n").status).toBe(1);
+      const missing = run("two,missing,absent", "add\n");
+      expect(missing.status).toBe(1);
+      expect(missing.stderr).toContain("did not report: missing, absent");
+      expect(missing.stderr).not.toContain("On-demand logs");
+      expect(missing.stdout).not.toContain("Type add");
+      const names = Array.from({ length: 80 }, (_, i) => `test-${i}`);
+      const over = run(names.join(","), "add\n");
+      expect(over.status).toBe(1);
+      expect(over.stderr).toContain("81 workloads including existing entries. Remove 1");
+      const full = run(names.slice(1).join(","), "no\n");
+      expect(full.stdout).toContain("Checking 80 workloads");
+      expect(full.stdout).toContain("Type add");
+      expect(full.stderr).toContain("Cancelled");
       expect(run("two", "no\n").status).toBe(1);
       expect(readFileSync(file("connector.json"), "utf8")).toBe(contents);
       const next = `${readFileSync(file("shipmate-host.sh"), "utf8")}\n# Updated connector\n`;
@@ -130,6 +160,35 @@ esac
         `#!/bin/bash\n[[ "$*" == *"/api/host-connector/setup.sh?file=host"* ]] || exit 3\ncp updated "\${!#}"\n`,
         { mode: 0o700 },
       );
+      const checkReport = (script: string, logs = true) => {
+        writeFileSync(file("updated"), script);
+        return run(
+          "two",
+          "add\n",
+          host.configurationCheck,
+          home,
+          false,
+          createHash("sha256").update(script).digest("hex"),
+          logs,
+        );
+      };
+      const partial = checkReport(`echo '{"targets":[{"name":"two"}]}'`, false);
+      expect(partial.status).toBe(1);
+      expect(partial.stderr).toContain("did not report: one.");
+      expect(partial.stderr).not.toContain("On-demand logs");
+      const noLogs = checkReport(`echo '{"targets":[{"name":"one","logs":true},{"name":"two"}]}'`);
+      expect(noLogs.status).toBe(1);
+      expect(noLogs.stderr).toContain("On-demand logs unavailable for: two.");
+      const good = `echo '{"targets":[{"name":"one","logs":true},{"name":"two","logs":true}]}'`;
+      for (const bad of ["exit 0", "echo '{}'", `${good}\n${good}`, `${good}\nexit 1`]) {
+        const failed = checkReport(bad);
+        expect(failed.status).toBe(1);
+        expect(failed.stderr).toContain("local connector check failed");
+        expect(failed.stdout).not.toContain("Type add");
+      }
+      expect(readFileSync(file("connector.json"), "utf8")).toBe(contents);
+      expect(existsSync(file("started"))).toBe(false);
+      writeFileSync(file("updated"), next);
       expect(
         run("two", "add\n", host.configurationCheck, home, false, "d".repeat(64)).status,
       ).not.toBe(0);

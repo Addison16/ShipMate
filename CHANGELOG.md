@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Fix Docker and Unraid imports, monitoring and identity checks for containers without a Docker health check. Existing local connectors need **Overview → Add workloads → Update the host connector** after upgrading Shipmate.
+- See the estimated workload total before copying an update. The host checks the saved count and identifies missing workloads and unavailable log access separately before saving.
 - Copy SSH setup as one line with a visible end marker and recovery instructions for incomplete Unraid terminal pastes.
 - Use Servers → Monitoring for focused agent investigations, repair verification, comparisons, configurable alerts, maintenance windows, opt-in weekly summaries and [optional host checks](docs/server-monitoring.md). Existing connectors keep working without extra software.
 - Click the flagged issue count to review evidence. Search and download server history with no automatic retention limit. Each occurrence has a separate timeline for repair notes, escalations and recovery.

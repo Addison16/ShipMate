@@ -371,6 +371,19 @@ Use notes for facts such as “Plex needs the media share mounted before startin
 3. **On the host** → Paste **Copy update command** into the indicated terminal. Review the complete list and existing agent grants. If enabling actions, type `allow` only after checking the list. Type `add` to save. The command checks the original configuration and every target before saving. A wizard install waits for the old connector to stop and starts it again. For manual installs, restart your service.
 4. **Verify** → Wait for the next report. Confirm every expected name appears. Changes and log access cover **all configured containers**. If the host reports a missing name, fix it before trying again.
 
+**If the update stops before asking you to type `add`**, the saved list and the installed script stay in place. A verified download only confirms the file checksum.
+
+- **Docker reports `map has no entry for key "Health"` or only some containers appear** — Older connectors could miss containers without a health check. Upgrade Shipmate, select **Update the host connector**, then copy and run a fresh update command. Leave the names in your list. Containers without a health check can still report their running or stopped state.
+- **Over 80 workloads** — The form estimates the total from the latest report. The host counts the full saved list, including missing entries. With one saved name you can add 79 new names. Pasting a saved name once does not use another slot.
+- **The connector did not report a name** — Check the exact spelling and the installer’s access. A container can appear in the Docker list even when inspection fails. Existing names are checked too. On local Docker or Unraid, paste the following as the original installer and enter the reported name. It prints only the container name on success. A leading slash is normal.
+
+  ```bash
+  (read -rp 'Container name  ' name && docker --context default container inspect --format '{{.Name}}' -- "$name")
+  ```
+
+- **On-demand logs unavailable** — When enabling logs, choose **Update the host connector** and copy a new command. If checking workloads alone fails, check the named workloads first.
+- **Local connector check failed** — Review the preceding terminal error. Keep the private configuration and token on the host.
+
 **How often does it update?** The connector collects a snapshot locally, sends it to Shipmate and waits 10 seconds between routine polls. The dashboard fetches the latest saved report every 15 seconds. Opening more dashboards does not run more host commands. **Refresh** retrieves the latest report on demand.
 
 **Do I need SSH?** Monitoring works through the outbound connector. [Optional SSH repairs](#optional-ssh-repairs) add on-demand discovery after pairing and edits to selected app settings.

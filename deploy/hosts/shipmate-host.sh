@@ -273,9 +273,11 @@ docker_symptoms() {
 
 # One CLI invocation for the complete list. Docker accepts ID prefixes too.
 # Match the returned name exactly and keep valid rows if a peer disappeared.
+# Use Docker's typed .ID. The JSON spelling .Id forces a strict map lookup
+# where even "if .State.Health" fails for containers without a health check.
 docker_targets() {
   (($#)) || return 0
-  { docker container inspect --format '{{.Name}} {{.Id}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.Config.Image}} {{json .NetworkSettings.Ports}} {{.State.FinishedAt}}' "$@" 2>/dev/null || :; } |
+  { docker container inspect --format '{{.Name}} {{.ID}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.Config.Image}} {{json .NetworkSettings.Ports}} {{.State.FinishedAt}}' "$@" 2>/dev/null || :; } |
     jq -Rc --args 'split(" ") | (.[0] | ltrimstr("/")) as $n |
       select(.[0]=="/"+$n and ($ARGS.positional | index($n)) != null and (.[1] | test("^[a-f0-9]{64}$"))) |
       {name:$n,identity:.[1],state:.[2],health:.[3],restarts:(.[4]|tonumber),exitCode:(.[5]|tonumber),oomKilled:(.[6]=="true")} +

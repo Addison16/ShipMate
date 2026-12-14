@@ -403,10 +403,13 @@ Owner controls require a live report, an unprotected target and **Allow approved
 Use this with the **local** Unraid or Linux Docker connector. Keep its polling process running. The native Unraid API relay, Proxmox and TrueNAS use their existing controls.
 
 1. Open **Overview → Add workloads**. Choose **Update the host connector** on an older installation, then run the update command in the original host terminal. Back up custom script edits first.
-2. Go to **Access → SSH repairs → Create restricted SSH key**. Run **Copy setup command** in the same terminal as the connector owner. On Unraid use the web terminal on the server. Review the line beginning with `restrict,command=` before typing `allow`. This appends a single key to that user’s `authorized_keys`. Never install the key without the restriction.
+2. Go to **Access → SSH repairs → Create restricted SSH key**. Choose **Copy setup command**. Paste it in Bash as the connector owner. On Unraid use the web terminal on the server. Look for `) # END SHIPMATE SSH` at the end and press **Enter** once. Review the line beginning with `restrict,command=`. Type `allow` only at the **Type allow** prompt. This appends a single key to that user’s `authorized_keys`. Never install the key without the restriction.
 3. Enter the host’s LAN name or address reachable **from the Shipmate container**, SSH port and login user. Paste only the last line beginning with `ssh-ed25519` from the trusted host terminal. Choose **Test and enable SSH**. If the test fails, verify the connector, SSH service, login and host key at the console. Share accounts on [Unraid](https://docs.unraid.net/unraid-os/system-administration/secure-your-server/user-management/) cannot log in over SSH.
 4. Open **Overview → Add workloads → Find containers over SSH**. Select a few or all and run the generated update command on the host. Check the full list before confirming. **Allow approved workload actions** applies to all configured workloads. Protect essential containers under **Access**. Confirm the next report shows the names.
 5. Open one agent’s **Settings → Server management**. Choose **Inspect only** for monitoring or **Manage with approval** for repair proposals. In a personal owner chat, try “Which containers can you see on tower? Check why demo stopped. Ask before changing anything.” Keep automatic recovery off if you want to review each start.
+
+> [!TIP]
+> **Seeing a blank `>` prompt?** Bash is waiting for more input. Press **Ctrl+C** once to cancel. When the normal shell prompt returns, copy the full setup command again. The new command is a single line that may wrap on screen. Older multiline commands end with `)` on a line by itself. Never type `allow` at the `>` prompt. An already installed matching key skips the approval prompt and prints the public host key again.
 
 To verify the names and public host key independently, run these on the Docker host.
 

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -176,6 +177,19 @@ esac
   14000,
 );
 
+it("copies one complete Bash line with a visible end marker for both SSH setups", () => {
+  const ssh = { enabled: false, publicKey: `ssh-ed25519 ${"A".repeat(68)}` };
+  for (const platform of ["unraid", "docker"] as const) {
+    const script = keyCommand({ ...host, platform, ssh }) ?? "";
+    expect(script).not.toMatch(/[\r\n]/);
+    expect(script.endsWith(") # END SHIPMATE SSH")).toBe(true);
+    if (process.platform !== "linux") continue;
+    const parse = (input: string) => spawnSync("bash", ["-n"], { input }).status;
+    expect(parse(script)).toBe(0);
+    expect(parse(script.slice(0, script.lastIndexOf(")")))).not.toBe(0);
+  }
+});
+
 it("limits SSH setup to a restricted, pairing-specific line and validates every file input", () => {
   const ssh = { enabled: false, publicKey: `ssh-ed25519 ${"A".repeat(68)}` };
   expect(keyCommand({ ...host, ssh: { ...ssh, publicKey: `${ssh.publicKey}'` } })).toBeUndefined();
@@ -217,8 +231,15 @@ it("limits SSH setup to a restricted, pairing-specific line and validates every 
         env: { ...process.env, HOME: home },
       });
     expect(run("no").status).not.toBe(0);
-    expect(run("allow").status).toBe(0);
-    expect(run("allow").status).toBe(0);
+    expect(existsSync(join(home, ".ssh", "authorized_keys"))).toBe(false);
+    const first = run("allow");
+    expect(first.status).toBe(0);
+    expect(first.stdout).toContain("Type allow");
+    expect(first.stdout.trimEnd().endsWith("ssh-ed25519 test-public-key")).toBe(true);
+    const repeat = run("");
+    expect(repeat.status).toBe(0);
+    expect(repeat.stdout).not.toContain("Type allow");
+    expect(repeat.stdout).toContain("already installed");
     expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8").trim()).toBe(
       `restrict,command="/bin/bash ${dir}/shipmate-host.sh ${dir}/connector.json --ssh" ${ssh.publicKey} shipmate-${host.id}`,
     );

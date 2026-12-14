@@ -191,11 +191,30 @@ export function SshRepairs({
           <>
             <strong className="block">1. Authorize this key on the host</strong>
             <Muted>
-              Run as the original installer in Terminal. Check the restricted command before typing
-              allow. This adds one login key. Keep SSH on your LAN or VPN.
+              Paste once in {host.platform === "unraid" ? "the Unraid web terminal" : "Bash"} as the
+              connector owner. Keep SSH on your LAN or VPN.
             </Muted>
             {command ? (
-              <CopyCommand command={command} label="Copy setup command" />
+              <>
+                <CopyCommand command={command} label="Copy setup command" />
+                <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+                  <p>
+                    Look for <code>) # END SHIPMATE SSH</code> at the end, then press{" "}
+                    <strong>Enter</strong> once. The long line may wrap.
+                  </p>
+                  <p>
+                    <strong>
+                      Missing the end or stuck at a blank <code>&gt;</code>?
+                    </strong>{" "}
+                    Press <kbd>Ctrl+C</kbd> to cancel. At the normal prompt, paste a fresh copy.
+                  </p>
+                </div>
+                <p>
+                  Review the line starting with <code>restrict,command=</code>. Type{" "}
+                  <code>allow</code> only at the <strong>Type allow</strong> prompt to add this
+                  login key. If it is already installed, setup skips this prompt.
+                </p>
+              </>
             ) : (
               <ErrorText>Check the server and key details.</ErrorText>
             )}
@@ -230,7 +249,7 @@ export function SshRepairs({
               spellCheck={false}
               placeholder="ssh-ed25519 AAAA…"
               onChange={(e) => setKey(e.target.value)}
-              hint="Paste only the public host key. Never paste a private key or password."
+              hint="Copy the final ssh-ed25519 line from the terminal. Never paste a private key or password."
             />
             <Button
               variant="primary"

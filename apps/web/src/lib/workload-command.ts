@@ -6,6 +6,22 @@ type Binding = Pick<
 >;
 
 export type FileRule = { target: string; file: string; path: string; fields: string[] };
+
+export function workloadNames(input: string) {
+  return input
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// A report can omit unreachable names and include separately managed launches.
+// Only the host's private configuration can give an exact total.
+export function workloadEstimate(targets: ServerDetail["targets"], picked: string[]) {
+  const reported = new Set(targets.filter((t) => !t.managed).map((t) => t.name));
+  const combined = new Set([...reported, ...picked]);
+  return { reported: reported.size, added: combined.size - reported.size, total: combined.size };
+}
+
 // Validate every interpolation. The server-specific check binds the command to
 // this exact private configuration without sending the token to the browser.
 export function workloadCommand(
@@ -16,10 +32,7 @@ export function workloadCommand(
   upgrade = false,
   rule?: FileRule | null,
 ) {
-  const names = input
-    .split(/[,\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const names = workloadNames(input);
   const { platform, name, native, id, configurationCheck } = host;
   if (!host.online || !configurationCheck)
     return { error: "Wait for a live connector report before adding workloads." };
@@ -64,6 +77,10 @@ export function workloadCommand(
         : ` | select(.changes and (.targets|index("${rule.target}"))) | .sshFiles=(((.sshFiles // []) | map(select(.file!="${rule.file}"))) + [${JSON.stringify({ file: rule.file, path: rule.path, target: rule.target, fields: rule.fields })}]) | select((.sshFiles|length)<=8)`;
   if (!names.length && !logs && !changes && !upgrade && rule === undefined)
     return { error: "Enter at least one name or ID." };
+  if (names.length > 80)
+    return {
+      error: `You entered ${names.length} names. The limit is 80 including existing workloads.`,
+    };
   const error = setupProblem({
     platform,
     name,
@@ -111,6 +128,12 @@ export function workloadCommand(
   next=$(mktemp ./.targets.XXXXXXXX)
   runner=./shipmate-host.sh
   trap 'rm -f -- "$next"' EXIT
+  jq -es --argjson names '${JSON.stringify(names)}' '
+    select(length==1) | .[0] |
+    select(.platform=="${platform}" and has("unraidApi")==${native} and (.targets|type=="array")) |
+    .targets += ($names - .targets) | select((.targets|length)>=${changes || logs ? 1 : 0})${logs ? " | .logViewer=true" : ""}${changes ? " | select((.images|length)==0 and .diagnostics==false and ((.autoRestart // [])|length)==0) | .changes=true" : ""}${grant}' connector.json >"$next" || stop "Check the platform, required workloads and existing permissions. Nothing changed."
+  total=$(jq -er '.targets|length' "$next")
+  ((total<=80)) || stop "The combined list has $total workloads including existing entries. Remove $((total-80)) from the new selections to fit the limit of 80. Nothing changed."
   ${
     upgrade
       ? String.raw`runner=$(mktemp ./.runner.XXXXXXXX)
@@ -121,14 +144,20 @@ export function workloadCommand(
   echo 'Verified the new host connector. Saving will replace shipmate-host.sh.'`
       : ""
   }
-  jq -es --argjson names '${JSON.stringify(names)}' '
-    select(length==1) | .[0] |
-    select(.platform=="${platform}" and has("unraidApi")==${native} and (.targets|type=="array")) |
-    .targets += ($names - .targets) | select((.targets|length)>=${changes || logs ? 1 : 0} and (.targets|length)<=80)${logs ? " | .logViewer=true" : ""}${changes ? " | select((.images|length)==0 and .diagnostics==false and ((.autoRestart // [])|length)==0) | .changes=true" : ""}${grant}' connector.json >"$next" || stop "Check the platform and select 1 to 80 workloads. Review existing launch, diagnostics and automatic restart permissions manually."
-  echo 'Checking ${name} locally. Keep this terminal open.'
-  bash "$runner" "$next" --check |
-    jq -e --slurpfile c "$next" '
-      select((($c[0].targets - [.targets[]${logs ? "|select(.logs==true)" : ""}|.name])|length)==0)' >/dev/null || stop "Check every name and permission. On-demand logs need an updated connector. Nothing changed."
+  echo "Checking $total workloads on ${name} locally. Keep this terminal open."
+  problem=$(bash "$runner" "$next" --check |
+    jq -ers --slurpfile c "$next" --argjson logs ${logs} '
+      select(length==1) | .[0].targets | select(type=="array" and all(.[]; (.name|type)=="string")) |
+      $c[0].targets as $wanted | ($wanted - map(.name)) as $missing |
+      if ($missing|length)>0 then
+        "The connector did not report: " + ($missing|join(", ")) + ". Check exact names and inspection access, including existing entries."
+      elif $logs then
+        ($wanted - map(select(.logs==true)|.name)) as $noLogs |
+        if ($noLogs|length)>0 then
+          "On-demand logs unavailable for: " + ($noLogs|join(", ")) + ". Choose Update the host connector and try again."
+        else "" end
+      else "" end') || stop "The local connector check failed or returned an invalid report. Review the error above. Nothing changed."
+  [[ -z $problem ]] || stop "$problem Nothing changed."
   jq -r '"All configured workloads\n" + (.targets|join(", ")),
     (if .changes then "Approved actions cover these workloads." else "Workload actions are off." end),
     (if .logViewer then "Owner log access covers ALL configured containers. Logs may contain secrets." else empty end)' "$next"

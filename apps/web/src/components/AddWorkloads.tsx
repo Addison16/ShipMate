@@ -2,7 +2,7 @@ import type { ServerDetail } from "@shipmate/core";
 import { useId, useState } from "react";
 import { errorMessage, request } from "../api.js";
 import { copyText } from "../lib/clipboard.js";
-import { workloadCommand } from "../lib/workload-command.js";
+import { workloadCommand, workloadEstimate, workloadNames } from "../lib/workload-command.js";
 import { NavIcon } from "./icons.js";
 import { Button, ErrorText, TextAreaField } from "./ui.js";
 
@@ -57,10 +57,8 @@ function Editor({ host }: { host: ServerDetail }) {
   const [found, setFound] = useState<string[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [failure, setFailure] = useState("");
-  const picked = input
-    .split(/[,\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const picked = workloadNames(input);
+  const estimate = workloadEstimate(host.targets, picked);
   async function discover() {
     setChecking(true);
     setFailure("");
@@ -216,7 +214,7 @@ function Editor({ host }: { host: ServerDetail }) {
         )}
         <TextAreaField
           label={docker ? "Container names" : host.platform === "proxmox" ? "Guest IDs" : "App IDs"}
-          hint="Use commas or new lines. Existing entries stay in place. Up to 80 configured workloads."
+          hint="Use commas or new lines. Existing entries stay in place and count toward the limit of 80."
           rows={2}
           value={input}
           spellCheck={false}
@@ -224,6 +222,18 @@ function Editor({ host }: { host: ServerDetail }) {
           onChange={(e) => setInput(e.target.value)}
           placeholder={host.platform === "proxmox" ? "vm:101, ct:100" : "media-test, demo"}
         />
+        {picked.length > 0 && (
+          <div
+            role="status"
+            className={estimate.total > 80 ? "font-medium text-red-700 dark:text-red-300" : ""}
+          >
+            <strong>Estimated total {estimate.total} / 80</strong> · {estimate.reported} reported +{" "}
+            {estimate.added} new.{" "}
+            {estimate.total > 80
+              ? `Remove at least ${estimate.total - 80} new selections.`
+              : "The host checks the full saved list, including missing workloads."}
+          </div>
+        )}
         {!host.native && host.connectorSha && (
           <label className="flex cursor-pointer items-start gap-2">
             <input
@@ -289,9 +299,10 @@ function Editor({ host }: { host: ServerDetail }) {
           <>
             <CopyCommand command={command} label="Copy update command" />
             <p>
-              Paste in Bash. Review the full list and type <strong>add</strong> to save. Wizard
-              installs restart the connector automatically. For manual installs, restart your
-              service. Check the next report here.
+              Paste in Bash. If the check lists missing workloads, verify their names and access on
+              the host. Review the full list and type <strong>add</strong> to save. Wizard installs
+              restart the connector automatically. For manual installs, restart your service. Check
+              the next report here.
             </p>
           </>
         )}

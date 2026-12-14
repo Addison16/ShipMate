@@ -1,3 +1,5 @@
+import type { DiscordPreferences } from "./discord-alerts.js";
+
 /** Host credentials and agent grants never belong in crew.yaml or exported agents. */
 export const HOST_PLATFORMS = ["unraid", "docker", "proxmox", "truenas"] as const;
 export type HostPlatform = (typeof HOST_PLATFORMS)[number];
@@ -69,9 +71,10 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
   protectedTargets: string[];
   notes: string;
   agents: Array<{ slug: string; name: string; access: HostAccess; policy: MaintenancePolicy }>;
+  ssh?: { enabled: boolean; publicKey: string; address?: string };
   connectorSha?: string | undefined;
   configurationCheck?: string | undefined;
-  discord?: { mode: "critical" | "all" | "only" } | undefined;
+  discord?: DiscordPreferences | undefined;
   cpuCount?: number | undefined;
   cpuPercent?: number | undefined;
   gpuCount?: number | undefined;
@@ -85,10 +88,30 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
   diskUsedPercent?: number | undefined;
   array?: { state: string; disabled: number; missing: number; invalid: number } | undefined;
   targets: ServerWorkload[];
-  findings: ServerFinding[];
+  findings: (ServerFinding & { issueId?: string | undefined })[];
   history: Array<{
     at: string;
     kind: "alert" | "recovery" | "action" | "blocked";
     summary: string;
   }>;
+}
+
+export type ServerHistoryFilter = "all" | "open" | "cleared" | "repairs" | "issues";
+export interface ServerJournalEntry {
+  id: string;
+  kind: "issue" | "escalation" | "recovery" | "repair" | "note" | "notice" | "legacy";
+  at: string;
+  endedAt: string | null;
+  target: string | null;
+  severity: "warning" | "critical" | null;
+  summary: string;
+  detail: string | null;
+  outcome: string | null;
+  issueId: string | null;
+}
+export interface ServerJournalPage {
+  /** The original issue stays available even on later pages of a timeline. */
+  issue?: ServerJournalEntry;
+  entries: ServerJournalEntry[];
+  next: string | null;
 }

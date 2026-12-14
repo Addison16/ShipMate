@@ -113,18 +113,22 @@ export class FailureTracker {
   }
 }
 
-const key = (finding: ServerFinding) => JSON.stringify([finding.target, finding.code]);
+export const incidentKey = (finding: ServerFinding) =>
+  JSON.stringify([finding.target, finding.code]);
 /** Notify on an opening or escalation. Hold issues across disconnect/missing data. */
 export class IncidentTracker {
   private open = new Map<string, ServerFinding>();
+  constructor(seed: ServerFinding[] = []) {
+    for (const finding of seed) this.open.set(incidentKey(finding), finding);
+  }
   sample(findings: ServerFinding[], report?: Report) {
     const raised: ServerFinding[] = [];
     const resolved: ServerFinding[] = [];
     const active = new Map<string, ServerFinding>();
     for (const item of findings) {
       if (item.severity === "info") continue;
-      active.set(key(item), item);
-      const prior = this.open.get(key(item));
+      active.set(incidentKey(item), item);
+      const prior = this.open.get(incidentKey(item));
       if (!prior || (prior.severity === "warning" && item.severity === "critical"))
         raised.push(item);
     }

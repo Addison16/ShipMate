@@ -299,13 +299,20 @@ describe.skipIf(!TEST_DATABASE_URL)("owner server centre", () => {
       });
       expect(await poll(failed)).toBeNull();
       expect(notice.mock.calls).toHaveLength(1);
-      expect((await dashboard())?.findings.some((f) => f.code === "exit")).toBeTruthy();
+      const issueId = (await dashboard())?.findings.find((f) => f.code === "exit")?.issueId;
+      expect(issueId).toEqual(expect.any(String));
       await poll(example, { id: job.id, ok: true });
       await vi.waitFor(async () => {
         const rows = (await dashboard())?.history ?? [];
         expect(notice.mock.calls).toHaveLength(3);
         expect(rows.map((x) => x.kind).sort()).toEqual(["action", "alert", "recovery"]);
         expect(rows.find((x) => x.kind === "alert")?.summary).toContain("code 1");
+      });
+      const journal = await t.app.services.hosts.journal.page(id, { filter: "repairs" });
+      expect(journal.entries[0]).toMatchObject({
+        summary: expect.stringContaining("Automatic start"),
+        outcome: "completed",
+        issueId,
       });
       expect(t.app.services.approvals.list(owner)).toHaveLength(0);
       await poll();
@@ -316,6 +323,14 @@ describe.skipIf(!TEST_DATABASE_URL)("owner server centre", () => {
       await vi.waitFor(async () =>
         expect((await dashboard())?.history.some((x) => x.summary.includes("Six-hour"))).toBe(true),
       );
+      const recurrence = (await dashboard())?.findings.find((f) => f.code === "exit")?.issueId;
+      expect(recurrence).toEqual(expect.any(String));
+      expect(recurrence).not.toBe(issueId);
+      const blocked = await t.app.services.hosts.journal.page(id, {
+        filter: "repairs",
+        issueId: recurrence,
+      });
+      expect(blocked.entries).toMatchObject([{ outcome: "blocked", issueId: recurrence }]);
       expect(await poll(failed)).toBeNull();
       await protect([media.name]);
       expect((await dashboard())?.agents[0]?.policy.restartTargets).toEqual([]);

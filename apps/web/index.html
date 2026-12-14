@@ -39,7 +39,7 @@
               'link[rel="icon"][type="image/png"]': `${dir}/favicon-32.png`,
               'link[rel="apple-touch-icon"]': `${dir}/apple-touch-icon.png`,
             };
-            for (const s in links) document.querySelector(s)?.setAttribute("href", links[s]);
+            if (!document.querySelector('meta[name="shipmate-site-icon"]')) for (const s in links) document.querySelector(s)?.setAttribute("href", links[s]);
           }
           // A custom theme's colors, corners, font and tab icon, as last painted (see paintTheme).
           const c = p.custom;
@@ -50,7 +50,7 @@
             document
               .querySelector('meta[name="theme-color"]')
               ?.setAttribute("content", dark ? c.paint.barDark : c.paint.barLight);
-            if (c.favicon) {
+            if (c.favicon && !document.querySelector('meta[name="shipmate-site-icon"]')) {
               document.querySelector('link[rel="icon"][type="image/svg+xml"]')?.setAttribute("href", c.favicon);
             }
           }

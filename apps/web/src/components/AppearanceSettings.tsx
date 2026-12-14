@@ -4,6 +4,7 @@ import { api, errorMessage } from "../api.js";
 import { useThemeList, useThemeWords, useUpdateAppearance } from "../appearance.js";
 import { useUser } from "../auth.js";
 import { COLOR_THEMES, THEME_MODES } from "../lib/theme.js";
+import { SiteIconEditor } from "./IconEditor.js";
 import { NavIcon } from "./icons.js";
 import { startThemeChat, ThemePreview, ThemeTile } from "./ThemeCard.js";
 import { Button, Card, cx, ErrorText, IconButton } from "./ui.js";
@@ -121,7 +122,7 @@ export function AppearanceSettings() {
           })}
         </div>
         <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
-          The app icon matches too. On your home screen, add Shipmate again to update it.
+          A custom homepage icon takes priority over theme icons.
         </p>
       </fieldset>
 
@@ -153,6 +154,7 @@ export function AppearanceSettings() {
         </div>
       </fieldset>
 
+      {user.role === "owner" && <SiteIconEditor />}
       <CustomThemes
         current={customTheme}
         onPick={(id) => void update({ customTheme: id })}

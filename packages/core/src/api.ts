@@ -589,6 +589,8 @@ export interface ChatPeopleDto {
  * GET /apps/:slug (a page, not JSON) → the app, full screen
  */
 export interface HostedAppDto {
+  iconRevision?: string;
+  customIcon?: boolean;
   id: string;
   slug: string;
   title: string;
@@ -607,7 +609,13 @@ export interface HostedAppDto {
 
 export type HostedAppAccess = "link" | "members";
 
+export interface AppIcon {
+  svg: string;
+  accent: string;
+}
+
 export interface HostAppRequest {
+  icon?: AppIcon | undefined;
   conversationId: string;
   appKey: string;
   messageId: string;
@@ -623,6 +631,7 @@ export interface HostAppRequest {
  * GET /api/chat-apps/:id → { app: PublishedAppRef, html } for people in that chat
  */
 export interface PublishedAppRef {
+  icon?: AppIcon | undefined;
   id: string;
   title: string;
   /** Characters in the bundled page. */

@@ -155,6 +155,7 @@ import type { ApprovalService } from "./services/approvals.js";
 import type { AuditService } from "./services/audit.js";
 import { ChatImportService, IMPORT_SOURCES } from "./services/chat-import.js";
 import { type CrewService, canUseCrew } from "./services/crew.js";
+import { validateMark } from "./services/icons.js";
 import type { McpService } from "./services/mcp.js";
 import type { MeterService } from "./services/meters.js";
 import type { OpenRouterService } from "./services/openrouter.js";
@@ -214,6 +215,7 @@ export const APPS_NOTE = [
   "2. Build a complete offline app. For a small app use one `html` block with <title>, CSS and scripts inside, or a `jsx` block with // Title: Name and export default function App(). React and Tailwind are built in. No network. Use local assets, SVG or canvas. Save progress to localStorage and restore on startup.",
   "For a large app, use index.html with local scripts, styles and assets if file tools are permitted. Use `publish_app` with the folder and `checkOnly: true` to check without publishing. If tools are unavailable, use a self-contained block.",
   "3. Debug before delivery. Check startup, imports, main actions, invalid input, touch and keyboard controls, reload and restart. Fix issues and recheck. Distinguish static checks from tests actually run. Never claim a playtest without one.",
+  'Design an original bookmark icon for the app. Pass icon {svg, accent} to publish_app. In a code block include <!-- shipmate-icon #4338ca <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2L22 22H2Z"/></svg> --> in HTML or /* shipmate-icon #4338ca <svg ...>...</svg> */ in JSX. Adapt this example to the app. Use simple paths and a six-digit hex tile color. Keep the mark on updates unless asked to change it.',
   "4. Deliver the complete block or call `publish_app` without checkOnly. If publishing fails, fix the reported issue and retry. Keep the same title for changes. Keep commentary short, mention remaining limits, and never paste a published app again.",
   'Only add a link if asked for a separate page, sharing or a Home Screen shortcut. Use link: "members" for signed-in users or "anyone" for anyone with the link.',
 ].join("\n");
@@ -2424,7 +2426,14 @@ export class Bridge {
       : undefined;
     const app: AppHost | undefined = APP_SURFACES.has(conv.surface)
       ? {
-          publish: async ({ path, title, link, checkOnly }) => {
+          publish: async ({ path, title, link, checkOnly, icon }) => {
+            if (icon) {
+              try {
+                icon = validateMark(icon);
+              } catch {
+                return "The icon was rejected. Use simple SVG paths with a viewBox and a six-digit hex accent, then retry.";
+              }
+            }
             // Where the crew member's files are: the Shipyard project, its CLI folder, its own.
             const workspace =
               conv.projectId && this.#workspaces
@@ -2477,7 +2486,11 @@ export class Bridge {
                 : link === "anyone"
                   ? "link"
                   : "members";
-            stream.apps.push({ ...ref, ...(shared ? { link: shared, linkFor: user.id } : {}) });
+            stream.apps.push({
+              ...ref,
+              ...(icon ? { icon } : {}),
+              ...(shared ? { link: shared, linkFor: user.id } : {}),
+            });
             const kb = Math.max(1, Math.round(made.html.length / 1000));
             return [
               `"${ref.title}" (${made.files} file${made.files === 1 ? "" : "s"}, ${kb} KB) is on your reply as an app ${user.displayName} can open. Same title next time = next version.`,

@@ -10,7 +10,7 @@ export const hostedAppsApi = {
       `/api/apps${conversationId ? `?conversationId=${enc(conversationId)}` : ""}`,
     ),
   host: (body: HostAppRequest) => request<{ app: HostedAppDto }>("POST", "/api/apps", body),
-  update: (id: string, body: { access?: HostedAppAccess }) =>
+  update: (id: string, body: { access?: HostedAppAccess; icon?: string | null }) =>
     request<{ app: HostedAppDto }>("PATCH", `/api/apps/${enc(id)}`, body),
   remove: (id: string) => request<{ ok: true }>("DELETE", `/api/apps/${enc(id)}`),
 };

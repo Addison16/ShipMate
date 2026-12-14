@@ -5,6 +5,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { atLeast, HttpError, type UserRow } from "../auth.js";
 import type { Bridge } from "../bridge.js";
+import { appIcon, inlineIcon, normalizeIcon } from "./icons.js";
 import { MAX_APP_SIZE_MB } from "./published-apps.js";
 
 type Row = typeof hostedApps.$inferSelect;
@@ -87,10 +88,18 @@ export class HostedAppService {
         ),
       )
       .limit(1);
+    let generatedIcon: string | undefined;
+    if (input.icon) generatedIcon = await normalizeIcon(input.icon);
+    else {
+      const embedded = inlineIcon(input.html);
+      // A malformed optional mark in a code block must not prevent sharing the app.
+      if (embedded) generatedIcon = await normalizeIcon(embedded).catch(() => undefined);
+    }
     if (existing) {
       const [row] = await this.db
         .update(hostedApps)
         .set({
+          ...(generatedIcon ? { generatedIcon } : {}),
           title: input.title,
           html: input.html,
           messageId: msg.id,
@@ -111,6 +120,7 @@ export class HostedAppService {
     const [row] = await this.db
       .insert(hostedApps)
       .values({
+        generatedIcon: generatedIcon ?? null,
         slug: `${slugBase(input.title)}-${slugTail()}`,
         ownerId: user.id,
         conversationId: conv.id,
@@ -128,12 +138,18 @@ export class HostedAppService {
   async update(
     user: UserRow,
     id: string,
-    patch: { access?: HostedAppAccess | undefined },
+    patch: { access?: HostedAppAccess | undefined; icon?: string | null | undefined },
   ): Promise<HostedAppDto> {
     const row = await this.#mine(user, id);
     const [next] = await this.db
       .update(hostedApps)
-      .set({ ...(patch.access ? { access: patch.access } : {}), updatedAt: new Date() })
+      .set({
+        ...(patch.icon !== undefined
+          ? { customIcon: patch.icon === null ? null : await normalizeIcon(patch.icon) }
+          : {}),
+        ...(patch.access ? { access: patch.access } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(hostedApps.id, row.id))
       .returning();
     const [owner] = await this.db
@@ -146,6 +162,16 @@ export class HostedAppService {
   async remove(user: UserRow, id: string): Promise<void> {
     const row = await this.#mine(user, id);
     await this.db.delete(hostedApps).where(eq(hostedApps.id, row.id));
+  }
+
+  async artwork(slug: string) {
+    if (!/^[a-z0-9-]{1,64}$/.test(slug)) return null;
+    const { title, access, generatedIcon, customIcon } = hostedApps;
+    const [row] = await this.db
+      .select({ slug: hostedApps.slug, title, access, generatedIcon, customIcon })
+      .from(hostedApps)
+      .where(eq(hostedApps.slug, slug));
+    return row ?? null;
   }
 
   /** The app behind an address, for serving it; null when there is none. */
@@ -169,6 +195,8 @@ export class HostedAppService {
 function toDto(row: Row, ownerName: string, user: UserRow): HostedAppDto {
   return {
     id: row.id,
+    iconRevision: appIcon(row).rev,
+    customIcon: Boolean(row.customIcon),
     slug: row.slug,
     title: row.title,
     access: row.access === "members" ? "members" : "link",

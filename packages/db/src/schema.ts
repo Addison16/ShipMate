@@ -719,6 +719,9 @@ export const hostedApps = pgTable(
     messageId: uuid("message_id"),
     title: text("title").notNull(),
     html: text("html").notNull(),
+    /** Normalized PNG. Keep the creator's choice across new AI builds. */
+    generatedIcon: text("generated_icon"),
+    customIcon: text("custom_icon"),
     /** "link" (anyone with the link) or "members" (signed in here). */
     access: text("access").notNull().default("link"),
     createdAt: createdAt(),
@@ -768,3 +771,34 @@ export const themes = pgTable("themes", {
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Owner-only server log. Keep long-lived history separate from live connector
+// state and the small, agent-visible recent activity preview.
+export const serverJournal = pgTable(
+  "server_journal",
+  {
+    id: id(),
+    hostId: text("host_id").notNull(),
+    kind: text("kind", {
+      enum: ["issue", "escalation", "recovery", "repair", "note", "notice", "legacy"],
+    }).notNull(),
+    at: timestamp("at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true, precision: 3 }),
+    target: text("target"),
+    code: text("code"),
+    severity: text("severity", { enum: ["critical", "warning"] }),
+    summary: text("summary").notNull(),
+    detail: text("detail"),
+    outcome: text("outcome"),
+    issueId: uuid("issue_id"),
+  },
+  (t) => [
+    index("server_journal_page").on(t.hostId, t.at, t.id),
+    index("server_journal_issue")
+      .on(t.hostId, t.issueId, t.at, t.id)
+      .where(sql`${t.issueId} is not null`),
+    uniqueIndex("server_journal_open")
+      .on(t.hostId, t.target, t.code)
+      .where(sql`${t.kind} = 'issue' and ${t.endedAt} is null`),
+  ],
+);

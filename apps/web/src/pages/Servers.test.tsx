@@ -2,7 +2,10 @@ import type { ServerDetail } from "@shipmate/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { HostAccessCard } from "../components/HostAccessCard.js";
+import { ServerAlerts } from "../components/ServerAlerts.js";
 import { ServerInstructions } from "../components/ServerHelp.js";
+import { JournalRows } from "../components/ServerJournal.js";
+import { Doctor } from "../components/ServerOverview.js";
 import { ServerScope, WorkloadSelection } from "../components/ServerScope.js";
 import { ServersPage } from "./Servers.js";
 
@@ -61,6 +64,27 @@ function render(...list: ServerDetail[]) {
 }
 
 describe("Servers dashboard", () => {
+  it("shows every supported Discord choice and checks only the saved selections", () => {
+    const renderAlerts = (discord: ServerDetail["discord"]) =>
+      renderToStaticMarkup(<ServerAlerts host={{ ...host, discord }} reload={async () => {}} />);
+    const html = renderAlerts({
+      mode: "custom",
+      events: ["disk.critical", "disk.cleared", "online"],
+    });
+    expect(html).not.toContain("<select");
+    expect(html.match(/type="checkbox"/g)).toHaveLength(27);
+    expect(html.match(/checked=""/g)).toHaveLength(3);
+    expect(html).toMatch(/aria-label="Low disk space · Critical"[^>]*checked=""/);
+    expect(html).not.toMatch(/aria-label="Low disk space · Warning"[^>]*checked=""/);
+    expect(html).toMatch(/aria-label="High CPU usage · Cleared"[^>]*disabled=""/);
+    expect(html).not.toContain("High CPU usage · Critical");
+    expect(html).toContain("Select all");
+    expect(html).toContain("Clear all");
+    expect(renderAlerts({ mode: "all" })).toContain("27 of 27 selected");
+    expect(renderAlerts({ mode: "only" })).toContain("7 of 27 selected");
+    expect(renderAlerts({ mode: "custom", events: [] })).toContain("Paused");
+    expect(renderAlerts(undefined)).toContain("14 of 27 selected");
+  });
   it("offers a distinct host-only path and opt-in discovery for every platform", () => {
     for (const platform of ["docker", "unraid", "proxmox", "truenas"] as const) {
       const html = renderToStaticMarkup(
@@ -151,6 +175,56 @@ describe("Servers dashboard", () => {
     expect(html).toContain("#/bridge/c1");
     expect(html).toContain("Restart Bridge");
     expect(html).not.toContain("Other approval");
+  });
+  it("links the exact issue count to expanded warnings without informational findings", () => {
+    const h = {
+      ...host,
+      findings: [
+        ...host.findings.map((f) => ({ ...f, issueId: "issue-1" })),
+        {
+          target: "server",
+          severity: "info" as const,
+          code: "hint",
+          title: "Information only",
+          evidence: "",
+          advice: "",
+        },
+      ],
+    };
+    expect(render(h)).toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*1 issue flagged/);
+    const html = renderToStaticMarkup(<Doctor host={h} flaggedOnly onIssue={() => {}} />);
+    expect(html).toContain("Flagged issues");
+    expect(html).toContain("Inspect the probe.");
+    expect(html.match(/View timeline/g)).toHaveLength(1);
+    expect(html).toMatch(/<details[^>]*open=/);
+    expect(html).not.toContain("Information only");
+    expect(render({ ...h, findings: [] })).not.toMatch(/\d+ issues? flagged/);
+  });
+  it("distinguishes unresolved issues, successful actions and owner notes in history", () => {
+    const base = {
+      at: "2026-12-13T01:00:00Z",
+      summary: "Check disk",
+      detail: null,
+      target: "server",
+      severity: "warning" as const,
+      endedAt: null,
+      issueId: null,
+    };
+    const html = renderToStaticMarkup(
+      <JournalRows
+        onIssue={() => {}}
+        rows={[
+          { ...base, id: "1", kind: "issue", outcome: null },
+          { ...base, id: "2", kind: "repair", outcome: "completed" },
+          { ...base, id: "3", kind: "note", outcome: "repaired", issueId: "1" },
+          { ...base, id: "4", kind: "note", outcome: "follow-up" },
+        ]}
+      />,
+    );
+    for (const text of ["Unresolved", "Action · completed", "Owner note · repaired"])
+      expect(html).toContain(text);
+    expect(html).not.toContain("Cleared");
+    expect(html.match(/View timeline/g)).toHaveLength(2);
   });
   it("uses the reported metrics, evidence, history and exact workload names", () => {
     const html = render(host);

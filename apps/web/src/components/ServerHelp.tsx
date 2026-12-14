@@ -205,11 +205,24 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           </>,
         ],
         [
+          "Review flagged issues and repairs",
+          <>
+            Click <strong>issues flagged</strong> to see the evidence and next steps. In{" "}
+            <strong>History</strong>, filter by Unresolved, Cleared or Repairs. Choose a month or
+            search for a workload. Open <strong>View timeline</strong> on an issue to see when it
+            changed. Choose <strong>Add repair note</strong> there to link your work to that
+            occurrence. Only a later report can clear an alert. <strong>Download log</strong> saves
+            all matching pages. Reset filters first for the full log.
+          </>,
+        ],
+        [
           "Discord alerts",
           <>
             Select <strong>Servers → Alerts</strong>. Add a webhook for a private Discord channel.
-            Choose which events to send, enable alerts and send a test. Remove the webhook here to
-            stop sending them.
+            Check Warning or Critical for each issue, then Cleared for any follow-ups you want.
+            Choose Connector offline and Back online independently. Save your choices and send a
+            test. Use <strong>Clear all → Pause alerts</strong> to keep the URL without sending
+            alerts.
           </>,
         ],
         [
@@ -372,6 +385,16 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
             Open <strong>Overview → Add workloads</strong> and follow the instructions on the host.
             Verify the agent’s access and use a normal one-on-one owner chat with a model that
             supports tools.
+          </>,
+        ],
+        [
+          "Optional SSH repairs on Unraid or Docker",
+          <>
+            Use the local connector. Update it in <strong>Overview → Add workloads</strong>, then
+            open <strong>Access → SSH repairs</strong>. Run the setup command in the host terminal
+            and copy back only the public host key. Return to Add workloads to find and select
+            containers. Verify changes are enabled and grant one agent Manage access. You can
+            approve specific JSON fields under Access. Stop the container before editing.
           </>,
         ],
         [

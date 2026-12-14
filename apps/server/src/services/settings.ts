@@ -1,7 +1,7 @@
 import type { LocalReasoning } from "@shipmate/core";
 import type { Db } from "@shipmate/db";
 import { settings } from "@shipmate/db";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 export interface InstanceSettings {
   captainName: string;
@@ -33,7 +33,11 @@ export class SettingsService {
   constructor(private readonly db: Db) {}
 
   async get(): Promise<InstanceSettings> {
-    const rows = await this.db.select().from(settings);
+    // Avoid loading artwork and encrypted connector settings on every model request.
+    const rows = await this.db
+      .select()
+      .from(settings)
+      .where(inArray(settings.key, Object.keys(DEFAULT_SETTINGS)));
     const out = { ...DEFAULT_SETTINGS };
     for (const row of rows) {
       if (row.key === "learnSolutions") out.learnSolutions = row.value === true;

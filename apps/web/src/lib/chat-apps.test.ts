@@ -61,6 +61,10 @@ describe("apps in a chat", () => {
     const ref: PublishedAppRef = {
       id: "a1",
       title: "Timer",
+      icon: {
+        accent: "#1234ef",
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
+      },
       size: 120_000,
       files: 7,
       link: "members",
@@ -72,11 +76,27 @@ describe("apps in a chat", () => {
     ]);
     expect(versions.map((v) => `${v.key}@${v.messageId}`)).toEqual(["timer@a", "timer@b"]);
     expect(versions[1]?.source).toEqual(ref);
+    expect(publishedApps({ apps: [ref] }).map(publishedApp)[0]?.source?.icon).toEqual(ref.icon);
     // The same app object every time, so a screen showing it keeps it.
     expect(publishedApp(ref)).toBe(publishedApp({ ...ref }));
     expect(publishedApps({ apps: [{ id: "y", title: "Pond", link: "link" }] })).toEqual([
       { id: "y", title: "Pond", size: 0, files: 1 },
     ]);
+  });
+
+  it("drops malformed artwork without losing the published app or its sharing settings", () => {
+    const app = { id: "b1", title: "Timer", link: "members", linkFor: "me", files: 2, size: 230 };
+    const svg = '<svg viewBox="0 0 24 24"><path d="M1 2L3 4"/></svg>';
+    for (const icon of [
+      null,
+      "bad",
+      { accent: "#abcdef", svg: 5 },
+      { accent: "#123", svg },
+      { accent: "#abcdef", svg: '<svg viewBox="0 0 24 24"><script/></svg>' },
+      { accent: "#abcdef", svg: " ".repeat(20000) + svg },
+    ]) {
+      expect(publishedApps({ apps: [{ ...app, icon }] })).toEqual([app]);
+    }
   });
 
   it("saves under a file name that fits", () => {

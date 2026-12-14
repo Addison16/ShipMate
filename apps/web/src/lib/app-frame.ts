@@ -203,7 +203,11 @@ async function reactDocument(app: ChatApp, head: string): Promise<string> {
     const message = err instanceof Error ? err.message : String(err);
     body = `<script>window.__shipmateShowError(${JSON.stringify(`This app's code has a mistake: ${message}`).replace(/</g, "\\u003c")})</script>`;
   }
-  return `<!doctype html><html><head>${head}<script>${inline(react)}</script><script>${inline(tailwind)}</script></head><body><div id="root"></div>${body}</body></html>`;
+  const hint = app.text.match(
+    /\/\*\s*(shipmate-icon #[0-9a-fA-F]{6}\s+<svg\b[^*]{1,20000}?<\/svg>)\s*\*\//,
+  )?.[1];
+  const icon = hint && !hint.includes("--") ? `<!-- ${hint} -->` : "";
+  return `<!doctype html><html><head>${head}${icon}<script>${inline(react)}</script><script>${inline(tailwind)}</script></head><body><div id="root"></div>${body}</body></html>`;
 }
 
 /**

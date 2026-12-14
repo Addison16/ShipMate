@@ -62,12 +62,25 @@ export function hostTools(current: () => HostTools): ToolDefinition[] {
         host: Type.String({ description: "Exact server name from server_status" }),
         action: Type.String({
           description:
-            "Docker: start, stop, restart, launch, update (eligible managed image), rollback (if listed). Unraid also diagnostics. Proxmox: start, shutdown. TrueNAS: start, stop, redeploy.",
+            "Docker: start, stop, restart, configure (SSH selected JSON setting on stopped container), launch, update (eligible managed image), rollback (if listed). Unraid also diagnostics. Proxmox: start, shutdown. TrueNAS: start, stop, redeploy.",
         }),
         target: Type.String({
           description:
             "Exact allowed name, vm:ID or ct:ID, server for diagnostics, or a new sm- name for launch",
         }),
+        file: Type.Optional(
+          Type.String({
+            description: "Configure only. Exact file alias in server_status, never a path.",
+          }),
+        ),
+        field: Type.Optional(
+          Type.String({ description: "Configure only. Exact approved JSON field." }),
+        ),
+        value: Type.Optional(
+          Type.Union([Type.Boolean(), Type.Integer(), Type.String()], {
+            description: "Configure only. New non-secret value of the same type.",
+          }),
+        ),
         image: Type.Optional(
           Type.String({
             description: "Launch or update only. Exact approved image including tag or digest.",

@@ -13,6 +13,7 @@ export interface AppHost {
   publish(input: {
     path: string;
     title?: string;
+    icon?: { svg: string; accent: string };
     link: AppLink;
     checkOnly?: boolean;
   }): Promise<string>;
@@ -42,6 +43,19 @@ export function appTools(host: AppHost): ToolDefinition[] {
             description: "short name of the app; defaults to the page's <title>",
           }),
         ),
+        icon: Type.Optional(
+          Type.Object({
+            svg: Type.String({
+              maxLength: 20000,
+              description:
+                "Original SVG logo with a viewBox and currentColor shapes, no scripts, references or fonts.",
+            }),
+            accent: Type.String({
+              pattern: "^#[0-9a-fA-F]{6}$",
+              description: "Tile background color, e.g. #4338ca.",
+            }),
+          }),
+        ),
         link: Type.Optional(
           Type.Union([Type.Literal("none"), Type.Literal("members"), Type.Literal("anyone")], {
             description:
@@ -55,6 +69,7 @@ export function appTools(host: AppHost): ToolDefinition[] {
           path: p.path.trim(),
           ...(p.checkOnly ? { checkOnly: true } : {}),
           ...(p.title?.trim() ? { title: p.title.trim().slice(0, 80) } : {}),
+          ...(p.icon ? { icon: p.icon } : {}),
           link: p.link ?? "none",
         });
         return { content: [{ type: "text" as const, text }], details: undefined };

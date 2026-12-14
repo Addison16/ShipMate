@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import cookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
@@ -7,7 +9,7 @@ import { type ClientEvent, type ServerEvent, SHIPMATE_VERSION } from "@shipmate/
 import { createDb } from "@shipmate/db";
 import { coreServers } from "@shipmate/mcp-catalog";
 import { sql } from "drizzle-orm";
-import Fastify from "fastify";
+import Fastify, { type FastifyReply } from "fastify";
 import { ZodError, z } from "zod";
 import { HttpError, type UserRow } from "./auth.js";
 import { CLI_MCP_PATH, cliMcpRoutes } from "./cli-mcp.js";
@@ -59,6 +61,7 @@ import { watchRoutes } from "./routes/watches.js";
 import { webRoutes } from "./routes/web.js";
 import { ServerLog } from "./server-log.js";
 import { GOOGLE_CALLBACK_PATH } from "./services/google-oauth.js";
+import { siteShell } from "./services/icons.js";
 import { createServices } from "./services.js";
 
 /** Routes reachable without signing in. */
@@ -378,7 +381,16 @@ export async function buildApp(
   });
 
   if (config.WEB_DIST && existsSync(config.WEB_DIST)) {
+    const index = await readFile(join(config.WEB_DIST, "index.html"), "utf8");
+    const shell = async (reply: FastifyReply) =>
+      reply
+        .header("Cache-Control", "no-cache")
+        .type("text/html; charset=utf-8")
+        .send(siteShell(index, await services.settings.getJson<string>("siteIcon")));
+    app.get("/", (_req, reply) => shell(reply));
+    app.get("/index.html", (_req, reply) => shell(reply));
     await app.register(fastifyStatic, {
+      globIgnore: ["index.html"],
       root: config.WEB_DIST,
       wildcard: false,
       // PWA: the service worker and the shell must revalidate every load; hashed assets never change.
@@ -398,7 +410,7 @@ export async function buildApp(
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if (req.method === "GET" && !req.url.startsWith("/api")) return reply.sendFile("index.html");
+      if (req.method === "GET" && !req.url.startsWith("/api")) return shell(reply);
       return reply.code(404).send({ error: "not found" });
     });
   }

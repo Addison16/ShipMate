@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { keyCommand } from "./ssh-command.js";
 import { workloadCommand } from "./workload-command.js";
 
 const config = {
@@ -174,3 +175,54 @@ esac
   },
   14000,
 );
+
+it("limits SSH setup to a restricted, pairing-specific line and validates every file input", () => {
+  const ssh = { enabled: false, publicKey: `ssh-ed25519 ${"A".repeat(68)}` };
+  expect(keyCommand({ ...host, ssh: { ...ssh, publicKey: `${ssh.publicKey}'` } })).toBeUndefined();
+  expect(keyCommand({ ...host, ssh, native: true })).toBeUndefined();
+  const rule = {
+    file: "prefs",
+    path: "/srv/demo/config.json",
+    target: "demo",
+    fields: ["interval"],
+  };
+  for (const bad of [
+    { file: "../other" },
+    { path: "/etc/passwd" },
+    { target: "x'h" },
+    { fields: ["token"] },
+    { fields: ["$(echo)"] },
+  ]) {
+    expect(
+      workloadCommand(host, "", false, false, false, { ...rule, ...bad }).command,
+    ).toBeUndefined();
+  }
+  expect(workloadCommand(host, "", false, false, false, rule).command).toContain("sshFiles");
+  expect(workloadCommand(host, "", false, false, false, null).command).toContain(".sshFiles=[]");
+  const command = keyCommand({ ...host, ssh });
+  expect(command).toContain("restrict,command=");
+  if (process.platform !== "linux") return;
+  const home = mkdtempSync(join(tmpdir(), "shipmate-key-"));
+  try {
+    const dir = join(home, ".shipmate-tower-aabbaa11");
+    mkdirSync(dir, { mode: 0o700 });
+    writeFileSync(join(dir, "connector.json"), contents, { mode: 0o600 });
+    writeFileSync(join(dir, "shipmate-host.sh"), "ssh_request() { true; }", { mode: 0o600 });
+    writeFileSync(join(home, "host.pub"), "ssh-ed25519 test-public-key");
+    const script = command?.replaceAll("/etc/ssh/ssh_host_ed25519_key.pub", join(home, "host.pub"));
+    const run = (answer: string) =>
+      spawnSync("bash", ["-c", script ?? "exit 2"], {
+        encoding: "utf8",
+        input: `${answer}\n`,
+        env: { ...process.env, HOME: home },
+      });
+    expect(run("no").status).not.toBe(0);
+    expect(run("allow").status).toBe(0);
+    expect(run("allow").status).toBe(0);
+    expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8").trim()).toBe(
+      `restrict,command="/bin/bash ${dir}/shipmate-host.sh ${dir}/connector.json --ssh" ${ssh.publicKey} shipmate-${host.id}`,
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -69,6 +69,7 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
   protectedTargets: string[];
   notes: string;
   agents: Array<{ slug: string; name: string; access: HostAccess; policy: MaintenancePolicy }>;
+  ssh?: { enabled: boolean; publicKey: string; address?: string };
   connectorSha?: string | undefined;
   configurationCheck?: string | undefined;
   discord?: { mode: "critical" | "all" | "only" } | undefined;

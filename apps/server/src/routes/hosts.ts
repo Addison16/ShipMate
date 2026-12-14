@@ -61,6 +61,32 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
       return { hosts: s.hosts.list(crew.id) };
     },
   );
+  const sshPath = "/api/servers/:id/ssh";
+  for (const action of ["key", "connect", "forget", "discover"] as const) {
+    app.post<{ Params: { id: string } }>(`${sshPath}/${action}`, async (req, reply) => {
+      requireRole(req.user, "owner");
+      reply.header("cache-control", "no-store");
+      const { id } = req.params;
+      if (action === "discover") return s.hosts.discoverSsh(id);
+      if (action === "key") await s.hosts.prepareSsh(id);
+      else
+        await s.hosts.configureSsh(
+          id,
+          action === "forget" ? null : z.object({}).passthrough().parse(req.body),
+        );
+      await s.audit.record({
+        userId: req.user.id,
+        crewMemberId: null,
+        action: "server.ssh",
+        summary: `SSH · ${action}`,
+        decision: null,
+        detail: { id },
+      });
+      return {
+        hosts: (await s.hosts.dashboard()).map((h) => ({ ...h, connectorSha: connectorSha() })),
+      };
+    });
+  }
   const webhookPath = "/api/servers/:id/discord";
   app.route<{ Params: { id: string } }>({
     method: ["PUT", "DELETE"],

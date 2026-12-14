@@ -1,6 +1,7 @@
 import type { HostedAppDto } from "@shipmate/core";
 import { useState } from "react";
 import { errorMessage } from "../api.js";
+import { AppIconEditor } from "../components/IconEditor.js";
 import { NavIcon } from "../components/icons.js";
 import {
   Badge,
@@ -61,6 +62,7 @@ export function SharedAppsPage() {
                       {ACCESS_LABEL[a.access]}
                     </Badge>
                   </div>
+                  <AppIconEditor app={a} changed={() => res.reload()} />
                   <p className="text-sm break-all text-slate-500 dark:text-slate-400">{url}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {a.mine ? "" : `${a.ownerName} · `}Updated {formatTime(a.updatedAt)}

@@ -719,6 +719,9 @@ export const hostedApps = pgTable(
     messageId: uuid("message_id"),
     title: text("title").notNull(),
     html: text("html").notNull(),
+    /** Normalized PNG. Keep the creator's choice across new AI builds. */
+    generatedIcon: text("generated_icon"),
+    customIcon: text("custom_icon"),
     /** "link" (anyone with the link) or "members" (signed in here). */
     access: text("access").notNull().default("link"),
     createdAt: createdAt(),

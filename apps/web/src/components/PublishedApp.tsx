@@ -106,6 +106,7 @@ export function AppLinkRow({ app, messageId }: { app: ChatApp; messageId: string
             appKey: app.key,
             messageId,
             title: app.title,
+            icon: app.source?.icon,
             html,
             access: ref.link,
           })

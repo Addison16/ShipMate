@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on the managed Linux host. Outbound only. No remote command or shell input.
+# Run on the managed Linux host. Outbound polling by default. Optional restricted SSH accepts only structured jobs.
 set -uo pipefail
 umask 077
 export LC_ALL=C
@@ -9,7 +9,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 hash_text() { sha256sum | cut -d ' ' -f 1; }
 config=${1:-}
 mode=${2:---run}
-[[ "$mode" == --discover || "$mode" == --check || "$mode" == --once || "$mode" == --run ]] || fail "Use CONFIG [--check|--once|--discover]"
+[[ "$mode" == --ssh || "$mode" == --discover || "$mode" == --check || "$mode" == --once || "$mode" == --run ]] || fail "Use CONFIG [--check|--once|--discover]"
 for bin in jq curl sha256sum timeout stat df awk; do command -v "$bin" >/dev/null || fail "Missing $bin"; done
 
 native_enabled=false
@@ -505,6 +505,119 @@ launch() {
     "${publish[@]}" "$image"
 }
 
+# Optional OpenSSH forced command. The original SSH command is only compared,
+# never executed. File paths and field names come exclusively from local policy.
+ssh_rules() {
+  jq -ce '
+    .targets as $targets | (.sshFiles // []) |
+    select(type=="array" and length<=8 and (unique_by(.file)|length)==length) |
+    select(all(.[];
+      (.target as $t | ($targets|index($t))!=null) and
+      (.file | test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")) and
+      (.path | length<=384 and test("^/([A-Za-z0-9_-][A-Za-z0-9_.-]*/)+[A-Za-z0-9_-][A-Za-z0-9_.-]*[.]json$")) and
+      (.fields | type=="array" and length>0 and length<=10 and all(.[];
+        test("^[A-Za-z][A-Za-z0-9_-]{0,47}$") and
+        (test("pass|secret|token|key|auth|credential|cookie|session|private|cert|command|script|exec|shell|hook|url|path|plugin|proto|constructor";"i")|not)))))' "$config"
+}
+
+# Resolve a regular, single-link JSON file below a real bind mount. Reject
+# symlinks and single-file mounts (atomic replacement would leave a stale bind).
+ssh_file_ok() {
+  local path=$1 target=$2 mounts
+  [[ -f "$path" && ! -L "$path" && $(realpath -e -- "$path") == "$path" &&
+     $(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le 65536 &&
+     $(stat -c %a -- "$path") =~ ^[0-7][0-7][0-7]$ ]] || return 1
+  case "$path" in
+    /mnt/*/appdata/*/*.json|/srv/*/*.json|/opt/*/*.json|"$HOME"/appdata/*/*.json) ;;
+    *) return 1 ;;
+  esac
+  mounts=$(timeout 8 docker container inspect --format '{{json .Mounts}}' "$target") || return 1
+  jq -e --arg path "$path" '
+    any(.[]; .Type=="bind" and .Source!="/" and (.Source|length)>1 and
+      (.Source as $s | $path|startswith($s+"/")))' <<<"$mounts" >/dev/null
+}
+
+ssh_settings() {
+  local rules row target path digest
+  rules=$(ssh_rules) || return 1
+  jq -e '.changes' <<<"$policy" >/dev/null || { echo '[]'; return; }
+  while IFS= read -r row; do
+    target=$(jq -r .target <<<"$row") || return 1
+    path=$(jq -r .path <<<"$row") || return 1
+    ssh_file_ok "$path" "$target" || continue
+    digest=$(hash_text <"$path") || continue
+    jq -cs --argjson row "$row" --arg digest "$digest" '
+      select(length==1) | .[0] | objects | . as $doc | $row.fields[] as $field |
+      $doc[$field] | select(type=="boolean" or
+        (type=="number" and floor==. and .>=-2147483648 and .<=2147483647) or
+        (type=="string" and test("^[A-Za-z0-9._ -]{1,64}$"))) |
+      {target:$row.target,file:$row.file,field:$field,value:.,digest:$digest}' "$path" || return 1
+  done < <(jq -c '.[]' <<<"$rules") | jq -sc .
+}
+
+ssh_edit() (
+  local job=$1 rules path field digest target backup next entry value identity state
+  rules=$(ssh_rules) || return 1
+  entry=$(jq -ce --argjson j "$job" '.[] | select(.file==$j.change.file and .target==$j.change.target and
+    (.fields|index($j.change.field))!=null)' <<<"$rules") || return 1
+  path=$(jq -r .path <<<"$entry") || return 1
+  target=$(jq -r .target <<<"$entry") || return 1
+  field=$(jq -er .change.field <<<"$job") || return 1
+  digest=$(jq -er .digest <<<"$job") || return 1
+  identity=$(jq -er .identity <<<"$job") || return 1
+  state=$(jq -er .state <<<"$job") || return 1
+  [[ $state == exited || $state == created || $state == stopped ]] || return 1
+  ssh_file_ok "$path" "$target" || return 1
+  exec 8<"$path" || return 1
+  flock -n 8 || return 1
+  [[ $(hash_text <"$path") == "$digest" ]] || return 1
+  value=$(jq -c --argjson j "$job" '
+    .[$j.change.field] as $old | $j.change.value | select(.!=$old and type==($old|type)) |
+    select(type=="boolean" or
+      (type=="number" and floor==. and .>=-2147483648 and .<=2147483647) or
+      (type=="string" and test("^[A-Za-z0-9._ -]{1,64}$")))' "$path") || return 1
+  [[ -n $value ]] || return 1
+  # Preserve unrelated lines verbatim, including large integers. Require exactly
+  # one unambiguous, single-line property and verify the whole JSON change.
+  backup=$(mktemp "$(dirname "$config")/before-$target.XXXXXXXX") || return 1
+  cat -- "$path" >"$backup" && [[ $(hash_text <"$backup") == "$digest" ]] || return 1
+  next=$(mktemp "$(dirname "$path")/.shipmate.XXXXXXXX") || return 1
+  trap 'rm -f -- "$next"' EXIT
+  awk -v key="$field" -v val="$value" '
+    $0 ~ "^[ \t]*\"" key "\"[ \t]*:" {
+      n++; match($0,/^[ \t]*"[^"]+"[ \t]*:[ \t]*/); prefix=substr($0,1,RLENGTH)
+      match($0,/,?[ \t]*\r?$/); $0=prefix val substr($0,RSTART)
+    } {print} END{if(n!=1)exit 1}' "$backup" >"$next" || return 1
+  jq -es --arg key "$field" --argjson val "$value" 'length==2 and ((.[0]|.[$key]=$val)==.[1])' "$backup" "$next" >/dev/null || return 1
+  chown --reference="$path" -- "$next" && chmod --reference="$path" -- "$next" || return 1
+  ssh_file_ok "$path" "$target" && [[ $(hash_text <"$path") == "$digest" && $(hash_text <"$config") == "$signature" ]] || return 1
+  docker_targets "$target" | jq -e --arg id "$identity" --arg state "$state" '.identity==$id and .state==$state' >/dev/null || return 1
+  jq -e '.expires>now*1000' <<<"$job" >/dev/null || return 1
+  mv -T -- "$next" "$path" || return 1
+  trap - EXIT
+)
+
+ssh_request() {
+  local request kind job data
+  [[ ${SSH_ORIGINAL_COMMAND:-} == shipmate-repair && $native_enabled == false &&
+     ( $platform == docker || $platform == unraid ) ]] || return 1
+  IFS= read -r -t 12 -n 8192 request || return 1
+  ((${#request}<8192)) || return 1
+  kind=$(jq -ers --arg p "$signature" 'select(length==1)|.[0]|select(.policy==$p)|.kind' <<<"$request") || return 1
+  case "$kind" in
+    check) data=$(jq -c .platform <<<"$policy") || return 1 ;;
+    discover) data=$(discover_workloads) || return 1 ;;
+    settings) data=$(ssh_settings) || return 1 ;;
+    change)
+      job=$(jq -ce '.job | select(.automatic==null and (.change.action=="start" or .change.action=="stop" or
+        .change.action=="restart" or .change.action=="configure"))' <<<"$request") || return 1
+      exec 9<"$config" && flock -n 9 || return 1
+      if execute_job "$job" >/dev/null 2>&1; then data=true; else data=false; fi ;;
+    *) return 1 ;;
+  esac
+  jq -cn --arg p "$signature" --arg k "$kind" --argjson data "$data" '{policy:$p,kind:$k,data:$data}'
+}
+
 execute_job() {
   local job=$1 now change name action identity cli
   [[ $(hash_text <"$config") == "$signature" ]] || return 1
@@ -536,6 +649,10 @@ execute_job() {
       return $? ;;
   esac
   jq -e --argjson s "$now" '. as $j | any($s.targets[]; .name==$j.change.target and .identity==$j.identity and .state==$j.state)' <<<"$job" >/dev/null || return 1
+  if [[ $action == configure ]]; then
+    [[ $mode == --ssh ]] && ssh_edit "$job"
+    return $?
+  fi
   if [[ -n $backup_dir && ( $platform == docker || $platform == unraid ) ]]; then
     docker_change "$job"
     return $?
@@ -585,8 +702,14 @@ poll() {
 
 previous_cpu=
 load_config
+if [[ $mode == --ssh ]]; then ssh_request || fail "SSH request refused."; exit 0; fi
 if [[ $mode == --discover ]]; then discover_workloads || fail "Cannot list workloads."; exit 0; fi
-if [[ $mode == --check ]]; then snapshot | jq -e 'del(.policy)' || fail "Cannot detect a supported version and status."; exit 0; fi
+if [[ $mode == --check ]]; then
+  if jq -e '(.sshFiles // [])|length>0' "$config" >/dev/null; then
+    ssh_settings | jq -e --slurpfile c "$config" 'length==([$c[0].sshFiles[].fields[]]|length)' >/dev/null ||
+      fail "Verify the bind mounts, approved JSON files and field names."
+  fi
+  snapshot | jq -e 'del(.policy)' || fail "Cannot detect a supported version and status."; exit 0; fi
 result=null
 log_result=null
 while :; do

@@ -225,6 +225,13 @@
       "when": 1797134083919,
       "tag": "0031_local_app_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797212794459,
+      "tag": "0032_app_icons",
+      "breakpoints": true
     }
   ]
 }

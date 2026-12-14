@@ -1,8 +1,8 @@
 import { HOST_PLATFORMS } from "@shipmate/core";
 import { z } from "zod";
 import type { WebService } from "../services/web.js";
-
 import { LOG_SYMPTOMS } from "./doctor.js";
+import { Field, Value } from "./ssh.js";
 
 export const Platform = z.enum(HOST_PLATFORMS);
 export const HostName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
@@ -110,6 +110,12 @@ export const Poll = z
 const Base = z.object({ host: HostName, target: Target });
 export const Change = z.union([
   Base.extend({
+    action: z.literal("configure"),
+    file: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/),
+    field: Field,
+    value: Value,
+  }).strict(),
+  Base.extend({
     action: z.enum(["start", "stop", "restart", "shutdown", "redeploy", "diagnostics", "rollback"]),
   }).strict(),
   Base.extend({
@@ -161,6 +167,16 @@ export function validateChange(r: Report, c: Change) {
       impact:
         "Pull if missing and start a standalone container with network access. No host mounts or automatic restart. 1 CPU, 512 MiB, 256 PIDs, capabilities dropped. " +
         (c.hostPort ? `Publish TCP on 127.0.0.1:${c.hostPort} only.` : "No published ports."),
+    };
+  }
+  if (target && docker && !r.native && c.action === "configure") {
+    if (!["exited", "created", "stopped"].includes(target.state))
+      throw new Error("Stop this container with separate approval before changing a setting.");
+    return {
+      identity: target.identity,
+      state: target.state,
+      impact:
+        "Edit one selected JSON setting over SSH. A private backup stays on the host. Starting the container needs separate approval.",
     };
   }
   if (target && docker && !r.native && r.backups) {
@@ -251,6 +267,29 @@ function sources(r: Report, c: Change): Source[] {
         ? /docker (container )?rename CONTAINER NEW_NAME/i
         : new RegExp(`docker (container )?${v}\\s+\\[OPTIONS\\]`, "i"),
   }));
+  if (c.action === "configure") {
+    const mounts = { url: `${docker}/engine/storage/bind-mounts/`, match: /bind mounts?/i };
+    if (r.platform === "unraid")
+      return [
+        {
+          url: `${unraid}/release-notes/${r.version}/`,
+          match: new RegExp(`Version\\s+${exact}(?![.\\d-])`, "i"),
+        },
+        {
+          url: `${unraid}/using-unraid-to/run-docker-containers/managing-and-customizing-containers/`,
+          match: /appdata/i,
+        },
+        mounts,
+      ];
+    if (r.platform === "docker")
+      return [
+        {
+          url: `${docker}/engine/release-notes/${major}/`,
+          match: new RegExp(`(?:^|\\s)${exact}(?=\\s|$)`),
+        },
+        mounts,
+      ];
+  }
   switch (r.platform) {
     case "unraid":
       return [

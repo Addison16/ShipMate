@@ -375,6 +375,16 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           </>,
         ],
         [
+          "Optional SSH repairs on Unraid or Docker",
+          <>
+            Use the local connector. Update it in <strong>Overview → Add workloads</strong>, then
+            open <strong>Access → SSH repairs</strong>. Run the setup command in the host terminal
+            and copy back only the public host key. Return to Add workloads to find and select
+            containers. Verify changes are enabled and grant one agent Manage access. You can
+            approve specific JSON fields under Access. Stop the container before editing.
+          </>,
+        ],
+        [
           "A plan is blocked",
           <>
             Check protected names and permissions on both sides. Enable{" "}

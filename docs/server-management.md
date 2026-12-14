@@ -2,7 +2,7 @@
 
 Open **Servers → Connect a server** as the owner. Keep Shipmate installed where it is. A [connector](../deploy/hosts/shipmate-host.sh) on your host or relay calls Shipmate. **All agents start off**, including the Assistant.
 
-[Add workloads and view logs](#server-charts-and-container-controls) · [Discord alerts](#discord-alerts) · [Temporary file links](#share-a-file-temporarily)
+[Add workloads and view logs](#server-charts-and-container-controls) · [SSH repairs](#optional-ssh-repairs) · [Discord alerts](#discord-alerts) · [Temporary file links](#share-a-file-temporarily)
 
 ## Connect with the wizard
 
@@ -373,7 +373,7 @@ Use notes for facts such as “Plex needs the media share mounted before startin
 
 **How often does it update?** The connector collects a snapshot locally, sends it to Shipmate and waits 10 seconds between routine polls. The dashboard fetches the latest saved report every 15 seconds. Opening more dashboards does not run more host commands. **Refresh** retrieves the latest report on demand.
 
-**Do I need SSH?** No. A persistent SSH connection can carry this amount of data easily. The outbound connector avoids storing SSH credentials and repeated logins. [Unraid share users](https://docs.unraid.net/unraid-os/system-administration/secure-your-server/user-management/) cannot log in over SSH. Keep SSH access separate from monitoring.
+**Do I need SSH?** Monitoring works through the outbound connector. [Optional SSH repairs](#optional-ssh-repairs) add on-demand discovery after pairing and edits to selected app settings.
 
 - Local Docker and Unraid use one [bulk inspection](https://docs.docker.com/reference/cli/docker/container/inspect/) of the monitored names. Optional diagnostics and backups can add work.
 - Read-only Proxmox checks the relevant guest lists once per report. Approved actions retain the individual status and configuration checks.
@@ -393,6 +393,43 @@ Use notes for facts such as “Plex needs the media share mounted before startin
 > **Logs can contain secrets.** Enable **Allow on-demand Docker logs** only for trusted workloads. Requests are limited to recent output (up to 12,000 bytes before filtering). The connector hides common sensitive lines, but filtering can miss secrets. Shipmate sends the excerpt to the requesting owner and records the request without the text. It keeps excerpts out of chat, alerts and history. The native Unraid API option does not support this viewer.
 
 Owner controls require a live report, an unprotected target and **Allow approved workload actions**. Check the version, impact and official references, then confirm. Each review expires after two minutes. A changed container or stale plan needs another review. If an outcome is unknown, inspect the host before taking another action. Agent permissions stay separate.
+
+### Optional SSH repairs
+
+> [!IMPORTANT]
+> **Seeing a CPU graph and no containers means Shipmate may only have host access.**
+> Go to **Servers → Overview → Add workloads** first. SSH is optional for monitoring and normal container controls. Adding a login alone grants no agent access.
+
+Use this with the **local** Unraid or Linux Docker connector. Keep its polling process running. The native Unraid API relay, Proxmox and TrueNAS use their existing controls.
+
+1. Open **Overview → Add workloads**. Choose **Update the host connector** on an older installation, then run the update command in the original host terminal. Back up custom script edits first.
+2. Go to **Access → SSH repairs → Create restricted SSH key**. Run **Copy setup command** in the same terminal as the connector owner. On Unraid use the web terminal on the server. Review the line beginning with `restrict,command=` before typing `allow`. This appends a single key to that user’s `authorized_keys`. Never install the key without the restriction.
+3. Enter the host’s LAN name or address reachable **from the Shipmate container**, SSH port and login user. Paste only the last line beginning with `ssh-ed25519` from the trusted host terminal. Choose **Test and enable SSH**. If the test fails, verify the connector, SSH service, login and host key at the console. Share accounts on [Unraid](https://docs.unraid.net/unraid-os/system-administration/secure-your-server/user-management/) cannot log in over SSH.
+4. Open **Overview → Add workloads → Find containers over SSH**. Select a few or all and run the generated update command on the host. Check the full list before confirming. **Allow approved workload actions** applies to all configured workloads. Protect essential containers under **Access**. Confirm the next report shows the names.
+5. Open one agent’s **Settings → Server management**. Choose **Inspect only** for monitoring or **Manage with approval** for repair proposals. In a personal owner chat, try “Which containers can you see on tower? Check why demo stopped. Ask before changing anything.” Keep automatic recovery off if you want to review each start.
+
+To verify the names and public host key independently, run these on the Docker host.
+
+```bash
+docker --context default ps -a --format '{{.Names}}'
+cat /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+**What the key permits.** Shipmate encrypts a dedicated private key using its instance secret and verifies the Ed25519 host key on every connection. The [OpenSSH forced command](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT) accepts structured requests for a pairing check, container discovery, selected settings and approved operations. It provides no terminal, forwarding, arbitrary command or file browser. The agent never sees the key. Discovery results go only to the owner. The agent sees monitored workloads. Its SSH start, stop and restart requests use the same version, approval, identity and state checks as the polling connector. Owner controls, monitoring, automatic recovery and other operations continue through the connector.
+
+> [!WARNING]
+> Keep SSH private on a LAN or VPN. The SSH account can control Docker. Protect the connector, all parent directories, SSH login files, backups and Shipmate secret from other users and agent workspaces. Use a private admin share on Unraid. Verify key persistence and the restricted login after reboot. Keep separate console access.
+
+#### Allow one configuration edit
+
+1. Back up the application data. Choose a test workload. Check its host mapping with the [Unraid container guide](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/) or [Docker bind mount guide](https://docs.docker.com/engine/storage/bind-mounts/).
+2. Under **Access → SSH repairs → Choose editable JSON settings**, choose a monitored container, a unique alias such as `display`, the host path such as `/mnt/user/appdata/demo/settings.json`, and the exact keys. An example key is `refreshSeconds`. Use actual keys supported by the application. Run the permission command on the host. It displays the final list for review. Reusing an alias replaces that grant.
+3. Ask the managing agent to inspect the setting. For example, “Check the display refresh interval for demo. Propose changing refreshSeconds from 30 to 60.” Stop the container with separate approval before editing. Review the alias, old and new value, documentation and impact. The platform references establish the version and storage arrangement. Verify the setting’s meaning in the application manual.
+4. A successful edit saves a private `before-<container>.*` copy beside `connector.json` and replaces the file atomically. Check the file before approving a separate start. To recover, leave the container stopped and restore the original content from the private backup with the original permissions. If an operation reports an unknown outcome, inspect first.
+
+**Limits.** Use an existing JSON object up to 64 KiB with one property per line, ordinary paths without spaces, a real bind-mounted directory and no links. Supported paths are under `/mnt/<pool-or-user>/appdata/<app>/`, `/srv/<app>/`, `/opt/<app>/` or `$HOME/appdata/<app>/`. Up to eight aliases can each expose ten existing top-level booleans, signed 32-bit integers or simple strings up to 64 characters. A new value must have the same type. A file or policy change invalidates the edit. Avoid concurrently written directories and settings that affect credentials, security or command execution. Only choose values safe to put in agent context, approvals and audit history.
+
+**Revoke access.** Use **Remove all file permissions** and run its command to clear local file grants. Turn off the agent’s access separately. **Forget SSH key** deletes Shipmate’s key and invalidates waiting plans. Also remove the corresponding `shipmate-<server id>` line from `authorized_keys` on the host and any persistent copy. This leaves polling and existing connector permissions in place.
 
 ### Discord alerts
 
@@ -449,7 +486,7 @@ The explorer is read-only and requires Linux with procfs. A mapping can point to
 | Proxmox VE | `vm:101` for a VM or `ct:100` for an LXC guest on this node | Start or request a graceful shutdown with the native guest tool |
 | TrueNAS Apps | Exact installed app IDs | Start, stop, redeploy with the native Apps API |
 
-On Unraid and Docker Engine, the local Docker connector also supports [private configuration snapshots, rollback and updates](server-recovery.md) for eligible operations. A separately enabled [maintenance policy](#monitoring-and-automatic-recovery) can start a failed container. All chat changes require approval.
+On Unraid and Docker Engine, the local Docker connector also supports [optional SSH repairs for selected JSON fields](#optional-ssh-repairs) and [private configuration snapshots, rollback and updates](server-recovery.md) for eligible operations. A separately enabled [maintenance policy](#monitoring-and-automatic-recovery) can start a failed container. All chat changes require approval.
 
 Depending on the connector, an enabled agent can inspect version, uptime, one-minute load, available and total memory, disk use for one path and selected workload states. For Docker this includes health (if configured), restart count, exit code and the out-of-memory flag. On Unraid the connector also reads [array state and disk counts](https://github.com/unraid/api/blob/c3cd86c6d0b8520bafd824245f1ef31dec681efd/api/src/core/types/states/var.ts) when available. Missing data means **unknown**. Check the Unraid Main tab before acting on any storage warning.
 
@@ -628,6 +665,8 @@ Shipmate chooses the official sources from the detected version and requested ac
 | Linux Docker Engine | Exact engine version in its [major-series release notes](https://docs.docker.com/engine/release-notes/28/) and the corresponding CLI reference. |
 | Proxmox VE | [Admin guide listing](https://www.proxmox.com/en/downloads/proxmox-virtual-environment/documentation/proxmox-ve-admin-guide-for-9-x) for the installed major series and a successful help check for that verb on the installed `qm` or `pct`. |
 | TrueNAS Apps | [Job-based API method](https://api.truenas.com/v25.10/api_methods_app.start.html) for the installed major.minor series and action. |
+
+SSH setting edits require the same exact version evidence plus official bind mount guidance and, on Unraid, the appdata guidance linked above.
 
 Missing guidance, changed document locations, unsupported version formats and failed downloads block changes. Never switch an appliance to the generic Docker setting to work around a failed check. A plan lasts at most five minutes within one chat turn. The connector checks the policy, version and applicable workload identity and state again before acting. Identity is the Docker ID, a Proxmox configuration fingerprint or a TrueNAS app ID, version and state fingerprint. Avoid simultaneous manual edits, particularly guest or app replacement.
 

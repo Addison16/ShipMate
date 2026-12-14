@@ -167,6 +167,7 @@ export function appIconLinks(colorTheme: ColorTheme): {
  * theme also swaps the tab icon (home screens keep the color theme's set: they need PNG files).
  */
 function applyAppIcons(colorTheme: ColorTheme, favicon?: string): void {
+  if (document.querySelector('meta[name="shipmate-site-icon"]')) return;
   const links = appIconLinks(colorTheme);
   const set = (selector: string, href: string) => {
     const el = document.querySelector<HTMLLinkElement>(selector);

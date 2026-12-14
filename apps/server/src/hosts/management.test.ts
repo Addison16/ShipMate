@@ -1,5 +1,6 @@
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
+import ssh2 from "ssh2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SettingsService } from "../services/settings.js";
 import { WebService } from "../services/web.js";
@@ -149,7 +150,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
           page(
             String(url).includes("release-notes")
               ? "Version 7.2.3 2025-12-18"
-              : "To restart, use docker restart container-name",
+              : "To restart, use docker restart container-name. Use appdata and bind mounts.",
           ),
       },
     });
@@ -321,6 +322,128 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       clock.mockRestore();
     }
   });
+
+  it("pins the SSH host, separates discovery from grants and dispatches approved changes once", async () => {
+    const url = `/api/servers/${id}/ssh`;
+    await poll();
+    expect((await api("POST", `${url}/key`, {}, admin)).statusCode).toBe(403);
+    const made = await api("POST", `${url}/key`, {});
+    expect(made.body).not.toMatch(/encrypted|PRIVATE KEY/);
+    const pub = ssh2.utils.parseKey(made.json().hosts[0].ssh.publicKey);
+    if (pub instanceof Error || Array.isArray(pub)) throw new Error("Invalid key");
+    const hostKey = ssh2.utils.generateKeyPairSync("ed25519");
+    const changes: unknown[] = [];
+    const setting = {
+      target: "media",
+      file: "prefs",
+      field: "interval",
+      value: 30,
+      digest: "e".repeat(64),
+    };
+    const server = new ssh2.Server({ hostKeys: [hostKey.private] }, (client) => {
+      client
+        .on("error", () => {})
+        .on("authentication", (ctx) => {
+          if (
+            ctx.method !== "publickey" ||
+            ctx.username !== "demo" ||
+            !ctx.key.data.equals(pub.getPublicSSH()) ||
+            (ctx.signature && (!ctx.blob || pub.verify(ctx.blob, ctx.signature) !== true))
+          )
+            return ctx.reject();
+          ctx.accept();
+        })
+        .on("ready", () => {
+          client.on("session", (accept) =>
+            accept().on("exec", (open, deny, info) => {
+              if (info.command !== "shipmate-repair") return deny();
+              const stream = open();
+              let input = "";
+              stream.on("data", (buf: Buffer) => {
+                input += buf.toString();
+              });
+              stream.on("end", () => {
+                const { kind, job } = JSON.parse(input);
+                if (kind === "change") changes.push(job);
+                const data =
+                  kind === "check"
+                    ? "unraid"
+                    : kind === "settings"
+                      ? [setting]
+                      : kind === "discover"
+                        ? { containers: ["media", "unselected"] }
+                        : true;
+                stream.write(JSON.stringify({ policy: report.policy, kind, data }));
+                stream.exit(0);
+                stream.end();
+              });
+            }),
+          );
+        });
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("No address");
+      const endpoint = {
+        host: "127.0.0.1",
+        port: address.port,
+        username: "demo",
+        hostKey: hostKey.public,
+      };
+      const wrong = { ...endpoint, hostKey: ssh2.utils.generateKeyPairSync("ed25519").public };
+      expect((await api("POST", `${url}/connect`, wrong)).statusCode).toBe(409);
+      const enabled = await api("POST", `${url}/connect`, endpoint);
+      expect(enabled.statusCode, enabled.body).toBe(200);
+      expect(enabled.json().hosts[0].ssh.enabled).toBe(true);
+      expect((await api("POST", `${url}/discover`, {}, admin)).statusCode).toBe(403);
+      expect((await api("POST", `${url}/discover`, {})).json().containers).toContain("unselected");
+      await grant("inspect");
+      expect(JSON.stringify(await tools()?.status())).not.toMatch(
+        /unselected|interval|PRIVATE KEY/,
+      );
+      await grant("manage");
+      const turn = tools();
+      if (!turn) throw new Error("Missing tools");
+      const status = JSON.stringify(await turn.status());
+      expect(status).toContain("interval");
+      expect(status).not.toMatch(/digest|encrypted|unselected/);
+      const edit = { ...change, action: "configure", file: "prefs", field: "interval", value: 60 };
+      await expect(turn.plan(edit)).rejects.toThrow(/Stop/);
+      const stopped = { ...report, targets: [{ ...workload, state: "exited" }] };
+      await poll(stopped);
+      await expect(turn.plan({ ...edit, field: "other" })).rejects.toThrow(/listed/);
+      await expect(turn.plan({ ...edit, value: true })).rejects.toThrow(/same type/);
+      expect(Change.safeParse({ ...edit, field: "apiToken" }).success).toBe(false);
+      expect(Change.safeParse({ ...edit, file: "/etc/config.json" }).success).toBe(false);
+      const approvals = t.app.services.approvals;
+      for (const choice of ["deny", "allow", "forget"] as const) {
+        const { planId } = (await turn.plan(edit)) as { planId: string };
+        const apply = turn.apply(
+          planId,
+          "Change the refresh interval with the reviewed owner settings.",
+        );
+        await vi.waitFor(() => expect(approvals.list(userId)).toHaveLength(1));
+        const card = approvals.list(userId)[0];
+        if (!card) throw new Error("Missing approval");
+        expect(card.serverChange?.impact).toContain("30 → 60");
+        if (choice === "forget") await api("POST", `${url}/forget`, {});
+        approvals.decide(userId, card.id, choice === "deny" ? "deny" : "allow");
+        expect((await poll(stopped)).json().job).toBeNull();
+        expect(await apply).toMatchObject({
+          outcome: choice === "deny" ? "declined" : choice === "allow" ? "completed" : "cancelled",
+        });
+      }
+      expect(changes).toHaveLength(1);
+      expect(changes[0]).toMatchObject({ change: edit, digest: setting.digest });
+    } finally {
+      server.close();
+      await api("POST", `${url}/forget`, {});
+      await grant("off");
+    }
+  }, 20000);
 
   it("cannot reuse plans, change targets or keep permission while waiting", async () => {
     for (const scenario of ["deny", "revoked", "replaced", "upgraded", "always"]) {

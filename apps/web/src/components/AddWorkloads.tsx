@@ -1,11 +1,12 @@
 import type { ServerDetail } from "@shipmate/core";
 import { useId, useState } from "react";
+import { errorMessage, request } from "../api.js";
 import { copyText } from "../lib/clipboard.js";
 import { workloadCommand } from "../lib/workload-command.js";
 import { NavIcon } from "./icons.js";
 import { Button, ErrorText, TextAreaField } from "./ui.js";
 
-function CopyCommand({ command, label }: { command: string; label: string }) {
+export function CopyCommand({ command, label }: { command: string; label: string }) {
   const [copied, setCopied] = useState("");
   const [failed, setFailed] = useState(false);
   return (
@@ -53,6 +54,29 @@ export function AddWorkloads({ host }: { host: ServerDetail }) {
 function Editor({ host }: { host: ServerDetail }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
+  const [found, setFound] = useState<string[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [failure, setFailure] = useState("");
+  const picked = input
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  async function discover() {
+    setChecking(true);
+    setFailure("");
+    try {
+      const { containers } = await request<{ containers: string[] }>(
+        "POST",
+        `/api/servers/${encodeURIComponent(host.id)}/ssh/discover`,
+        {},
+      );
+      setFound(containers.filter((n) => !host.targets.some((t) => t.name === n)));
+    } catch (e) {
+      setFailure(errorMessage(e));
+    } finally {
+      setChecking(false);
+    }
+  }
   const [logs, setLogs] = useState(false);
   const [upgrade, setUpgrade] = useState(false);
   const [changes, setChanges] = useState(false);
@@ -87,7 +111,12 @@ function Editor({ host }: { host: ServerDetail }) {
             {host.targets.length ? "Expand monitoring" : "Add your first workload"}
           </h3>
           <p className="text-xs text-slate-600 dark:text-slate-300">
-            Keep this connection and existing agent access.
+            {host.targets.length
+              ? "Keep this connection and existing agent access."
+              : "Host status only. Agents cannot see containers yet."}
+            {allowLogs &&
+              !host.ssh?.enabled &&
+              " For automatic discovery, set up SSH under Access."}
           </p>
         </div>
         <Button aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
@@ -100,6 +129,58 @@ function Editor({ host }: { host: ServerDetail }) {
         className="space-y-3 border-t border-accent-200 pt-3 text-xs leading-relaxed dark:border-accent-800"
       >
         <strong className="block">Run in {terminal} as the original installer.</strong>
+        {allowLogs && host.ssh?.enabled && (
+          <div className="space-y-2 rounded-lg bg-white p-3 dark:bg-slate-900">
+            <Button size="sm" disabled={checking || !host.online} onClick={() => void discover()}>
+              {checking ? "Checking Docker…" : "Find containers over SSH"}
+            </Button>
+            <ErrorText>{failure}</ErrorText>
+            {found &&
+              (found.length ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong>{found.length} outside monitoring</strong>
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        setInput(
+                          found.every((n) => picked.includes(n))
+                            ? picked.filter((n) => !found.includes(n)).join(", ")
+                            : [...new Set([...picked, ...found])].join(", "),
+                        )
+                      }
+                    >
+                      {found.every((n) => picked.includes(n)) ? "Clear selection" : "Select all"}
+                    </Button>
+                  </div>
+                  <div className="grid max-h-56 overflow-auto @xl:grid-cols-2">
+                    {found.map((n) => (
+                      <label key={n} className="flex min-h-10 items-center gap-2 break-all">
+                        <input
+                          type="checkbox"
+                          checked={picked.includes(n)}
+                          onChange={(e) =>
+                            setInput(
+                              (e.target.checked
+                                ? [...picked, n]
+                                : picked.filter((x) => x !== n)
+                              ).join(", "),
+                            )
+                          }
+                        />
+                        {n}
+                      </label>
+                    ))}
+                  </div>
+                  <p>
+                    Only you see this list. Run the update command below to add your selections.
+                  </p>
+                </>
+              ) : (
+                <p>No additional containers found.</p>
+              ))}
+          </div>
+        )}
         {allowLogs && (
           <>
             <p>Need the names? Run this first to list running and stopped containers.</p>

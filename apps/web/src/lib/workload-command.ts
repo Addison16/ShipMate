@@ -5,6 +5,7 @@ type Binding = Pick<
   "id" | "platform" | "native" | "name" | "configurationCheck" | "online" | "connectorSha"
 >;
 
+export type FileRule = { target: string; file: string; path: string; fields: string[] };
 // Validate every interpolation. The server-specific check binds the command to
 // this exact private configuration without sending the token to the browser.
 export function workloadCommand(
@@ -13,6 +14,7 @@ export function workloadCommand(
   logs = false,
   changes = false,
   upgrade = false,
+  rule?: FileRule | null,
 ) {
   const names = input
     .split(/[,\n]/)
@@ -30,7 +32,37 @@ export function workloadCommand(
     return { error: "Check the server connection and refresh the page." };
   if (upgrade && (native || !host.connectorSha || !/^[a-f0-9]{64}$/.test(host.connectorSha)))
     return { error: "Refresh the dashboard for a verified connector download." };
-  if (!names.length && !logs && !changes && !upgrade)
+  if (rule !== undefined && (native || !["docker", "unraid"].includes(platform)))
+    return { error: "Choose a local Docker connector." };
+  if (
+    rule &&
+    (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(rule.target) ||
+      !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(rule.file) ||
+      rule.path.length > 384 ||
+      !/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)+[A-Za-z0-9_-][A-Za-z0-9_.-]*\.json$/.test(
+        rule.path,
+      ) ||
+      !rule.fields.length ||
+      rule.fields.length > 10 ||
+      rule.fields.some(
+        (k) =>
+          !/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(k) ||
+          /pass|secret|token|key|auth|credential|cookie|session|private|cert|command|script|exec|shell|hook|url|path|plugin|proto|constructor/i.test(
+            k,
+          ),
+      ))
+  )
+    return {
+      error:
+        "Choose a container, a short alias, an absolute .json path without spaces and up to 10 non-sensitive field names.",
+    };
+  const grant =
+    rule === undefined
+      ? ""
+      : rule === null
+        ? " | .sshFiles=[]"
+        : ` | select(.changes and (.targets|index("${rule.target}"))) | .sshFiles=(((.sshFiles // []) | map(select(.file!="${rule.file}"))) + [${JSON.stringify({ file: rule.file, path: rule.path, target: rule.target, fields: rule.fields })}]) | select((.sshFiles|length)<=8)`;
+  if (!names.length && !logs && !changes && !upgrade && rule === undefined)
     return { error: "Enter at least one name or ID." };
   const error = setupProblem({
     platform,
@@ -92,7 +124,7 @@ export function workloadCommand(
   jq -es --argjson names '${JSON.stringify(names)}' '
     select(length==1) | .[0] |
     select(.platform=="${platform}" and has("unraidApi")==${native} and (.targets|type=="array")) |
-    .targets += ($names - .targets) | select((.targets|length)>=${changes || logs ? 1 : 0} and (.targets|length)<=80)${logs ? " | .logViewer=true" : ""}${changes ? " | select((.images|length)==0 and .diagnostics==false and ((.autoRestart // [])|length)==0) | .changes=true" : ""}' connector.json >"$next" || stop "Check the platform and select 1 to 80 workloads. Review existing launch, diagnostics and automatic restart permissions manually."
+    .targets += ($names - .targets) | select((.targets|length)>=${changes || logs ? 1 : 0} and (.targets|length)<=80)${logs ? " | .logViewer=true" : ""}${changes ? " | select((.images|length)==0 and .diagnostics==false and ((.autoRestart // [])|length)==0) | .changes=true" : ""}${grant}' connector.json >"$next" || stop "Check the platform and select 1 to 80 workloads. Review existing launch, diagnostics and automatic restart permissions manually."
   echo 'Checking ${name} locally. Keep this terminal open.'
   bash "$runner" "$next" --check |
     jq -e --slurpfile c "$next" '
@@ -105,6 +137,12 @@ export function workloadCommand(
       ? `printf 'Allow approved actions for ALL configured workloads? Type allow to continue  '
   IFS= read -r answer
   [[ $answer == allow ]] || stop "Cancelled. Nothing changed."`
+      : ""
+  }
+  ${
+    rule !== undefined
+      ? `echo 'SSH file permissions after saving (same alias replaces the old entry)'
+  jq '.sshFiles' "$next"`
       : ""
   }
   printf 'Existing agent access applies to this list. Type add to save  '

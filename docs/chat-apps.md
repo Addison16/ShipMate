@@ -131,6 +131,23 @@ screen with no chat around it. On a phone, people can add it to their home scree
 A shared app is just as locked as in the chat. Each visitor's saved data stays in their own
 browser.
 
+## Bookmark and Home Screen icons
+
+**On iPhone, open the app’s own link in Safari before bookmarking.** A bookmark for the Shipmate home address uses the homepage icon, even if you rename it after a game.
+
+- Ask the agent to design a bookmark icon alongside the app. Share the new version to publish its design. Older apps without artwork get their own generated tile.
+- In **Shared apps** or the app’s **Share** dialog, choose **Upload icon** to override it with a square PNG, JPEG or WebP. New builds keep your upload. **Reset** restores the app’s current design.
+- The owner can choose **Use on homepage** to publish a separate copy for everyone, including visitors who are signed out. Stopping sharing leaves that copy in place. **Settings → Appearance** also accepts an upload or a logo from an AI-created custom theme. Reset there to restore the theme icons.
+- Open the updated link and add the bookmark or Home Screen shortcut again if an old icon persists. Members-only icons require a signed-in browser.
+
+For file builds, `publish_app` accepts an optional `icon` with `svg` and a six-digit `accent` such as `#4338ca`. Inline HTML can include the following comment. JSX uses the same contents inside a block comment.
+
+```html
+<!-- shipmate-icon #4338ca <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2L22 22H2Z"/></svg> -->
+```
+
+Use a viewBox and simple geometric shapes. Shipmate checks the mark, renders PNG sizes for tabs, Apple touch icons and the web manifest, and keeps each app’s launch address separate.
+
 ## Big apps, written as files
 
 A big game or app does not fit in one reply: it gets cut off. For those, the agent writes the app

@@ -3,6 +3,7 @@ export * from "./chat-apps.js";
 export * from "./chatgpt-callback.js";
 export * from "./color.js";
 export * from "./crew.js";
+export * from "./discord-alerts.js";
 export * from "./host-setup.js";
 export * from "./hosts.js";
 export * from "./memory.js";

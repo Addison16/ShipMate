@@ -18,7 +18,12 @@ import type { AuditService } from "../services/audit.js";
 import type { SettingsService } from "../services/settings.js";
 import type { WebService } from "../services/web.js";
 import { ContainerLogs } from "./container-logs.js";
-import { DiscordAlerts, type DiscordSettings, type StoredHook } from "./discord-alerts.js";
+import {
+  DiscordAlerts,
+  type DiscordSettings,
+  preferences,
+  type StoredHook,
+} from "./discord-alerts.js";
 import { diagnose } from "./doctor.js";
 import {
   allowedByConnector,
@@ -265,7 +270,7 @@ export class HostService {
               },
             }
           : {}),
-        ...(host.discord ? { discord: { mode: host.discord.mode } } : {}),
+        ...(host.discord ? { discord: preferences(host.discord) } : {}),
         history: host.history ?? [],
         agents: agents
           .filter((agent) => host.grants[agent.id])
@@ -438,7 +443,7 @@ export class HostService {
       }
       const ciphertext = config.url ? this.vault.encrypt(config.url) : host.discord?.ciphertext;
       if (!ciphertext) throw new HttpError(400, "Paste the Discord webhook URL first.");
-      host.discord = { mode: config.mode, ciphertext };
+      host.discord = { ...preferences(config), ciphertext };
       if (this.#latest.has(id)) host.lastOnline = true;
     });
     this.#forgetAlerts(id);

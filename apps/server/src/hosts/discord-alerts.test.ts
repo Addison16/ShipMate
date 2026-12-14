@@ -1,3 +1,4 @@
+import { DISCORD_EVENTS, type DiscordEvent, discordEvents } from "@shipmate/core";
 import { SecretVault } from "@shipmate/providers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEST_DATABASE_URL, testApp } from "../testing.js";
@@ -25,7 +26,14 @@ const read = (severity?: "critical" | "warning"): Reading => ({
     ? [{ code: "disk", target: "server", severity, title: token, evidence: token, advice: token }]
     : [],
 });
-const create = (mode: StoredHook["mode"]) =>
+const custom = (events: DiscordEvent[]) =>
+  new DiscordAlerts(
+    "tower",
+    { mode: "custom", events, ciphertext: vault.encrypt(url) },
+    vault,
+    vi.fn(),
+  );
+const create = (mode: Exclude<StoredHook["mode"], "custom">) =>
   new DiscordAlerts("tower", { mode, ciphertext: vault.encrypt(url) }, vault, vi.fn());
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -89,6 +97,85 @@ describe("Discord server alerts", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(send).toHaveBeenCalledTimes(4);
     silent.close();
+  });
+  it("expands old presets and rejects impossible or ambiguous event lists", () => {
+    expect(discordEvents({ mode: "all" })).toEqual(DISCORD_EVENTS);
+    expect(discordEvents({ mode: "only" })).toEqual([
+      "offline",
+      "disk.critical",
+      "memory.critical",
+      "array.critical",
+      "failed.critical",
+      "oom.critical",
+      "crash_loop.critical",
+    ]);
+    expect(discordEvents()).toContain("online");
+    expect(discordEvents()).toContain("disk.cleared");
+    expect(discordEvents()).not.toContain("cpu.warning");
+    for (const events of [
+      ["cpu.critical"],
+      ["disk.cleared"],
+      ["offline", "offline"],
+      ["unknown"],
+      ["failed.warning"],
+    ]) {
+      expect(DiscordSettings.safeParse({ mode: "custom", events }).success).toBe(false);
+    }
+    expect(DiscordSettings.safeParse({ mode: "custom", events: DISCORD_EVENTS }).success).toBe(
+      true,
+    );
+    expect(DiscordSettings.safeParse({ mode: "custom", events: [] }).success).toBe(true);
+  });
+
+  it("routes only the selected levels and never sends a false recovery on escalation", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn().mockImplementation(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", send);
+    const warnings = custom(["disk.warning", "disk.cleared"]);
+    warnings.sample(read("warning"));
+    expect(send.mock.calls[0]?.[1].body).toContain("Warning · Low disk space");
+    warnings.sample(read("critical"));
+    warnings.sample();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(send).toHaveBeenCalledTimes(1);
+    warnings.sample(read());
+    expect(send.mock.calls[1]?.[1].body).toContain("Cleared · Low disk space");
+    expect(send.mock.calls[1]?.[1].body).not.toContain("Connector online");
+    warnings.close();
+    const urgent = custom(["disk.critical", "disk.cleared"]);
+    urgent.sample(read("warning"));
+    urgent.sample(read());
+    expect(send).toHaveBeenCalledTimes(2);
+    urgent.sample(read("critical"));
+    expect(send.mock.calls[2]?.[1].body).toContain("Critical · Low disk space");
+    urgent.sample(read("warning"));
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(send).toHaveBeenCalledTimes(3);
+    urgent.sample(read());
+    expect(send).toHaveBeenCalledTimes(4);
+    urgent.close();
+  });
+  it("lets owners select reconnections independently, suppress clears and pause delivery", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn().mockImplementation(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", send);
+    const channel = custom(["online", "disk.warning"]);
+    channel.sample();
+    expect(send).not.toHaveBeenCalled();
+    channel.sample(read());
+    expect(send.mock.calls[0]?.[1].body).toContain("Recovered · Connector online");
+    channel.sample(read("warning"));
+    channel.sample(read());
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(send.mock.calls[1]?.[1].body).not.toContain("Cleared");
+    channel.close();
+    const paused = custom([]);
+    paused.sample();
+    paused.sample(read("critical"));
+    paused.sample(read());
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(send).toHaveBeenCalledTimes(2);
+    paused.close();
   });
   it("respects Discord Retry-After and keeps sensitive responses private", async () => {
     vi.useFakeTimers();
@@ -174,9 +261,24 @@ it.skipIf(!TEST_DATABASE_URL)(
       const hosts = await api("GET", "/api/servers");
       expect(hosts.json().hosts[0].discord).toEqual({ mode: "all" });
       expect(hosts.json().hosts[0].agents).toEqual([]);
+      const choices = { mode: "custom", events: ["failed.critical", "failed.cleared", "online"] };
+      expect((await api("PUT", path, choices, admin)).statusCode).toBe(403);
+      expect((await api("PUT", path, choices)).statusCode).toBe(200);
+      const updated = await api("GET", "/api/servers");
+      expect(updated.json().hosts[0].discord).toEqual(choices);
+      expect(updated.body).not.toContain("ciphertext");
+      await poll();
+      expect(send.mock.calls[2]?.[0]).toBe(`${url}?wait=true`);
+      expect(send.mock.calls[2]?.[1].body).toContain("Workload failure");
+      expect(send.mock.calls[2]?.[1].body).not.toContain("Low disk space");
+      expect((await api("PUT", path, { mode: "custom", events: [] })).statusCode).toBe(200);
+      await poll();
+      expect(send).toHaveBeenCalledTimes(3);
       const state = await app.services.settings.getJson("managedHosts");
       const events = await app.services.audit.list({ limit: 20 });
-      expect(JSON.stringify([saved.body, hosts.body, state, events])).not.toContain(token);
+      expect(JSON.stringify([saved.body, hosts.body, updated.body, state, events])).not.toContain(
+        token,
+      );
       expect(hosts.body).not.toContain("ciphertext");
       expect((await api("DELETE", path, undefined, admin)).statusCode).toBe(403);
       expect((await api("DELETE", path)).statusCode).toBe(200);
@@ -185,7 +287,7 @@ it.skipIf(!TEST_DATABASE_URL)(
       );
       expect((await api("POST", `${path}/test`, {})).statusCode).toBe(409);
       await poll();
-      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenCalledTimes(3);
     } finally {
       await app.close();
     }

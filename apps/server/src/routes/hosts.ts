@@ -91,7 +91,7 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
   app.route<{ Params: { id: string } }>({
     method: ["PUT", "DELETE"],
     url: webhookPath,
-    bodyLimit: 640,
+    bodyLimit: 1536,
     async handler(req, reply) {
       requireRole(req.user, "owner");
       reply.header("cache-control", "no-store");

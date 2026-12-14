@@ -1,7 +1,16 @@
+import {
+  DISCORD_EVENTS,
+  DISCORD_ISSUES,
+  type DiscordEvent,
+  type DiscordIssue,
+  type DiscordPreferences,
+  discordEvents,
+  followsIssue,
+} from "@shipmate/core";
 import type { SecretVault } from "@shipmate/providers";
 import { z } from "zod";
 import { HttpError } from "../auth.js";
-import { IncidentTracker, offlineFinding, type Reading } from "./monitor.js";
+import { IncidentTracker, incidentKey, offlineFinding, type Reading } from "./monitor.js";
 
 const webhook = z
   .string()
@@ -9,35 +18,40 @@ const webhook = z
     /^https:\/\/discord\.com\/api\/webhooks\/[1-9]\d{15,19}\/[a-zA-Z0-9_-]{32,200}$/,
     "Paste the HTTPS webhook URL copied from Discord.",
   );
-export const DiscordSettings = z
-  .object({
-    mode: z.enum(["critical", "all", "only"]),
-    url: webhook.optional(),
-  })
-  .strict();
+export const DiscordSettings = z.discriminatedUnion("mode", [
+  z.object({ mode: z.enum(["critical", "all", "only"]), url: webhook.optional() }).strict(),
+  z
+    .object({
+      mode: z.literal("custom"),
+      events: z
+        .array(z.enum(DISCORD_EVENTS))
+        .max(DISCORD_EVENTS.length)
+        .refine((events) => {
+          const selected = new Set(events);
+          return (
+            selected.size === events.length &&
+            DISCORD_ISSUES.every(
+              ({ code }) => !selected.has(`${code}.cleared`) || followsIssue(selected, code),
+            )
+          );
+        }, "Choose a warning or critical alert for each recovery."),
+      url: webhook.optional(),
+    })
+    .strict(),
+]);
 
-export type StoredHook = { mode: z.infer<typeof DiscordSettings>["mode"]; ciphertext: string };
+export type StoredHook = DiscordPreferences & { ciphertext: string };
+export function preferences(hook: DiscordPreferences): DiscordPreferences {
+  return hook.mode === "custom" ? { mode: "custom", events: hook.events } : { mode: hook.mode };
+}
 
-// Never forward finding text, targets, notes, host addresses, log data or version strings.
-const labels = new Map(
-  Object.entries({
-    offline: "Connector offline",
-    disk: "Low disk space",
-    array: "Array fault",
-    memory: "Memory pressure",
-    load: "High load",
-    cpu: "High CPU usage",
-    failed: "Workload failure",
-    unhealthy: "Failed health check",
-    oom: "Out of memory",
-    exit: "Unexpected exit",
-    crash_loop: "Possible restart loop",
-    restarting: "Repeated restarts",
-  }),
-);
+// Only send fixed labels. Never forward finding text, targets, notes or logs.
+const issues = new Map<string, DiscordIssue>(DISCORD_ISSUES.map((issue) => [issue.code, issue]));
 
 export class DiscordAlerts {
   #incidents = new IncidentTracker();
+  #selected: ReadonlySet<DiscordEvent>;
+  #notified = new Set<string>();
   #abort = new AbortController();
   #pending = new Set<string>();
   #timer?: ReturnType<typeof setTimeout> | undefined;
@@ -49,7 +63,9 @@ export class DiscordAlerts {
     private readonly hook: StoredHook,
     private readonly vault: SecretVault,
     private readonly failed: () => void,
-  ) {}
+  ) {
+    this.#selected = new Set(discordEvents(hook));
+  }
 
   close() {
     clearTimeout(this.#timer);
@@ -66,21 +82,38 @@ export class DiscordAlerts {
   }
 
   sample(reading?: Reading) {
-    const findings = reading?.findings ?? [offlineFinding];
+    if (!this.#selected.size) return;
+    // Track both levels even if only one is selected. An escalation into a muted
+    // level or a missing reading must not announce that the issue cleared.
     const { raised, resolved } = this.#incidents.sample(
-      findings.filter(
-        (f) => this.hook.mode === "all" || f.severity === "critical" || f.code === "offline",
-      ),
+      reading?.findings ?? [offlineFinding],
       reading?.report,
     );
-    for (const f of raised) this.#pending.add(`Alert · ${labels.get(f.code) ?? "Server issue"}`);
-    if (this.hook.mode !== "only")
-      for (const f of resolved)
-        this.#pending.add(
-          f.code === "offline"
-            ? "Recovered · Connector online"
-            : `Cleared · ${labels.get(f.code) ?? "Server issue"}`,
-        );
+    for (const f of raised) {
+      if (f.code === "offline") {
+        if (this.#selected.has("offline")) this.#pending.add("Alert · Connector offline");
+        continue;
+      }
+      const issue = issues.get(f.code);
+      if (!issue || f.severity === "info" || !this.#selected.has(`${issue.code}.${f.severity}`))
+        continue;
+      this.#notified.add(incidentKey(f));
+      this.#pending.add(`${f.severity === "critical" ? "Critical" : "Warning"} · ${issue.label}`);
+    }
+    for (const f of resolved) {
+      if (f.code === "offline") {
+        if (this.#selected.has("online")) this.#pending.add("Recovered · Connector online");
+        continue;
+      }
+      const issue = issues.get(f.code);
+      if (
+        this.#notified.delete(incidentKey(f)) &&
+        issue &&
+        this.#selected.has(`${issue.code}.cleared`)
+      ) {
+        this.#pending.add(`Cleared · ${issue.label}`);
+      }
+    }
     this.#flush();
   }
 
@@ -101,7 +134,7 @@ export class DiscordAlerts {
     this.#next = Date.now() + 30_000;
     const events = [...this.#pending];
     this.#pending.clear();
-    const alert = events.some((e) => e.startsWith("Alert"));
+    const alert = events.some((e) => /^(Alert|Critical|Warning) · /.test(e));
     void this.#send(
       alert ? "Monitoring alert" : "Recovery",
       events.join("\n"),

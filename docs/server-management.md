@@ -434,10 +434,18 @@ cat /etc/ssh/ssh_host_ed25519_key.pub
 ### Discord alerts
 
 1. In Discord, open **Server Settings → Integrations → Webhooks**. [Create a webhook](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks) for a private channel and copy its URL.
-2. In Shipmate, choose **Servers → Alerts**. Paste the URL and choose which events you want. **Enable alerts** saves the encrypted URL. **Send test** posts a message to the channel.
-3. Choose **Remove webhook** to stop notifications and forget the saved URL. Delete the webhook in Discord too if it may have leaked.
+2. In Shipmate, open **Servers**, select the server and choose **Alerts**. Paste the URL. Use **Clear all** to start with an empty checklist, **Select all** for every event or **Defaults** for critical issues, their recoveries and both connector events.
+3. Check **Warning** or **Critical** for each issue you want. Check **Cleared** beside that issue for a follow-up once it ends. A dash means that level is unavailable. **Connector offline** and **Back online** work independently.
+4. Choose **Enable alerts** or **Save alerts**. **Send test** posts a test message to Discord. To change the checklist later, leave the replacement URL blank.
 
-Alerts start off. The default sends critical issues, a lost connector and recoveries. The other choices include warnings or suppress recoveries. Messages contain the server alias and event category. They omit container names, logs and notes. The connector must be running to send readings. If Shipmate itself goes down, it cannot send an alert.
+> [!TIP]
+> **Only want urgent disk alerts?** Choose **Clear all**. In the **Low disk space** row, check **Critical** and **Cleared**. Shipmate alerts at 95% full and sends the follow-up below 85%. Add **Warning** if you also want the earlier alert at 85%.
+
+The checklist covers disk, memory, CPU, system load, Unraid array faults, workload failures, failed health checks, memory kills, unexpected exits, restart loops and repeated restarts. Availability depends on the platform and monitored workloads. Missing data never counts as recovery. The previous presets carry over automatically. Each server has its own choices.
+
+**Pause without losing the URL** by choosing **Clear all → Pause alerts**. To resume, check events and save. **Remove webhook** forgets the saved URL. Delete the webhook in Discord too if it may have leaked.
+
+Alerts start off. The saved URL is encrypted. Messages contain the server alias, event category and alert level. They omit container names, logs and notes. If Shipmate itself goes down, it cannot send an alert.
 
 ### Share a file temporarily
 

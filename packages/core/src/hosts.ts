@@ -1,3 +1,5 @@
+import type { DiscordPreferences } from "./discord-alerts.js";
+
 /** Host credentials and agent grants never belong in crew.yaml or exported agents. */
 export const HOST_PLATFORMS = ["unraid", "docker", "proxmox", "truenas"] as const;
 export type HostPlatform = (typeof HOST_PLATFORMS)[number];
@@ -72,7 +74,7 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
   ssh?: { enabled: boolean; publicKey: string; address?: string };
   connectorSha?: string | undefined;
   configurationCheck?: string | undefined;
-  discord?: { mode: "critical" | "all" | "only" } | undefined;
+  discord?: DiscordPreferences | undefined;
   cpuCount?: number | undefined;
   cpuPercent?: number | undefined;
   gpuCount?: number | undefined;

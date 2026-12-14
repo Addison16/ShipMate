@@ -6,6 +6,7 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Choose individual Discord webhook alerts and recoveries for each server. Previous alert preferences carry over, and you can pause delivery without deleting the webhook.
 - Set the homepage icon from an AI theme, a shared app or an upload. Each shared app has its own tab, Apple touch icon and manifest.
 - Add optional restricted SSH to paired Unraid and Linux Docker hosts. Owners can discover containers and select file permissions. Managing agents can request approved lifecycle actions and individual JSON setting edits.
 

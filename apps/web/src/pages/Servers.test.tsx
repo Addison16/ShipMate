@@ -2,6 +2,7 @@ import type { ServerDetail } from "@shipmate/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { HostAccessCard } from "../components/HostAccessCard.js";
+import { ServerAlerts } from "../components/ServerAlerts.js";
 import { ServerInstructions } from "../components/ServerHelp.js";
 import { ServerScope, WorkloadSelection } from "../components/ServerScope.js";
 import { ServersPage } from "./Servers.js";
@@ -61,6 +62,27 @@ function render(...list: ServerDetail[]) {
 }
 
 describe("Servers dashboard", () => {
+  it("shows every supported Discord choice and checks only the saved selections", () => {
+    const renderAlerts = (discord: ServerDetail["discord"]) =>
+      renderToStaticMarkup(<ServerAlerts host={{ ...host, discord }} reload={async () => {}} />);
+    const html = renderAlerts({
+      mode: "custom",
+      events: ["disk.critical", "disk.cleared", "online"],
+    });
+    expect(html).not.toContain("<select");
+    expect(html.match(/type="checkbox"/g)).toHaveLength(27);
+    expect(html.match(/checked=""/g)).toHaveLength(3);
+    expect(html).toMatch(/aria-label="Low disk space · Critical"[^>]*checked=""/);
+    expect(html).not.toMatch(/aria-label="Low disk space · Warning"[^>]*checked=""/);
+    expect(html).toMatch(/aria-label="High CPU usage · Cleared"[^>]*disabled=""/);
+    expect(html).not.toContain("High CPU usage · Critical");
+    expect(html).toContain("Select all");
+    expect(html).toContain("Clear all");
+    expect(renderAlerts({ mode: "all" })).toContain("27 of 27 selected");
+    expect(renderAlerts({ mode: "only" })).toContain("7 of 27 selected");
+    expect(renderAlerts({ mode: "custom", events: [] })).toContain("Paused");
+    expect(renderAlerts(undefined)).toContain("14 of 27 selected");
+  });
   it("offers a distinct host-only path and opt-in discovery for every platform", () => {
     for (const platform of ["docker", "unraid", "proxmox", "truenas"] as const) {
       const html = renderToStaticMarkup(

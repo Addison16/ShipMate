@@ -208,8 +208,10 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           "Discord alerts",
           <>
             Select <strong>Servers → Alerts</strong>. Add a webhook for a private Discord channel.
-            Choose which events to send, enable alerts and send a test. Remove the webhook here to
-            stop sending them.
+            Check Warning or Critical for each issue, then Cleared for any follow-ups you want.
+            Choose Connector offline and Back online independently. Save your choices and send a
+            test. Use <strong>Clear all → Pause alerts</strong> to keep the URL without sending
+            alerts.
           </>,
         ],
         [

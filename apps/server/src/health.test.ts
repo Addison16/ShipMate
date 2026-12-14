@@ -85,6 +85,82 @@ describe("versions and image tags", () => {
 });
 
 describe("release check", () => {
+  it("skips a malformed latest tag and selects the newest stable version", async () => {
+    const seen: string[] = [];
+    const bad = { tag_name: "v0.6.9.1" };
+    const checker = new ReleaseChecker({
+      current: "0.6.9",
+      enabled: true,
+      apiBase: "https://gh.test",
+      fetchImpl: async (url) => {
+        seen.push(String(url));
+        return Response.json(
+          String(url).endsWith("/latest")
+            ? bad
+            : [
+                bad,
+                { tag_name: "v0.6.11", draft: true },
+                { tag_name: "v0.6.12", prerelease: true },
+                { tag_name: "v0.6.13-rc.1" },
+                { tag_name: "v0.7.00" },
+                { tag_name: "v0.6.9" },
+                { tag_name: "v0.6.10", name: "Docker and SSH" },
+              ],
+        );
+      },
+    });
+    expect(await checker.check()).toMatchObject({
+      error: null,
+      latest: { version: "0.6.10", name: "Docker and SSH" },
+      updateAvailable: true,
+    });
+    await checker.check();
+    expect(seen).toEqual([
+      "https://gh.test/repos/Addison16/ShipMate/releases/latest",
+      "https://gh.test/repos/Addison16/ShipMate/releases?per_page=30",
+    ]);
+  });
+
+  it("keeps the last good release if no stable fallback is available", async () => {
+    const replies = [
+      Response.json({ tag_name: "v0.6.9" }),
+      Response.json({ tag_name: "v0.6.9.1" }),
+      Response.json([]),
+      Response.json({ tag_name: "broken" }),
+      new Response("", { status: 429 }),
+    ];
+    const checker = new ReleaseChecker({
+      current: "0.6.9",
+      enabled: true,
+      fetchImpl: async () => replies.shift() ?? new Response("", { status: 500 }),
+    });
+    expect((await checker.check()).error).toBeNull();
+    expect(await checker.check(true)).toMatchObject({
+      latest: { version: "0.6.9" },
+      updateAvailable: false,
+      error: "No valid stable release found on GitHub",
+    });
+    expect((await checker.check(true)).error).toContain("rate limit");
+  });
+
+  it("does not make another request when there are no releases", async () => {
+    let calls = 0;
+    const checker = new ReleaseChecker({
+      current: "0.6.9",
+      enabled: true,
+      fetchImpl: async () => {
+        calls++;
+        return new Response("", { status: 404 });
+      },
+    });
+    expect(await checker.check()).toMatchObject({
+      latest: null,
+      updateAvailable: false,
+      error: null,
+    });
+    expect(calls).toBe(1);
+  });
+
   it("caches, tolerates failures and can be turned off", async () => {
     let calls = 0;
     let fail = false;

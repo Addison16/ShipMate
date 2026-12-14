@@ -11,6 +11,10 @@ it's visible. These checks share the server's six-hour GitHub cache and skip dia
 For an immediate GitHub check, open **Settings → Health and updates** and choose
 **Check again**.
 
+If the latest tag has an invalid version, Shipmate checks up to 30 recent releases for
+the newest stable version. Drafts and previews are skipped. When GitHub is unavailable,
+the last successful result stays visible with a warning.
+
 ## What the Health page shows
 
 - **The running version** and the latest release on GitHub, with a link to its release notes.

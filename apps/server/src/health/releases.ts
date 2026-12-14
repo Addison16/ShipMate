@@ -6,6 +6,25 @@ const FRESH_MS = 6 * 60 * 60_000;
 /** After a failure, try again sooner. */
 const RETRY_MS = 15 * 60_000;
 
+interface GitHubRelease {
+  tag_name?: string;
+  name?: string | null;
+  html_url?: string;
+  published_at?: string | null;
+  draft?: boolean;
+  prerelease?: boolean;
+}
+
+/** The stable Docker build only accepts three unpadded version components. */
+function stable(release: GitHubRelease | null): release is GitHubRelease & { tag_name: string } {
+  return (
+    typeof release?.tag_name === "string" &&
+    !release.draft &&
+    !release.prerelease &&
+    /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(release.tag_name)
+  );
+}
+
 /** "v1.2.3" or "1.2.3-rc.1" → [1, 2, 3] plus the pre-release part; null if not semver. */
 export function parseVersion(v: string): { nums: [number, number, number]; pre: string } | null {
   const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(v.trim());
@@ -77,33 +96,47 @@ export class ReleaseChecker {
     const repo = this.options.repo ?? RELEASES_REPO;
     const at = this.options.now?.() ?? Date.now();
     try {
-      const res = await (this.options.fetchImpl ?? fetch)(`${base}/repos/${repo}/releases/latest`, {
-        headers: {
-          accept: "application/vnd.github+json",
-          "user-agent": `shipmate/${this.options.current}`,
-        },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (res.status === 404) {
+      const signal = AbortSignal.timeout(8000);
+      const request = async (suffix: string) => {
+        const res = await (this.options.fetchImpl ?? fetch)(
+          `${base}/repos/${repo}/releases${suffix}`,
+          {
+            headers: {
+              accept: "application/vnd.github+json",
+              "user-agent": `shipmate/${this.options.current}`,
+            },
+            signal,
+          },
+        );
+        if (res.status === 404 && suffix === "/latest") return null;
+        if (!res.ok) {
+          const limited = res.status === 403 || res.status === 429;
+          throw new Error(
+            limited
+              ? "GitHub rate limit reached. Trying again later."
+              : `GitHub answered ${res.status}`,
+          );
+        }
+        return res;
+      };
+      const res = await request("/latest");
+      if (!res) {
         this.#cache = { at, ok: true, latest: null, error: null };
         return;
       }
-      if (!res.ok) {
-        const limited = res.status === 403 || res.status === 429;
-        throw new Error(
-          limited
-            ? "GitHub rate limit reached; trying again later"
-            : `GitHub answered ${res.status}`,
-        );
+      const latest = (await res.json()) as GitHubRelease | null;
+      let body = latest;
+      if (!stable(latest)) {
+        // A GitHub release can be published even when its tag failed the Docker build.
+        // Spend at most one more request, within the original timeout.
+        const recent = await (await request("?per_page=30"))?.json();
+        const candidates: GitHubRelease[] = Array.isArray(recent) ? recent : [];
+        body =
+          candidates.filter(stable).sort((a, b) => compareVersions(b.tag_name, a.tag_name))[0] ??
+          null;
       }
-      const body = (await res.json()) as {
-        tag_name?: string;
-        name?: string | null;
-        html_url?: string;
-        published_at?: string | null;
-      };
-      const version = (body.tag_name ?? "").replace(/^v/, "");
-      if (!parseVersion(version)) throw new Error(`unexpected release tag "${body.tag_name}"`);
+      if (!stable(body)) throw new Error("No valid stable release found on GitHub");
+      const version = body.tag_name.replace(/^v/, "");
       this.#cache = {
         at,
         ok: true,

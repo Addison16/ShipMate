@@ -80,12 +80,12 @@ describe.skipIf(!TEST_DATABASE_URL)("guided host setup", () => {
     }
   });
   it("keeps blank host status read-only and waits for the owner to confirm discovery", async () => {
-    const request = (t: SetupTicket, containers: string[]) =>
+    const request = (t: SetupTicket, containers: string[], labels?: Record<string, string>) =>
       app.inject({
         method: "POST",
         url: HOST_SETUP,
         headers: { authorization: `Bearer ${t.id}.${t.code}` },
-        payload: { containers },
+        payload: { containers, labels },
       });
     const choose = (t: SetupTicket, targets: string[], session = cookie) =>
       app.inject({
@@ -102,8 +102,33 @@ describe.skipIf(!TEST_DATABASE_URL)("guided host setup", () => {
       expect((await request(hostOnly, ["hidden"])).statusCode).toBe(409);
       expect((await redeem(hostOnly, "GET")).json()).toMatchObject({ targets: [], changes: false });
     }
-    for (const invalid of [{ platform: "proxmox", targets: [] }, { targets: ["web"] }]) {
-      expect((await create({ ...invalid, discover: true })).statusCode).toBe(400);
+    expect((await create({ targets: ["web"], discover: true })).statusCode).toBe(400);
+    for (const platform of ["proxmox", "truenas"]) {
+      const prox = platform === "proxmox";
+      const id = prox ? "vm:101" : "media";
+      const labels = prox ? { [id]: "fileserver" } : undefined;
+      const setup = (
+        await create({ name: `test-${platform}`, platform, targets: [], discover: true })
+      ).json<SetupTicket>();
+      expect((await request(setup, [prox ? "media" : "vm:101"])).statusCode).toBe(400);
+      expect((await request(setup, [id], { "ct:104": "other" })).statusCode).toBe(400);
+      expect((await request(setup, [id], { [id]: "bad label!" })).statusCode).toBe(400);
+      expect((await request(setup, [id], labels)).statusCode).toBe(200);
+      const progress = (await status(setup.id)).json();
+      expect(progress.containers).toEqual([id]);
+      expect(progress.labels).toEqual(labels);
+      expect((await choose(setup, [prox ? "vm:102" : "other"])).statusCode).toBe(400);
+      expect((await choose(setup, [id])).statusCode).toBe(200);
+      expect((await status(setup.id)).json()).toEqual({
+        pending: true,
+        host: null,
+        selected: [id],
+      });
+      expect((await redeem(setup, "GET")).json()).toMatchObject({
+        targets: [id],
+        discover: false,
+        changes: false,
+      });
     }
     const t = (await create({ targets: [], discover: true, changes: true })).json<SetupTicket>();
     expect((await redeem(t)).statusCode).toBe(409);

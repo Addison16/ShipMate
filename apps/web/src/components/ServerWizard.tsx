@@ -12,7 +12,7 @@ import { useThemeWords } from "../appearance.js";
 import { copyText } from "../lib/clipboard.js";
 import { useResource } from "../lib/useResource.js";
 import { type IconName, NavIcon } from "./icons.js";
-import { ContainerSelection, type Scope, ServerScope } from "./ServerScope.js";
+import { type Scope, ServerScope, WorkloadSelection, workloadNoun } from "./ServerScope.js";
 import {
   Badge,
   Button,
@@ -139,10 +139,10 @@ function TerminalStep({ plan }: { plan: HostSetup }) {
       ) : (
         <Muted>
           {plan.platform === "proxmox"
-            ? "Choose the node that owns the guests."
+            ? "Use the node that owns the VMs and LXC containers. Repeat setup on other nodes as needed."
             : plan.platform === "docker"
               ? "Use an account with access to Docker."
-              : "Use a private, persistent home directory and an account with midclt."}
+              : "Use the TrueNAS host shell with midclt and a private, persistent home directory. Avoid the shell inside an app."}
         </Muted>
       )}
     </div>
@@ -170,7 +170,9 @@ function Install({
   return (
     <>
       {progress.data?.containers ? (
-        <ContainerSelection
+        <WorkloadSelection
+          platform={plan.platform}
+          labels={progress.data.labels}
           containers={progress.data.containers}
           changes={plan.changes}
           busy={busy}
@@ -255,8 +257,8 @@ function Install({
           </div>
           {plan.discover && (
             <Tip icon="search">
-              <strong>Return here to choose containers.</strong> Keep the terminal open while you
-              select names.
+              <strong>Return here to choose {workloadNoun(plan.platform)}.</strong> Keep the
+              terminal open while you select names.
             </Tip>
           )}
         </>
@@ -272,7 +274,7 @@ function Install({
             {paired?.lastSeen
               ? "Report expired"
               : plan.discover && !progress.data?.selected
-                ? "Waiting for container names"
+                ? `Waiting for ${workloadNoun(plan.platform)}`
                 : "Waiting for a live report"}
           </span>
           <Button
@@ -726,7 +728,11 @@ export function ServerWizard({
                     hint={
                       unraid
                         ? "Unraid → Docker → Shipmate → Edit. Enter the host port mapped to container port 3000."
-                        : "Use the published web port reachable from the host."
+                        : platform === "truenas"
+                          ? "In TrueNAS Apps, open Shipmate and use the published Web UI port."
+                          : platform === "proxmox"
+                            ? "Only use this if the node itself serves Shipmate. For a VM or LXC, choose the HTTPS option above."
+                            : "Use the published web port reachable from the host."
                     }
                   />
                 ) : (
@@ -736,7 +742,13 @@ export function ServerWizard({
                     required
                     onChange={(e) => setOrigin(e.target.value)}
                     placeholder="https://shipmate.example.com"
-                    hint="Use an HTTPS address the connector can reach directly, without a path or redirect."
+                    hint={
+                      platform === "proxmox"
+                        ? "For Shipmate in a VM or LXC, use the direct HTTPS address of Shipmate. The node must be able to open it."
+                        : platform === "truenas"
+                          ? "Running Shipmate as an app on this NAS? Choose On this same host above and enter the published port."
+                          : "Use an HTTPS address the connector can reach directly, without a path or redirect."
+                    }
                   />
                 )}
                 <Tip icon="servers">

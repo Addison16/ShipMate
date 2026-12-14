@@ -20,7 +20,7 @@ const Env = z.object({
   SHIPMATE_TRUST_PROXY: z.string().default("loopback,linklocal,uniquelocal"),
   DATABASE_URL: z.string().min(1),
   SHIPMATE_DATA_DIR: z.string().default("/data"),
-  /** Dedicated read-only mounts, one direct child per paired server. */
+  /** Read-only server mounts under <server> or <server>.locations/<label>. */
   SHIPMATE_FILE_ROOT: z.preprocess(
     (v) => (v === "" ? undefined : v),
     z

@@ -2,6 +2,7 @@ import type { BigIntStats } from "node:fs";
 import { constants } from "node:fs";
 import { type FileHandle, lstat, open, opendir, readFile, readlink, stat } from "node:fs/promises";
 import { resolve } from "node:path";
+import { validSharedFileName as allowed, sensitiveFileName } from "@shipmate/core";
 import { HttpError } from "../auth.js";
 import type { Config } from "../config.js";
 import { HostName } from "./policy.js";
@@ -12,22 +13,6 @@ const O_PATH = 0o10000000;
 const pinned = (f: FileHandle) => `/proc/self/fd/${f.fd}`;
 const unavailable = () => new HttpError(404, "This file or folder is unavailable.");
 const system = /^\/(?:etc|boot|proc|sys|dev|run|root|bin|sbin|usr|lib64?|app|data|var)(?:\/|$)/;
-const privateName =
-  /^(?:appdata|shipmate-admin|connector(?:\.json|\.log|\.lock)?|shipmate-host\.sh|unraid-api\.sh|start\.sh|passwd|shadow|ssh|authorized_keys|id_(?:rsa|dsa|ed25519|ecdsa).*|postgres|credentials?|secrets?|tokens?|private[-_]?keys?|config|env|etc|proc|sys|dev|root|boot)(?:$|\.)|\.(?:key|pem|p12|pfx|kdbx|env|sqlite3?|db|jks|ovpn|crt|der|keystore)$/i;
-const sensitive =
-  /(?:^|[._ -])(?:api[-_]?keys?|credentials?|passwords?|secrets?|tokens?|private[-_]?keys?|auth|shipmate-admin|appdata)(?:$|[._ -])/i;
-function allowed(name: string) {
-  return (
-    !!name &&
-    name.trim() === name &&
-    !name.startsWith(".") &&
-    !/[\p{Cc}\p{Cf}\\/:]/u.test(name) &&
-    !privateName.test(name) &&
-    !sensitive.test(name) &&
-    Buffer.byteLength(name) <= 255 &&
-    Buffer.from(name).toString() === name
-  );
-}
 function regular(st: BigIntStats) {
   return st.isFile() && st.nlink === 1n && st.size <= BigInt(Number.MAX_SAFE_INTEGER);
 }
@@ -75,10 +60,14 @@ export class FileRoot {
   ) {}
   // Resolve one component at a time relative to the previous descriptor. Never
   // open the user-supplied path again after validating its final inode.
-  async #pin(path: string, folder: boolean) {
+  async #pin(path: string, folder: boolean, locations = false) {
     const root = this.config.SHIPMATE_FILE_ROOT;
     const data = resolve(this.config.dirs.root);
-    const parts = path ? path.split("/") : [];
+    // ":" cannot occur in an ordinary relative path. It identifies one
+    // explicit mapping in <server>.locations, separate from the original
+    // <server> directory. Only the internal root listing can open the parent.
+    const mapped = path.startsWith(":");
+    const parts = path ? (mapped ? path.slice(1) : path).split("/") : [];
     if (
       process.platform !== "linux" ||
       !root ||
@@ -87,7 +76,7 @@ export class FileRoot {
       root
         .slice(1)
         .split("/")
-        .some((part) => part.startsWith(".") || sensitive.test(part)) ||
+        .some((part) => part.startsWith(".") || sensitiveFileName(part)) ||
       under(root, data) ||
       under(data, root) ||
       !HostName.safeParse(this.name).success ||
@@ -97,8 +86,12 @@ export class FileRoot {
       !parts.every(allowed)
     )
       throw unavailable();
-    const base = [...root.slice(1).split("/"), this.name];
+    const base = [
+      ...root.slice(1).split("/"),
+      mapped || locations ? `${this.name}.locations` : this.name,
+    ];
     const all = [...base, ...parts];
+    const boundary = base.length - 1 + Number(mapped);
     let current: FileHandle | undefined;
     let expected = "";
     let mountId = "";
@@ -113,11 +106,9 @@ export class FileRoot {
         current = next;
         await prior?.close();
         expected += `/${part}`;
-        if (index === base.length - 1) {
-          await checkBase(next, this.config);
-          mountId = await mount(next);
-        }
-        if (index >= base.length && mountId !== (await mount(next))) throw unavailable();
+        if (index === base.length - 1 || index === boundary) await checkBase(next, this.config);
+        if (index === boundary) mountId = await mount(next);
+        if (index > boundary && mountId !== (await mount(next))) throw unavailable();
       }
       if (!current || (await readlink(pinned(current))) !== expected) throw unavailable();
       const st = await current.stat({ bigint: true });
@@ -149,7 +140,20 @@ export class FileRoot {
   }
 
   async list(path: string) {
-    const { file } = await this.#pin(path, true);
+    if (path) return this.#list(path, false);
+    const [original, locations] = await Promise.all([
+      this.#list("", false).catch(() => null),
+      this.#list("", true).catch(() => null),
+    ]);
+    if (!original && !locations) throw unavailable();
+    return {
+      entries: [...(locations?.entries ?? []), ...(original?.entries ?? [])],
+      truncated: !!(original?.truncated || locations?.truncated),
+    };
+  }
+
+  async #list(path: string, locations: boolean) {
+    const { file } = await this.#pin(path, true, locations);
     try {
       const entries = [];
       let scanned = 0;
@@ -161,6 +165,7 @@ export class FileRoot {
         const st = await lstat(`${pinned(file)}/${name}`, { bigint: true }).catch(() => null);
         if (!st || (!st.isDirectory() && !regular(st))) continue;
         entries.push({
+          ...(locations ? { location: true } : {}),
           name,
           dir: st.isDirectory(),
           size: st.isDirectory() ? 0 : Number(st.size),

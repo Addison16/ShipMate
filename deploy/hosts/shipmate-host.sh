@@ -9,7 +9,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 hash_text() { sha256sum | cut -d ' ' -f 1; }
 config=${1:-}
 mode=${2:---run}
-[[ "$mode" == --check || "$mode" == --once || "$mode" == --run ]] || fail "Use CONFIG [--check|--once]"
+[[ "$mode" == --discover || "$mode" == --check || "$mode" == --once || "$mode" == --run ]] || fail "Use CONFIG [--check|--once|--discover]"
 for bin in jq curl sha256sum timeout stat df awk; do command -v "$bin" >/dev/null || fail "Missing $bin"; done
 
 native_enabled=false
@@ -271,66 +271,141 @@ docker_symptoms() {
   printf '%s\n' "$symptoms"
 }
 
-docker_target() {
-  local name=$1
-  docker container inspect --format '{{.Name}} {{.Id}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.Config.Image}} {{json .NetworkSettings.Ports}} {{.State.FinishedAt}}' "$name" 2>/dev/null |
-    jq -Rc --arg n "$name" 'split(" ") | select(.[0]=="/"+$n) |
+# One CLI invocation for the complete list. Docker accepts ID prefixes too.
+# Match the returned name exactly and keep valid rows if a peer disappeared.
+docker_targets() {
+  (($#)) || return 0
+  { docker container inspect --format '{{.Name}} {{.Id}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.Config.Image}} {{json .NetworkSettings.Ports}} {{.State.FinishedAt}}' "$@" 2>/dev/null || :; } |
+    jq -Rc --args 'split(" ") | (.[0] | ltrimstr("/")) as $n |
+      select(.[0]=="/"+$n and ($ARGS.positional | index($n)) != null and (.[1] | test("^[a-f0-9]{64}$"))) |
       {name:$n,identity:.[1],state:.[2],health:.[3],restarts:(.[4]|tonumber),exitCode:(.[5]|tonumber),oomKilled:(.[6]=="true")} +
       (if ((.[7]//"") | test("^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,199}$")) then {image:.[7]} else {} end) +
       (if ((.[9]//"")|test("^[0-9TZ:.-]{10,40}$")) then {finishedAt:.[9]} else {} end) +
-      (if .[8] then {ports:([(.[8]|fromjson? // {})[]?[]?.HostPort|tonumber?]|unique|.[:32])} else {} end)'
+      (if .[8] then {ports:([(.[8]|fromjson? // {})[]?[]?.HostPort|tonumber?]|unique|.[:32])} else {} end)' "$@"
 }
 
-guest_target() {
-  local name=$1 id=${1#*:} cli=pct state fingerprint verb commands='[]'
-  [[ $name =~ ^(ct|vm):[1-9][0-9]{2,8}$ ]] || return 1
-  [[ $name == vm:* ]] && cli=qm
-  state=$("$cli" status "$id" | awk '/^status: / {print $2}') || return 1
-  fingerprint=$("$cli" config "$id" | hash_text) || return 1
-  for verb in start shutdown; do
-    if "$cli" help "$verb" >/dev/null 2>&1; then commands=$(jq -c --arg v "$verb" '.+[$v]' <<<"$commands"); fi
+docker_workloads() {
+  local managed rows observed name ident state analyze symptoms recovery checked=0
+  local -a names
+  managed=$(docker container ls -a --no-trunc --filter "label=$owner_label" --format '{{.Names}} {{.ID}}' |
+    jq -Rsc 'split("\n") | map(select(test("^sm-[a-z0-9][a-z0-9-]{0,47} [a-f0-9]{64}$")) | split(" ") | {(.[0]):.[1]}) | add // {}') || managed='{}'
+  mapfile -t names < <(jq -r --argjson m "$managed" '(.targets + ($m|keys)) | unique[]' <<<"$policy")
+  rows=$(docker_targets "${names[@]}" | jq -sc --argjson m "$managed" --argjson p "$policy" '
+    unique_by(.name)[] | .name as $n | (($p.targets | index($n)) != null) as $explicit |
+    .managed=($m[$n]==.identity) | select($explicit or .managed) |
+    .symptoms=[] | if $p.logViewer and $explicit then .logs=true else . end') || return 1
+  [[ -n $rows ]] || return 0
+  if [[ -z $backup_dir ]] && ! jq -e .logAnalysis <<<"$policy" >/dev/null; then
+    printf '%s\n' "$rows"
+    return
+  fi
+  # Expensive optional checks are scoped to the filtered, full IDs above.
+  while IFS=$'\t' read -r name ident state analyze observed; do
+    symptoms='[]'; recovery='{}'
+    if ((checked<8)) && [[ $analyze == true ]]; then
+      checked=$((checked+1))
+      symptoms=$(docker_symptoms "$ident") || symptoms='[]'
+    fi
+    if [[ -n $backup_dir && -f $(recovery_index "$name") ]]; then
+      recovery=$(docker_recovery "$name" "$ident" "$state") || recovery='{}'
+    fi
+    if [[ $symptoms == '[]' && $recovery == '{}' ]]; then
+      printf '%s\n' "$observed"
+    else
+      jq -c --argjson extra "$recovery" --argjson clues "$symptoms" '. + $extra + {symptoms:$clues}' <<<"$observed"
+    fi
+  done < <(jq -r --argjson p "$policy" '
+    [.name,.identity,.state,($p.logAnalysis and (.state!="running" or .health=="unhealthy" or .oomKilled)),tojson] | join("\t")' <<<"$rows")
+}
+
+# Only the local node. The two table formats differ, and the CT lock column
+# can be blank. Keep a strict guest ID even when there is no usable label.
+guest_rows() {
+  local kind=$1 cli=pct
+  [[ $kind == vm ]] && cli=qm
+  timeout 20 "$cli" list | awk -v kind="$kind" '
+    $1 ~ /^[1-9][0-9]+$/ && length($1)>=3 && length($1)<=9 {
+      state=(kind=="vm" ? $3 : $2)
+      label=(kind=="vm" ? $2 : $NF)
+      if (state ~ /^[a-zA-Z_-]+$/ && length(state)<=32)
+        print kind ":" $1, state, (label ~ /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/ && length(label)<=63 ? label : "-")
+    }'
+}
+
+# Local, one-time setup only. No images, configuration or raw API responses.
+discover_workloads() {
+  local names vms cts
+  if [[ $native_enabled == true ]]; then
+    names=$(native_graphql 'query ShipmateContainers { docker { containers { names } } }' '{}' 10 |
+      jq -ce '.docker.containers | arrays | map(.names[0] | ltrimstr("/"))') || return 1
+  elif [[ $platform == proxmox ]]; then
+    vms=$(guest_rows vm) && cts=$(guest_rows ct) || return 1
+    printf '%s\n%s\n' "$vms" "$cts" | jq -Rsc '
+      split("\n") | map(select(length>0) | split(" ")) |
+      {containers: (map(.[0])|unique), labels: (map(select(.[2]!="-") | {(.[0]):.[2]}) | add // {})}'
+    return
+  elif [[ $platform == truenas ]]; then
+    timeout 20 midclt call app.query | jq -ce 'arrays |
+      {containers:([.[].id | strings | select(test("^[a-z][a-z0-9-]{0,62}$"))] | unique)}'
+    return
+  else
+    names=$(timeout 20 docker container ls -a --format '{{.Names}}' | jq -Rsc 'split("\n")') || return 1
+  fi
+  jq -ce '{containers:map(select(test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")))|unique}' <<<"$names"
+}
+
+# Monitoring does not need guest configuration or action capabilities.
+# Read-only fingerprints are never accepted for actions. For writable
+# connections, continue checking each current config and status locally.
+guest_workloads() {
+  local kind cli names rows name id state fingerprint commands verb
+  for kind in vm ct; do
+    names=$(jq -c --arg k "$kind:" '[.targets[] | select(startswith($k))]' <<<"$policy") || return 1
+    [[ $names != '[]' ]] || continue
+    if ! jq -e .changes <<<"$policy" >/dev/null; then
+      rows=$(guest_rows "$kind") || return 1
+      jq -Rr --argjson names "$names" 'split(" ") | select(.[0] as $n | $names | index($n)) | join(" ")' <<<"$rows" |
+        while read -r name state label; do
+          fingerprint=$(printf 'monitor:%s:%s' "$name" "$label" | hash_text) || return 1
+          printf '{"name":"%s","state":"%s","identity":"%s"}\n' "$name" "$state" "$fingerprint"
+        done || return 1
+      continue
+    fi
+    cli=pct; [[ $kind == vm ]] && cli=qm
+    commands='[]'
+    for verb in start shutdown; do
+      if "$cli" help "$verb" >/dev/null 2>&1; then commands=$(jq -c --arg v "$verb" '.+[$v]' <<<"$commands"); fi
+    done
+    while IFS= read -r name; do
+      id=${name#*:}
+      state=$("$cli" status "$id" | awk '/^status: / {print $2}') || continue
+      fingerprint=$("$cli" config "$id" | hash_text) || continue
+      jq -cn --arg n "$name" --arg s "$state" --arg i "$fingerprint" --argjson c "$commands" '{name:$n,state:$s,identity:$i,commands:$c}'
+    done < <(jq -r '.[]' <<<"$names")
   done
-  jq -cn --arg n "$name" --arg s "$state" --arg i "$fingerprint" --argjson c "$commands" '{name:$n,state:$s,identity:$i,commands:$c}'
+  return 0
+}
+
+app_workloads() {
+  local name state data fingerprint
+  # Filter before hashing. Keep the exact previous {id,state,version} digest.
+  timeout 20 midclt call app.query | jq -cr --argjson p "$policy" '
+    .[] | .id as $n | select(($p.targets|index($n)) != null) |
+    select((.id|test("^[a-z][a-z0-9-]{0,62}$")) and (.state|test("^[A-Za-z_-]{1,32}$"))) |
+    [.id,.state,({id,state,version}|tojson)] | join("\t")' |
+    while IFS=$'\t' read -r name state data; do
+      fingerprint=$(hash_text <<<"$data") || return 1
+      printf '{"name":"%s","state":"%s","identity":"%s"}\n' "$name" "$state" "$fingerprint"
+    done
 }
 
 workloads() {
-  local name names apps fingerprint state managed='{}' observed ident symptoms recovery checked=0
-  names=$(jq -c .targets <<<"$policy")
   case "$platform" in
-    docker|unraid)
-      managed=$(docker container ls -a --no-trunc --filter "label=$owner_label" --format '{{.Names}} {{.ID}}' |
-        jq -Rsc 'split("\n") | map(select(test("^sm-[a-z0-9][a-z0-9-]{0,47} [a-f0-9]{64}$")) | split(" ") | {(.[0]):.[1]}) | add // {}') || managed='{}'
-      names=$(jq -c --argjson m "$managed" '(.+($m|keys))|unique' <<<"$names") ;;
-    truenas)
-      apps=$(midclt call app.query | jq -c '[.[]|{id,state,version}]') || return 1 ;;
+    docker|unraid) docker_workloads ;;
+    proxmox|truenas)
+      jq -e '.targets | length>0' <<<"$policy" >/dev/null || return 0
+      if [[ $platform == proxmox ]]; then guest_workloads; else app_workloads; fi ;;
   esac
-  while IFS= read -r name; do
-    case "$platform" in
-      docker|unraid)
-        observed=$(docker_target "$name" | jq -ce --argjson m "$managed" --argjson allow "$policy" '
-          .managed=($m[.name] == .identity) |
-          select(.name as $n | ($allow.targets | index($n)) != null or .managed)') || continue
-        ident=$(jq -er '.identity|select(test("^[a-f0-9]{64}$"))' <<<"$observed") || continue
-        symptoms='[]'; recovery='{}'
-        if ((checked<8)) && jq -e --argjson p "$policy" '$p.logAnalysis and (.state!="running" or .health=="unhealthy" or .oomKilled)' <<<"$observed" >/dev/null; then
-          checked=$((checked+1))
-          symptoms=$(docker_symptoms "$ident") || symptoms='[]'
-        fi
-        if [[ -n $backup_dir ]]; then
-          state=$(jq -r .state <<<"$observed")
-          recovery=$(docker_recovery "$name" "$ident" "$state") || recovery='{}'
-        fi
-        jq -c --argjson extra "$recovery" --argjson p "$policy" --argjson clues "$symptoms" '
-          . + $extra + {symptoms:$clues} +
-          (if $p.logViewer and (.name as $n | ($p.targets | index($n))!=null) then {logs:true} else {} end)' <<<"$observed" ;;
-      proxmox) guest_target "$name" || continue ;;
-      truenas)
-        state=$(jq -er --arg n "$name" '.[]|select(.id==$n)|.state' <<<"$apps") || continue
-        fingerprint=$(jq -c --arg n "$name" '.[]|select(.id==$n)' <<<"$apps"|hash_text) || continue
-        jq -cn --arg n "$name" --arg s "$state" --arg i "$fingerprint" '{name:$n,state:$s,identity:$i}' ;;
-    esac
-  done < <(jq -r '.[]' <<<"$names")
-  return 0
 }
 
 array_status() {
@@ -489,7 +564,7 @@ read_logs() {
       (.expires|type=="number" and .>now*1000) and ($p.targets|index($n))!=null) | $n' <<<"$query") || return 1
   identity=$(jq -er '.identity' <<<"$query") || return 1
   [[ $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$ && $identity =~ ^[a-f0-9]{64}$ ]] || return 1
-  [[ $(docker_target "$name" | jq -er '.identity') == "$identity" ]] || return 1
+  [[ $(docker_targets "$name" | jq -er '.identity') == "$identity" ]] || return 1
   timeout -k 1 6 docker logs --timestamps --tail 80 -- "$identity" 2>&1 |
     tail -c 12000 |
     jq -Rsc --arg id "$(jq -r .id <<<"$query")" '
@@ -510,6 +585,7 @@ poll() {
 
 previous_cpu=
 load_config
+if [[ $mode == --discover ]]; then discover_workloads || fail "Cannot list workloads."; exit 0; fi
 if [[ $mode == --check ]]; then snapshot | jq -e 'del(.policy)' || fail "Cannot detect a supported version and status."; exit 0; fi
 result=null
 log_result=null

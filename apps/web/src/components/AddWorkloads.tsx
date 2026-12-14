@@ -109,6 +109,27 @@ function Editor({ host }: { host: ServerDetail }) {
             />
           </>
         )}
+        {host.platform === "proxmox" && (
+          <>
+            <p>
+              List this node’s VMs and LXC containers. Copy the IDs you want, including the vm: or
+              ct: prefix.
+            </p>
+            <CopyCommand
+              command={`qm list | awk '$1 ~ /^[0-9]+$/ {print "vm:" $1, $2}'\npct list | awk '$1 ~ /^[0-9]+$/ {print "ct:" $1, $NF}'`}
+              label="Copy list command"
+            />
+          </>
+        )}
+        {host.platform === "truenas" && (
+          <>
+            <p>List installed app IDs. Copy the ones you want to monitor.</p>
+            <CopyCommand
+              command={`midclt call app.query | jq -r '.[].id'`}
+              label="Copy list command"
+            />
+          </>
+        )}
         {host.native && (
           <p>Find the names in Unraid’s Docker tab. The relay key needs Docker read access.</p>
         )}

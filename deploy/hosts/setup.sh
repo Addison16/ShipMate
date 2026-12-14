@@ -86,44 +86,32 @@ jq -e --arg keyfile "$dir/unraid.key" --arg disk "$disk" '
   (if .logViewer then {logViewer:true} else {} end) +
   (if .apiUrl then {unraidApi:{url:.apiUrl,keyFile:$keyfile,array:false}} else {disk:$disk} end)
 ' <<<"$plan" >connector.json
-# Only the explicit discovery option shares names. No images, environment
-# variables, mounts, IDs, or credentials are included in the selection list.
-discover_names() (
-  if [[ -n $api ]]; then
-    config=./connector.json
-    source ./unraid-api.sh
-    hash_text() { sha256sum | cut -d ' ' -f 1; }
-    native_init
-    native_graphql 'query ShipmateContainers { docker { containers { names } } }' '{}' 10 |
-      jq -er '.docker.containers | arrays | map(.names[0] | ltrimstr("/"))'
-  else
-    [[ $platform == unraid || $platform == docker ]] || return 1
-    unset DOCKER_HOST
-    export DOCKER_CONTEXT=default
-    timeout 20 docker container ls -a --format '{{.Names}}' | jq -Rsc 'split("\n") | map(select(length>0))'
-  fi
-)
+# The owner asks for a single inventory and confirms the selection in Shipmate.
 if jq -e '.discover == true' <<<"$plan" >/dev/null; then
-  names=$(discover_names) || fail "Cannot list containers. Check Docker access or the Unraid key's Docker read permission."
-  inventory=$(jq -ce '{containers:map(select(test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")))|unique} |
-    select((.containers|length)<=1000)' <<<"$names") || fail "Use manual names for more than 1000 containers."
+  case "$platform" in
+    proxmox) what=guests; hint="Check qm list and pct list in this node's shell." ;;
+    truenas) what=apps; hint="Check midclt call app.query on this TrueNAS host." ;;
+    *) what=containers; hint="Check Docker access or the Unraid key's Docker read permission." ;;
+  esac
+  inventory=$(bash ./shipmate-host.sh ./connector.json --discover) || fail "Cannot list $what. $hint"
+  jq -e '(.containers | length)<=1000' <<<"$inventory" >/dev/null || fail "Use manual names for more than 1000 $what."
   setup_request POST --header 'Content-Type: application/json' --data-binary @- <<<"$inventory" |
     jq -e '.ok==true' >/dev/null || fail "Cannot send names. Reopen setup in Shipmate."
-  printf 'Return to Shipmate to confirm which containers to include. Leave this terminal open.\n'
+  printf 'Return to Shipmate to confirm which %s to include. Leave this terminal open.\n' "$what"
   while :; do
     sleep 2
     chosen=$(setup_request GET) || fail "Selection unavailable. Check the connection and code expiry."
     if jq -e '.discover == false' <<<"$chosen" >/dev/null; then break; fi
   done
   # Only names from this exact snapshot may enter the local configuration.
-  jq -e --argjson selected "$chosen" --argjson available "$inventory" '
+  jq -e --argjson selected "$chosen" --argjson available "$(jq -c .containers <<<"$inventory")" '
     select(($selected.targets | type=="array" and length<=80) and
-      (($selected.targets - $available.containers)|length)==0 and
+      (($selected.targets - $available)|length)==0 and
       (.changes==false or ($selected.targets|length)>0)) |
     .targets=$selected.targets | if (.targets|length)==0 then del(.logViewer) else . end' connector.json >.next || fail "Invalid selection."
   mv -- .next connector.json
   plan=$chosen
-  unset inventory names chosen
+  unset inventory chosen
 fi
 printf 'Checking %s on %s…\n' "$name" "$platform"
 report=$(bash ./shipmate-host.sh ./connector.json --check) || fail "Check the platform, version and local permissions."

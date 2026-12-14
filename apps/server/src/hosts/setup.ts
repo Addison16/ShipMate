@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type HostSetup, type SetupTicket, setupProblem } from "@shipmate/core";
+import { type HostSetup, type SetupTicket, setupProblem, validSetupTarget } from "@shipmate/core";
 import { authSessions, users } from "@shipmate/db";
 import { and, eq, gt } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -44,12 +44,19 @@ function installer() {
 
 const Inventory = z
   .object({
-    containers: z.array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/)).max(1000),
+    containers: z.array(z.string().max(63)).max(1000),
+    labels: z
+      .record(
+        z.string().regex(/^(ct|vm):[1-9]\d{2,8}$/),
+        z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/),
+      )
+      .optional(),
   })
   .strict();
 
 interface Pending {
   containers?: string[];
+  labels?: Record<string, string>;
   selected?: string[];
   options: HostSetup;
   user: string;
@@ -120,6 +127,7 @@ export function setupRoutes(app: FastifyInstance, s: Services) {
       pending: !!ticket,
       host: s.hosts.list("").find((h) => h.id === id) ?? null,
       ...(sameSession && ticket?.containers ? { containers: ticket.containers } : {}),
+      ...(sameSession && ticket?.labels ? { labels: ticket.labels } : {}),
       ...(sameSession && ticket?.selected ? { selected: ticket.selected } : {}),
     };
   });
@@ -150,6 +158,7 @@ export function setupRoutes(app: FastifyInstance, s: Services) {
       ticket.options = options;
       ticket.selected = targets;
       delete ticket.containers;
+      delete ticket.labels;
       return { ok: true };
     },
   );
@@ -185,20 +194,29 @@ export function setupRoutes(app: FastifyInstance, s: Services) {
     reply.header("cache-control", "no-store");
     return (await authorized(req.headers.authorization)).ticket.options;
   });
-  app.post(HOST_SETUP, { bodyLimit: 70_000 }, async (req, reply) => {
+  app.post(HOST_SETUP, { bodyLimit: 110_000 }, async (req, reply) => {
     reply.header("cache-control", "no-store");
     const { id, ticket } = await authorized(req.headers.authorization);
     // Only the installer holding this code can supply the short-lived list.
     // A separate signed-in owner request chooses the final allowlist.
     if (req.body != null) {
       if (pending.get(id) !== ticket || !ticket.options.discover || ticket.containers)
-        throw new HttpError(409, "Container discovery is not pending.");
-      const { containers } = Inventory.parse(req.body);
-      ticket.containers = [...new Set(containers)].sort();
+        throw new HttpError(409, "Workload discovery is not pending.");
+      const { containers, labels } = Inventory.parse(req.body);
+      const names = new Set(containers);
+      const { platform } = ticket.options;
+      if (containers.some((name) => !validSetupTarget(platform, name)))
+        throw new HttpError(400, "Check the workload names for this platform.");
+      if (labels) {
+        if (platform !== "proxmox" || Object.keys(labels).some((id) => !names.has(id)))
+          throw new HttpError(400, "Guest labels must match the reported Proxmox IDs.");
+        ticket.labels = labels;
+      }
+      ticket.containers = [...names].sort();
       return { ok: true };
     }
     if (ticket.options.discover)
-      throw new HttpError(409, "Confirm the container list in Shipmate first.");
+      throw new HttpError(409, "Confirm the workload list in Shipmate first.");
     if (!pending.delete(id)) throw new HttpError(401, "Setup code already used.");
     const { name, platform } = ticket.options;
     const pair = await s.hosts.pair(name, platform, id);

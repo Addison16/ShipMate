@@ -1,4 +1,4 @@
-import type { ServerDetail } from "@shipmate/core";
+import { type ServerDetail, validSharedFileName } from "@shipmate/core";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, request } from "../api.js";
 import { formatBytes } from "../lib/backups.js";
@@ -25,6 +25,7 @@ interface Share {
   expires: string;
 }
 interface Entry {
+  location?: boolean;
   name: string;
   dir: boolean;
   size: number;
@@ -40,6 +41,8 @@ interface Listing {
 
 const local = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const when = (stamp: string) => <time dateTime={stamp}>{local.format(new Date(stamp))}</time>;
+const displayPath = (path: string) =>
+  path.startsWith(":") ? `Locations / ${path.slice(1)}` : path;
 const child = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
 
 function Folder() {
@@ -157,7 +160,7 @@ function ShareFile({
         Share file
       </h3>
       <p className="rounded-lg bg-slate-100 p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere] dark:bg-slate-800">
-        <bdi>{path}</bdi>
+        <bdi>{displayPath(path)}</bdi>
       </p>
       <p>
         <strong>Anyone with the link</strong> can download this file without signing in if they can
@@ -216,38 +219,101 @@ function ShareFile({
   );
 }
 
-function Setup({ name }: { name: string }) {
+type FileHost = Pick<ServerDetail, "id" | "name"> & Partial<Pick<ServerDetail, "platform">>;
+
+function Setup({ host }: { host: FileHost }) {
+  const [label, setLabel] = useState("Projects");
+  const [copied, setCopied] = useState("");
+  const [error, setError] = useState("");
+  const valid = validSharedFileName(label);
+  const target = `/srv/shipmate-files/${host.name}.locations/${label}`;
   return (
     <div className="space-y-3 text-sm leading-relaxed">
-      <h4 className="font-semibold">Choose one folder to browse</h4>
       <Notice>
-        <strong>Read-only access.</strong> Pick a dedicated folder. Keep connector files,
-        credentials, app data and backups outside it.
+        <strong>Choose the files or folders you want to share.</strong> Keep system folders, app
+        data, keys, backups and connector files private. Leave the server root unmapped.
       </Notice>
-      <ol className="list-decimal space-y-2 pl-5">
+      <ol className="list-decimal space-y-3 pl-5">
         <li>
-          In Shipmate’s container settings, add the variable{" "}
-          <code className="font-semibold">SHIPMATE_FILE_ROOT</code> with value{" "}
-          <code>/srv/shipmate-files</code>.
+          {host.platform === "unraid" ? (
+            <strong>Unraid → Docker → Shipmate → Edit.</strong>
+          ) : host.platform === "truenas" ? (
+            <strong>Open the storage settings for the Shipmate app.</strong>
+          ) : (
+            <strong>Open Shipmate’s container settings.</strong>
+          )}{" "}
+          Add the variable <code className="font-semibold">SHIPMATE_FILE_ROOT</code> with value{" "}
+          <code>/srv/shipmate-files</code> once.
         </li>
         <li>
-          Map your chosen folder to{" "}
-          <code className="font-semibold">/srv/shipmate-files/{name}</code> in the Shipmate
-          container. Set the mapping to <strong>Read Only</strong>.
+          Add a path. For <strong>Host path</strong>, choose an existing folder or file on the
+          machine running Shipmate. If the files live elsewhere, mount the share there first.
+          <div className="my-2 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900">
+            <TextField
+              label="Folder label or exact filename"
+              value={label}
+              maxLength={255}
+              spellCheck={false}
+              hint="Give each folder a different label. For a single file, keep its original name and extension."
+              onChange={(e) => {
+                setLabel(e.target.value);
+                setError("");
+                setCopied("");
+              }}
+            />
+            {valid ? (
+              <>
+                <p className="font-medium">Container path</p>
+                <code className="block select-all break-all rounded-lg bg-slate-950 p-2 text-xs text-teal-100">
+                  {target}
+                </code>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong className="text-amber-800 dark:text-amber-300">
+                    Access mode · Read Only
+                  </strong>
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      void copyText(target).then(
+                        () => {
+                          setCopied(target);
+                          setError("");
+                        },
+                        () => setError("Select the path above and copy it manually."),
+                      )
+                    }
+                  >
+                    <NavIcon name={copied === target ? "check" : "document"} size={14} />
+                    <span aria-live="polite">
+                      {copied === target ? "Copied" : "Copy container path"}
+                    </span>
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <Muted>
+                Use a short name without slashes or colons. Hidden files, credentials and other
+                sensitive names are blocked.
+              </Muted>
+            )}
+            <ErrorText>{error}</ErrorText>
+          </div>
         </li>
         <li>
-          Apply the settings and restart Shipmate. Return to <strong>Servers → Files</strong>.
+          Repeat for each location, apply and restart Shipmate. Open{" "}
+          <strong>Servers → Files</strong> and select <strong>Share</strong> next to a file.
         </li>
       </ol>
     </div>
   );
 }
 
-export function ServerFiles({ host }: { host: Pick<ServerDetail, "id" | "name"> }) {
-  return <Explorer key={host.id} id={host.id} name={host.name} />;
+export function ServerFiles({ host }: { host: FileHost }) {
+  return <Explorer key={host.id} host={host} />;
 }
 
-function Explorer({ id, name }: { id: string; name: string }) {
+function Explorer({ host }: { host: FileHost }) {
+  const { id } = host;
   const [path, setPath] = useState("");
   const [filter, setFilter] = useState("");
   const linksHeading = useRef<HTMLHeadingElement>(null);
@@ -274,7 +340,7 @@ function Explorer({ id, name }: { id: string; name: string }) {
   async function remove(link: Share) {
     if (
       !window.confirm(
-        `Revoke this link to ${link.path}? Existing downloads will remain with recipients.`,
+        `Revoke this link to ${displayPath(link.path)}? Existing downloads will remain with recipients.`,
       )
     )
       return;
@@ -318,7 +384,15 @@ function Explorer({ id, name }: { id: string; name: string }) {
             <NavIcon name="refresh" />
           </Button>
         </div>
-        {data?.enabled === false && <Setup name={name} />}
+        {data?.enabled === false && <Setup host={host} />}
+        {data?.enabled && (
+          <details className="text-sm">
+            <summary className="mb-2 cursor-pointer font-medium text-accent-700 dark:text-accent-300">
+              Add another folder or file
+            </summary>
+            <Setup host={host} />
+          </details>
+        )}
         {(data?.enabled || path) && (
           <nav
             aria-label="Folder path"
@@ -340,7 +414,7 @@ function Explorer({ id, name }: { id: string; name: string }) {
                   )}
                   onClick={() => open(parts.slice(0, i).join("/"))}
                 >
-                  <bdi>{part}</bdi>
+                  <bdi>{displayPath(part)}</bdi>
                 </button>
               </span>
             ))}
@@ -374,9 +448,9 @@ function Explorer({ id, name }: { id: string; name: string }) {
             )}
             <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
               {entries.map((entry) => {
-                const target = child(path, entry.name);
+                const target = entry.location ? `:${entry.name}` : child(path, entry.name);
                 return (
-                  <li className="flex flex-wrap items-center gap-2 py-3" key={entry.name}>
+                  <li className="flex flex-wrap items-center gap-2 py-3" key={target}>
                     <FileIcon entry={entry} />
                     <div className="min-w-0 flex-1 space-y-0.5">
                       {entry.dir ? (
@@ -397,6 +471,7 @@ function Explorer({ id, name }: { id: string; name: string }) {
                         </p>
                       )}
                       <p className="text-xs text-slate-600 dark:text-slate-400">
+                        {entry.location && "Mapped · "}
                         {entry.dir ? "Folder" : formatBytes(entry.size)} · {when(entry.modified)}
                       </p>
                     </div>
@@ -438,7 +513,7 @@ function Explorer({ id, name }: { id: string; name: string }) {
           </>
         )}
       </Card>
-      {data?.enabled && (
+      {(data?.enabled || links.length > 0) && (
         <Card className="space-y-2">
           <h3
             ref={linksHeading}
@@ -457,7 +532,7 @@ function Explorer({ id, name }: { id: string; name: string }) {
                 <li key={link.id} className="flex flex-wrap items-center gap-2 py-2">
                   <div className="min-w-0 flex-1 text-sm">
                     <p className="whitespace-pre-wrap">
-                      <bdi>{link.path}</bdi>
+                      <bdi>{displayPath(link.path)}</bdi>
                     </p>
                     <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                       Expires {when(link.expires)}

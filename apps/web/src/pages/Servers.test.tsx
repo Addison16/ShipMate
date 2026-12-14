@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { HostAccessCard } from "../components/HostAccessCard.js";
 import { ServerInstructions } from "../components/ServerHelp.js";
-import { ContainerSelection, ServerScope } from "../components/ServerScope.js";
+import { ServerScope, WorkloadSelection } from "../components/ServerScope.js";
 import { ServersPage } from "./Servers.js";
 
 let hosts: ServerDetail[] = [];
@@ -61,24 +61,37 @@ function render(...list: ServerDetail[]) {
 }
 
 describe("Servers dashboard", () => {
-  it("offers a distinct host-only path and an opt-in Docker inventory", () => {
+  it("offers a distinct host-only path and opt-in discovery for every platform", () => {
     for (const platform of ["docker", "unraid", "proxmox", "truenas"] as const) {
       const html = renderToStaticMarkup(
         <ServerScope platform={platform} scope="host" select={() => {}} />,
       );
       expect(html).toMatch(/<input[^>]*aria-label="Host status only"[^>]* checked=""/);
-      expect(html.includes("Find containers automatically")).toBe(
-        ["unraid", "docker"].includes(platform),
-      );
+      const noun =
+        platform === "proxmox" ? "guests" : platform === "truenas" ? "apps" : "containers";
+      expect(html).toContain(`Find ${noun} automatically`);
     }
     const list = renderToStaticMarkup(
-      <ContainerSelection
+      <WorkloadSelection
+        platform="docker"
         containers={["one", "two"]}
         busy={false}
         changes={false}
         confirm={() => {}}
       />,
     );
+    const guests = renderToStaticMarkup(
+      <WorkloadSelection
+        platform="proxmox"
+        containers={["vm:101", "ct:100"]}
+        labels={{ "vm:101": "storage" }}
+        busy={false}
+        changes={false}
+        confirm={() => {}}
+      />,
+    );
+    for (const label of ["Choose guests", "Filter guests", "storage", "vm:101", "ct:100"])
+      expect(guests).toContain(label);
     expect(list).not.toContain("checked");
     expect(list).toContain("0 of 2 selected");
     expect(list).toContain("Select all");

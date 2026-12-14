@@ -2,6 +2,7 @@ import type { HostPlatform } from "@shipmate/core";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { useThemeWords } from "../appearance.js";
 import { type IconName, NavIcon } from "./icons.js";
+import { workloadNoun } from "./ServerScope.js";
 import { Button, cx, focusRing, SelectField } from "./ui.js";
 
 type Connection = HostPlatform | "api";
@@ -21,11 +22,11 @@ const methods: Record<Connection, [string, string]> = {
   ],
   proxmox: [
     "Proxmox VE",
-    "Run on the node that owns the guests. Use vm:101 for VM 101 or ct:100 for container 100. Pair a Docker VM separately to see its apps.",
+    "Open Proxmox → Node → Shell on the node that owns the guests. Select guests by name or ID, such as vm:101 or ct:100. Pair a Docker VM separately to see its apps.",
   ],
   truenas: [
     "TrueNAS Apps",
-    "Run on the TrueNAS host with midclt available. Use the exact installed app IDs shown by TrueNAS Apps.",
+    "Open the TrueNAS host shell with midclt access and a private, persistent home. Choose installed apps from the list.",
   ],
 };
 
@@ -111,16 +112,10 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
         [
           "Start with read-only access",
           <>
-            Select <strong>Host status only</strong> for server health.{" "}
-            {["api", "unraid", "docker"].includes(method) ? (
-              <>
-                For Docker, choose <strong>Find containers automatically</strong>. You’ll pick names
-                after running the command.{" "}
-              </>
-            ) : (
-              <>To see workloads, enter their IDs. </>
-            )}
-            Choose <strong>Get setup command</strong>.
+            Select <strong>Host status only</strong> for server health. To include workloads, choose{" "}
+            <strong>Find {workloadNoun(method === "api" ? "unraid" : method)} automatically</strong>
+            . You’ll pick from a list after running the command. Choose{" "}
+            <strong>Get setup command</strong>.
             <span className="mt-2 block rounded-lg bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
               {methods[method][1]}
             </span>
@@ -252,10 +247,11 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
       guide: "server-management#share-a-file-temporarily",
       steps: [
         [
-          "Start with a dedicated folder",
+          "Choose a folder or single file",
           <>
-            Open <strong>Servers → Files</strong> for the exact path to map into Shipmate. Choose{" "}
-            <strong>Read Only</strong>. Keep private files, backups and connector keys outside it.
+            Open <strong>Servers → Files</strong>. Enter a folder label or filename, copy the
+            container path and add one mapping per location. Choose <strong>Read Only</strong>. Keep
+            private files, backups and connector keys outside it.
           </>,
         ],
         [

@@ -84,6 +84,70 @@ describe.skipIf(!TEST_DATABASE_URL || process.platform !== "linux")(
         new FileRoot({ ...config, SHIPMATE_FILE_ROOT: "/" }, "etc").list(""),
       ).rejects.toThrow();
     });
+    it("shares individual files or multiple chosen locations without crossing roots", async () => {
+      const places = `${tower}.locations`;
+      mkdirSync(join(places, "Demo"), { recursive: true });
+      writeFileSync(join(places, file), "Other root");
+      writeFileSync(join(places, "single.txt"), "One file");
+      writeFileSync(join(places, ".env"), "private");
+      symlinkSync(tower, join(places, "alias"));
+      try {
+        const list = (await get()).json();
+        expect(
+          list.entries
+            .filter((entry: { location?: boolean }) => entry.location)
+            .map((entry: { name: string }) => entry.name),
+        ).toEqual(["Demo", "single.txt"]);
+        expect((await get(":Demo")).json().entries[0].name).toBe("Read me.txt");
+        expect((await post(`${api}/download`, { path: file })).body).toBe("Hello");
+        expect((await post(`${api}/download`, { path: `:${file}` })).body).toBe("Other root");
+        expect((await get(":Demo", admin)).statusCode).toBe(403);
+        for (const path of [
+          ":",
+          ":..",
+          ":/tower",
+          ":Demo/../single.txt",
+          ":alias/empty.txt",
+          ":.env",
+          "::Demo",
+          ":other:foo",
+        ]) {
+          expect((await get(path)).statusCode).toBe(404);
+          expect((await share(path)).statusCode).toBe(404);
+        }
+        const one = (await share(":single.txt")).json();
+        const dl = await read(one.token);
+        expect(dl.body).toBe("One file");
+        expect(dl.headers["content-disposition"]).toContain("''single.txt");
+        rmSync(join(places, "single.txt"));
+        expect((await read(one.token)).statusCode).toBe(404);
+        expect(
+          (
+            await app.inject({
+              method: "DELETE",
+              url: `${api}/shares/${one.id}`,
+              headers: { cookie: owner },
+            })
+          ).statusCode,
+        ).toBe(200);
+        const only = join(root, "other.locations");
+        mkdirSync(only);
+        writeFileSync(join(only, "separate.txt"), "other");
+        expect((await share(":separate.txt")).statusCode).toBe(404);
+        const service = new FileRoot(
+          loadConfig({
+            DATABASE_URL: "test",
+            SHIPMATE_FILE_ROOT: root,
+            SHIPMATE_DATA_DIR: join(tmpdir(), "shipmate-outside"),
+          }),
+          "other",
+        );
+        expect((await service.list("")).entries.map((e) => e.name)).toEqual(["separate.txt"]);
+      } finally {
+        rmSync(places, { recursive: true, force: true });
+        rmSync(join(root, "other.locations"), { recursive: true, force: true });
+      }
+    });
     it("denies traversal, secrets, links, pipes, hidden names and cross-host access", async () => {
       writeFileSync(join(root, "outside.txt"), "private");
       for (const name of [".env", "connector.json", "private.pem", "unraid.key"])

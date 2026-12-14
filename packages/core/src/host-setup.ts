@@ -21,7 +21,9 @@ export interface SetupTicket {
 
 export interface SetupProgress {
   pending: boolean;
+  /** One-time workload IDs. The field name is retained for existing installers. */
   containers?: string[];
+  labels?: Record<string, string>;
   selected?: string[];
   host: HostDto | null;
 }
@@ -42,6 +44,16 @@ export function validConnectorUrl(url: string) {
   }
 }
 
+export function validSetupTarget(platform: HostPlatform, name: string) {
+  const pattern =
+    platform === "proxmox"
+      ? /^(ct|vm):[1-9]\d{2,8}$/
+      : platform === "truenas"
+        ? /^[a-z][a-z0-9-]{0,62}$/
+        : /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
+  return pattern.test(name);
+}
+
 export function setupProblem(input: HostSetup) {
   if (!/^[a-z][a-z0-9-]{0,39}$/.test(input.name))
     return "Use a short name like tower. Start with a lowercase letter and use only lowercase letters, digits and hyphens.";
@@ -58,8 +70,6 @@ export function setupProblem(input: HostSetup) {
   if (input.logViewer && (input.apiUrl || !["unraid", "docker"].includes(input.platform)))
     return "On-demand logs require a local Docker connector.";
   if (input.discover) {
-    if (input.platform !== "docker" && input.platform !== "unraid")
-      return "Container discovery requires Docker or Unraid.";
     if (input.targets.length) return "Choose discovery or manual names, not both.";
     // No pairing can be redeemed until the owner confirms a concrete list,
     // which is checked again below with discovery disabled.
@@ -67,13 +77,7 @@ export function setupProblem(input: HostSetup) {
   }
   if (input.targets.length > 80) return "Select up to 80 workloads.";
   if (new Set(input.targets).size !== input.targets.length) return "List each workload only once.";
-  const pattern =
-    input.platform === "proxmox"
-      ? /^(ct|vm):[1-9]\d{2,8}$/
-      : input.platform === "truenas"
-        ? /^[a-z][a-z0-9-]{0,62}$/
-        : /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
-  if (!input.targets.every((name) => pattern.test(name)))
+  if (!input.targets.every((name) => validSetupTarget(input.platform, name)))
     return input.platform === "proxmox"
       ? "Use guest IDs such as vm:101 or ct:100."
       : input.platform === "truenas"

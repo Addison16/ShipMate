@@ -3,7 +3,9 @@
 > [!TIP]
 > **Already running Shipmate?** Skip the install. [Connect TrueNAS Apps](../../docs/server-management.md#truenas-apps) from **System → Shell** on the host. The connector uses `midclt` and a private persistent home directory. It needs no database dataset, app data mount or socket inside Shipmate.
 
-Paste this read-only block in the TrueNAS shell to see the version, app IDs and states.
+**For a checklist**, choose **Servers → Connect a server → TrueNAS Apps → Continue → Find apps automatically**. If Shipmate runs here, choose **On this same host** and enter its published port before continuing. Run the wizard command in the host shell and return to Shipmate to pick apps. No SSH account is needed.
+
+**For manual entry**, paste this read-only block in the TrueNAS shell to see the version, app IDs and states.
 
 ```bash
 (

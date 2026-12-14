@@ -5,6 +5,10 @@ import { Button, cx, Muted, TextField } from "./ui.js";
 
 export type Scope = "host" | "discover" | "manual";
 
+export function workloadNoun(platform: HostPlatform) {
+  return platform === "proxmox" ? "guests" : platform === "truenas" ? "apps" : "containers";
+}
+
 export function ServerScope({
   platform,
   scope,
@@ -17,14 +21,16 @@ export function ServerScope({
   const options: [Scope, IconName, string, string][] = [
     ["host", "health", "Host status only", "Check server health. No names needed."],
   ];
-  if (platform === "docker" || platform === "unraid") {
-    options.push([
-      "discover",
-      "search",
-      "Find containers automatically",
-      "Run the command, then pick from running and stopped containers.",
-    ]);
-  }
+  options.push([
+    "discover",
+    "search",
+    `Find ${workloadNoun(platform)} automatically`,
+    platform === "proxmox"
+      ? "List VM and LXC names and IDs from this node once. Pick which to monitor."
+      : platform === "truenas"
+        ? "List installed TrueNAS app IDs once. Pick which to monitor."
+        : "Run the command, then pick from running and stopped containers.",
+  ]);
   options.push([
     "manual",
     "pencil",
@@ -71,12 +77,16 @@ export function ServerScope({
   );
 }
 
-export function ContainerSelection({
+export function WorkloadSelection({
+  platform,
+  labels,
   containers,
   changes,
   busy,
   confirm,
 }: {
+  platform: HostPlatform;
+  labels?: Record<string, string> | undefined;
   containers: string[];
   changes: boolean;
   busy: boolean;
@@ -84,23 +94,25 @@ export function ContainerSelection({
 }) {
   const [selection, setSelection] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
-  const shown = containers.filter((name) =>
-    name.toLowerCase().includes(filter.trim().toLowerCase()),
+  const noun = workloadNoun(platform);
+  const query = filter.trim().toLowerCase();
+  const shown = containers.filter(
+    (name) => name.toLowerCase().includes(query) || labels?.[name]?.toLowerCase().includes(query),
   );
   return (
     <div className="space-y-3">
       <div>
-        <h3 className="text-lg font-semibold">Choose containers</h3>
+        <h3 className="text-lg font-semibold">Choose {noun}</h3>
         <Muted>
-          <strong>Keep the terminal open.</strong> Confirm only the names you want to monitor. New
-          containers stay unselected.
+          <strong>Keep the terminal open.</strong> Select what to monitor. New {noun} stay
+          unselected.
         </Muted>
       </div>
       {containers.length > 0 ? (
         <>
-          {containers.length > 6 && (
+          {(containers.length > 6 || (platform === "proxmox" && containers.length > 1)) && (
             <TextField
-              label="Filter containers"
+              label={`Filter ${noun}`}
               type="search"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
@@ -150,20 +162,33 @@ export function ContainerSelection({
                       )
                     }
                   />
-                  <span className="break-all font-mono text-sm">{name}</span>
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+                    {labels?.[name] && (
+                      <span className="break-all text-sm font-medium">{labels[name]}</span>
+                    )}
+                    <span
+                      className={cx(
+                        "break-all font-mono text-sm",
+                        platform === "proxmox" &&
+                          "rounded-md bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800",
+                      )}
+                    >
+                      {name}
+                    </span>
+                  </span>
                 </label>
               );
             })}
             {!shown.length && <p className="p-3">No matching names.</p>}
           </div>
-          {containers.length > 80 && <Muted>Choose up to 80 containers.</Muted>}
+          {containers.length > 80 && <Muted>Choose up to 80 {noun}.</Muted>}
         </>
       ) : (
-        <p>No supported container names found. Check Docker access or use host status only.</p>
+        <p>No supported {noun} found. Check access in the host terminal or use host status only.</p>
       )}
       {changes && (
         <p className="text-amber-800 dark:text-amber-300">
-          Choose at least one test container. Leave out Shipmate, its database, your proxy and other
+          Choose at least one test workload. Leave out Shipmate, its database, your proxy and other
           critical services. Confirm the list in the terminal to allow approved actions.
         </p>
       )}

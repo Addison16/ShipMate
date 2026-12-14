@@ -70,7 +70,7 @@ can also pick a sandbox host in **Settings → Shipyard sandbox**, which overrid
 
 | Variable | Default | What it does |
 |---|---|---|
-| `SHIPMATE_FILE_ROOT` | disabled | Opt into [read-only folders and temporary file links](server-management.md#share-a-file-temporarily). Map a separate folder per server. |
+| `SHIPMATE_FILE_ROOT` | disabled | Opt into [read-only folders and temporary file links](server-management.md#share-a-file-temporarily). Map selected files and folders under `<server>.locations/<label>`. Existing direct server folders still work. |
 | `SHIPMATE_HOST_DATA_DIR` | detected | The host path of the folder mapped to `/data` (e.g. `/mnt/user/appdata/shipmate`), so sandbox containers bind the right folder. Shipmate finds it by inspecting its own container; set it if sandboxes start with an empty project folder. |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Path of the Docker socket inside the container. |
 | `DOCKER_HOST` | unset | Instead of the socket: `unix:///run/podman/podman.sock` (rootless Podman) or `tcp://sandbox-host.lan:2376` (a Docker or Podman host elsewhere). |

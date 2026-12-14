@@ -37,7 +37,7 @@ function download(
   reply
     .header(
       "content-disposition",
-      `attachment; filename*=UTF-8''${encodeURIComponent(basename(path)).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
+      `attachment; filename*=UTF-8''${encodeURIComponent(basename(path.startsWith(":") ? path.slice(1) : path)).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
     )
     .header("content-security-policy", "default-src 'none'; sandbox")
     .header("x-content-type-options", "nosniff")
@@ -92,11 +92,15 @@ export async function serverFileRoutes(app: FastifyInstance, s: Services, config
       if (path) throw error;
       return null;
     });
-    if (!listing) return { enabled: false, path: "", entries: [], shares: [], truncated: false };
     const links = (await shares()).filter(
       (x) => x.host === h.id && x.name === h.name && x.owner === req.user.id,
     );
-    return { enabled: true, path, ...listing, shares: links.map(dto) };
+    return {
+      enabled: !!listing,
+      path,
+      ...(listing ?? { entries: [], truncated: false }),
+      shares: links.map(dto),
+    };
   });
   app.post<{ Params: Params }>(`${prefix}/download`, { bodyLimit: 8192 }, async (req, reply) => {
     requireRole(req.user, "owner");

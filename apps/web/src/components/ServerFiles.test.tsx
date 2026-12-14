@@ -17,9 +17,24 @@ describe("Server file explorer", () => {
   it("shows read-only mapping instructions until the folder is available", () => {
     const html = render({ enabled: false });
     expect(html).toContain("SHIPMATE_FILE_ROOT");
-    expect(html).toContain("/srv/shipmate-files/tower");
+    expect(html).toContain("/srv/shipmate-files/tower.locations/Projects");
+    expect(html).toContain("Copy container path");
     expect(html).toContain("Read Only");
     expect(html).not.toContain("<form");
+  });
+
+  it("distinguishes mapped files from names in the original folder", () => {
+    const html = render({
+      entries: [
+        { name: "notes.txt", location: true, dir: false, size: 1, modified: stamp },
+        { name: "notes.txt", dir: false, size: 1, modified: stamp },
+      ],
+      shares: [{ id: "a", path: ":Projects/demo.txt", expires: stamp }],
+    });
+    expect(html).toContain("Add another folder or file");
+    expect(html).toContain('value=":notes.txt"');
+    expect(html).toContain('value="notes.txt"');
+    expect(html).toContain("Locations / Projects/demo.txt");
   });
 
   it("offers a native POST download and sharing on files only, and keeps names as plain text", () => {

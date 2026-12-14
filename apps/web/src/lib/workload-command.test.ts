@@ -85,7 +85,7 @@ it.skipIf(!available)(
         `#!/bin/bash
 case "$1 $2" in
  "version --format") echo 28.0.1;;
- "container inspect") [[ $5 == one || $5 == two ]] && echo "/$5 ${"b".repeat(64)} running healthy 0 0 false";;
+ "container inspect") shift 4; for n; do [[ $n == one || $n == two ]] && echo "/$n ${"b".repeat(64)} running healthy 0 0 false"; done;;
 esac
 `,
         { mode: 0o700 },

@@ -9,7 +9,7 @@ Open **Servers → Connect a server** as the owner. Keep Shipmate installed wher
 > [!TIP]
 > **Want just the server’s health?** Choose **Host status only → Get setup command**. No names needed.
 >
-> **Want Docker containers too?** Choose **Find containers automatically**. The checklist appears **after** you run the command.
+> **Want workloads too?** Choose **Find containers automatically**, **Find guests automatically** or **Find apps automatically**. The checklist appears **after** you run the command.
 
 Use the copy button on each code block. Paste into Bash on the machine shown below.
 
@@ -102,6 +102,8 @@ Open **Servers → Connect a server** or **Agents → choose one agent → Setti
 | --- | --- |
 | **Host status only** (default) | Read host health. Skip container names and workload actions. |
 | **Find containers automatically** | On Unraid or Linux Docker, the connector sends a one-time list of running and stopped container names for you to choose from. |
+| **Find guests automatically** | Choose Proxmox VMs and LXC containers by name or ID on this node. |
+| **Find apps automatically** | Choose installed TrueNAS apps by ID. |
 | **Enter container names** | [Copy exact names](#copy-container-names) to skip sending a list of all containers. |
 | **Enter guest IDs** or **Enter app IDs** | Paste the first column from the [Proxmox](#proxmox-ve) or [TrueNAS](#truenas-apps) command. |
 
@@ -115,7 +117,7 @@ For your first test, keep **Read status only** where shown. **[Allow on-demand D
 1. **Shipmate** → **Get setup command**. Choose **Review installer**, then **Copy setup command**. Keep this window open.
 2. **Host terminal** → Paste the command and press **Enter**. It checks the installer against the copy on your Shipmate server.
 3. **Wait for `One-time code (hidden)`** → Choose **Copy one-time code** in Shipmate. Paste it at that prompt and press **Enter**. Nothing appears while you paste. On Unraid, type `yes` only after checking share privacy. The [API relay](unraid-api.md#guided-installation) asks for its key separately.
-4. **Using discovery?** Leave the terminal open. Return to **Choose containers** in Shipmate. Check a few names or **Select all**, then **Confirm selection**. For read-only setup you can also **Continue with host status only**.
+4. **Using discovery?** Leave the terminal open. Return to the checklist in Shipmate. Check a few names or IDs or **Select all**, then **Confirm selection**. For read-only setup you can also **Continue with host status only**.
 5. **Back in the terminal**, check the names. If you enabled logs, type `logs` only at the log prompt. If you enabled changes, review the listed workloads before typing `allow`.
 6. **Look for Online** → Compare the version and names with the host dashboard. **Save the restart command** for the next reboot. Finish with access off or choose **Inspect only** for one agent.
 
@@ -123,13 +125,13 @@ For your first test, keep **Read status only** where shown. **[Allow on-demand D
 > **Finish within 10 minutes.** The command comes from your own wizard. Paste the code only at the hidden prompt. Keep it out of chat and shell history. If it expires, choose **Back to settings** and request a new command and code.
 
 <details>
-<summary>What does discovery share? What happens when I add containers later?</summary>
+<summary>What does discovery share? What happens when I add workloads later?</summary>
 
-The checklist sends names only to Shipmate. It is visible in the owner session that started setup. Agents receive no access from discovery. Only confirmed names go into the connector configuration.
+Discovery runs once. The installer sends Docker names, Proxmox guest IDs with optional display names, or TrueNAS app IDs. Only the owner session that started setup can see the checklist. Shipmate discards the list after selection or expiry. The connector saves only confirmed names or IDs. Agents remain off.
 
-Discovery supports up to 1,000 eligible names. Each name must be at most 63 characters, start with a letter or digit, and use only letters, digits, periods, underscores or hyphens. Choose up to 80. **Select all** appears when the whole list fits. Use manual names for larger inventories.
+The checklist supports up to 1,000 eligible entries and selections of up to 80. **Select all** appears when the whole list fits. For larger inventories, choose manual entry.
 
-Discovery runs once. New containers you create elsewhere stay outside the list. To change it later, stop the connector, edit `targets` in its private `connector.json`, [check the report](#after-a-reboot) and restart. Containers [launched by this pairing](#launching-a-new-docker-container) are tracked separately.
+New workloads stay outside the list. To add more later, open **Overview → [Add workloads](#server-charts-and-container-controls)**. Containers [launched by this pairing](#launching-a-new-docker-container) are tracked separately.
 
 </details>
 
@@ -202,7 +204,11 @@ Choose **Docker Engine → Continue → Find containers automatically** or choos
 
 ### Proxmox VE
 
-**Open Node → Shell on the node that owns the guests.** These commands list [VMs](https://github.com/proxmox/qemu-server/blob/master/src/PVE/CLI/qm.pm) and [LXC containers](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm) with the prefixes the wizard needs.
+1. Open **Servers → Connect a server → Proxmox VE**. If Shipmate runs inside a VM or LXC, enter its HTTPS address reachable from the node.
+2. Choose **Continue → Find guests automatically → Get setup command**. Open **Node → Shell** on the node that owns the guests.
+3. [Run the command](#finish-setup). Return to Shipmate and check the VMs and LXC containers by name or ID. Repeat for other nodes. Connect Docker inside a VM separately to monitor its containers.
+
+**For manual setup** these commands list [VMs](https://github.com/proxmox/qemu-server/blob/master/src/PVE/CLI/qm.pm) and [LXC containers](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm) with the prefixes the wizard needs.
 
 ```bash
 (
@@ -213,11 +219,15 @@ Choose **Docker Engine → Continue → Find containers automatically** or choos
 )
 ```
 
-Choose **Proxmox VE → Continue → Enter guest IDs**. Paste the first column, for example `vm:101, ct:100`. The node account needs status, config and command help for those guests. For Shipmate inside a guest, use its HTTPS address from the node. [Finish setup](#finish-setup).
+Choose **Enter guest IDs**. Paste the first column, for example `vm:101, ct:100`. Read-only monitoring needs `pveversion` and the relevant list commands. Approved actions also need access to guest status, configuration, command help and the specific action. [Finish setup](#finish-setup).
 
 ### TrueNAS Apps
 
-**Open [System → Shell](https://www.truenas.com/docs/scale/systemsettings/shell/shellscreen/)** on TrueNAS. Use a private, persistent home and permission to query the version and [installed apps](https://api.truenas.com/v25.10/api_methods_app.query.html).
+1. Open **Servers → Connect a server → TrueNAS Apps**. When Shipmate runs as an app on this NAS, select **On this same host** and enter its published web port.
+2. Choose **Continue → Find apps automatically → Get setup command**. Open [System → Shell](https://www.truenas.com/docs/scale/systemsettings/shell/shellscreen/) on the NAS. Use an account with a private, persistent home and permission to query the version and [installed apps](https://api.truenas.com/v25.10/api_methods_app.query.html).
+3. [Run the command](#finish-setup). Return to Shipmate and check the apps you want. For server health alone, choose **Host status only** to skip app queries.
+
+**For manual setup** you can list the IDs first.
 
 ```bash
 (
@@ -227,7 +237,7 @@ Choose **Proxmox VE → Continue → Enter guest IDs**. Paste the first column, 
 )
 ```
 
-Choose **TrueNAS Apps → Continue → Enter app IDs**. Paste only the first column. Keep the connector out of the app’s data and database datasets. [Finish setup](#finish-setup).
+Choose **Enter app IDs**. Paste only the first column. Keep the connector out of the app’s data and database datasets. [Finish setup](#finish-setup).
 
 ### Check the route to Shipmate
 
@@ -342,7 +352,7 @@ Pick a server to see what is running, when it last reported and what needs atten
 | --- | --- |
 | **Overview** | Expand a workload to inspect its state and recovery options. Server Doctor explains warning signs and suggests the next check. |
 | **App planner** (Apps on mobile) | [Plan an installation or review a release](app-planner.md). Check required ports, appdata, version changes and first-party references. |
-| **Files** | [Browse a read-only folder and share a file temporarily](#share-a-file-temporarily). |
+| **Files** | [Browse your mapped locations and share a file temporarily](#share-a-file-temporarily). |
 | **Alerts** | [Connect a Discord webhook](#discord-alerts) and choose which events to send. |
 | **History** | Check the last 40 recorded events for this host, including alerts, changes and recovery attempts. |
 | **Access and notes** (Access on mobile) | Review agent grants, protect workloads and save up to 2,000 characters of operating notes. |
@@ -356,10 +366,18 @@ Use notes for facts such as “Plex needs the media share mounted before startin
 > [!TIP]
 > **Already connected on v0.6.7?** Update Shipmate, then use **Overview → Add workloads → Update the host connector**. Updating the app leaves the script on your host in place. You can update the script and add containers together.
 
-1. **In Shipmate** → Open the existing server and select **Add workloads**. For local Docker, **Copy list command** shows you the running and stopped names when you run it on the host. Paste the names you want in the wizard. Existing names stay in place.
+1. **In Shipmate** → Open the existing server and select **Add workloads**. Run **Copy list command** on the host to see Docker names, Proxmox guest IDs or TrueNAS app IDs. Paste the names you want in the wizard. Existing names stay in place.
 2. **Pick permissions** → Leave actions and logs off for health checks. You can also use **Update the host connector** alone on a local connector. It downloads the matching script from your Shipmate, checks its SHA-256 digest and runs a local test. Save any custom script edits first. The native API relay uses separate scripts.
 3. **On the host** → Paste **Copy update command** into the indicated terminal. Review the complete list and existing agent grants. If enabling actions, type `allow` only after checking the list. Type `add` to save. The command checks the original configuration and every target before saving. A wizard install waits for the old connector to stop and starts it again. For manual installs, restart your service.
 4. **Verify** → Wait for the next report. Confirm every expected name appears. Changes and log access cover **all configured containers**. If the host reports a missing name, fix it before trying again.
+
+**How often does it update?** The connector collects a snapshot locally, sends it to Shipmate and waits 10 seconds between routine polls. The dashboard fetches the latest saved report every 15 seconds. Opening more dashboards does not run more host commands. **Refresh** retrieves the latest report on demand.
+
+**Do I need SSH?** No. A persistent SSH connection can carry this amount of data easily. The outbound connector avoids storing SSH credentials and repeated logins. [Unraid share users](https://docs.unraid.net/unraid-os/system-administration/secure-your-server/user-management/) cannot log in over SSH. Keep SSH access separate from monitoring.
+
+- Local Docker and Unraid use one [bulk inspection](https://docs.docker.com/reference/cli/docker/container/inspect/) of the monitored names. Optional diagnostics and backups can add work.
+- Read-only Proxmox checks the relevant guest lists once per report. Approved actions retain the individual status and configuration checks.
+- TrueNAS reads one app list per report when apps are selected. Only monitored workloads go into reports.
 
 **Charts** show recent CPU, GPU, memory and filesystem use. Choose **View readings** for exact times and percentages. Shipmate keeps up to 60 recent readings in memory. A restart clears the charts. A gap means no recent reading. The local connector checks for NVIDIA `nvidia-smi` and AMD `gpu_busy_percent`. If several GPUs report, the chart shows the busiest. The Unraid API relay displays only readings from the server.
 
@@ -387,25 +405,31 @@ Alerts start off. The default sends critical issues, a lost connector and recove
 ### Share a file temporarily
 
 > [!IMPORTANT]
-> **Files starts off.** Use a dedicated folder containing only files suitable for sharing. Never map `/mnt/user`, the private connector share, backups, appdata, or a home directory. Browsing a server requires a separate read-only mapping into Shipmate, even when monitoring already works.
+> **Files starts off.** Map only the files or folders you intend to share, with **Read Only** access. Never map `/mnt/user`, the private connector share, backups, appdata, or a home directory. Browsing a server requires a separate read-only mapping into Shipmate, even when monitoring already works.
 
-For **Unraid → Docker → Shipmate → Edit**, add one variable and one path. This example uses a server you named `tower` and a share named `shipmate-outbox`. The server name must match exactly.
+In **Servers → Files**, enter a folder label or the exact filename, then choose **Copy container path**. For **Unraid → Docker → Shipmate → Edit**, set one variable and add a separate path for each location. This example uses a server named `tower` and a folder labeled `Projects`. The server name must match exactly.
 
 | Setting | Value |
 | --- | --- |
 | Variable key | `SHIPMATE_FILE_ROOT` |
 | Variable value | `/srv/shipmate-files` |
 | Host path | `/mnt/user/shipmate-outbox` |
-| Container path | `/srv/shipmate-files/tower` |
+| Container path | `/srv/shipmate-files/tower.locations/Projects` |
 | Access mode | **Read Only** |
 
-For Docker Compose, merge these entries into your existing Shipmate service. Keep the rest of its environment and volume mappings. Use an existing source folder on the machine running Shipmate.
+**Want another folder or just one file?** Leave the existing mapping in place. Open **Files → Add another folder or file** for the next destination. Pick a different folder label or keep the file’s original name and extension. Shipmate streams the file without uploading a copy. Older direct mappings to `/srv/shipmate-files/tower` still work.
+
+For **TrueNAS** use the Shipmate app’s storage settings. For **Proxmox** the source must be available inside the VM or LXC running Shipmate. When the files live on another machine, first mount a selected read-only network share on the Shipmate host. Monitoring never gives Shipmate access to remote files.
+
+For Docker Compose, merge the entries you need into the existing Shipmate service. Replace each source with an existing file or folder on the machine running Shipmate. Keep the rest of its environment and volumes.
 
 ```yaml
 environment:
   SHIPMATE_FILE_ROOT: /srv/shipmate-files
 volumes:
-  - /mnt/user/shipmate-outbox:/srv/shipmate-files/tower:ro
+  - /mnt/user/shipmate-outbox:/srv/shipmate-files/tower.locations/Projects:ro
+  - /mnt/user/designs/exports:/srv/shipmate-files/tower.locations/Designs:ro
+  - /mnt/user/reports/summary.pdf:/srv/shipmate-files/tower.locations/summary.pdf:ro
 ```
 
 1. Apply the settings and restart Shipmate. Open **Servers → tower → Files**. Browse a folder or search the current listing.
@@ -413,7 +437,7 @@ volumes:
 3. **Anyone with the link** can download the file without signing in if they can reach your Shipmate address. A LAN address only works for people with access to that network. Use your trusted HTTPS address for remote sharing.
 4. **Active links → Revoke** stops future downloads. You cannot recall copies already downloaded. Create a fresh link after editing or replacing a file.
 
-The explorer is read-only and requires Linux with procfs. Use one direct folder per server. Hidden files, common credential names, links and nested mounts are restricted. It scans up to 1,000 directory entries per folder. Use smaller subfolders if you see a truncated listing. To turn it off, revoke the links, remove the variable and mappings, and restart Shipmate.
+The explorer is read-only and requires Linux with procfs. A mapping can point to a folder or a single file. Hidden files, common credential names, links and mounts inside a mapped folder are restricted. If you replace a directly mounted file, remount it and create a new link. It scans up to 1,000 directory entries per folder. Use smaller subfolders if you see a truncated listing. To turn it off, revoke the links, remove the variable and mappings, and restart Shipmate.
 
 ## What can I delegate?
 

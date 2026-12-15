@@ -110,6 +110,9 @@ export function ServerMetrics({ host: h }: { host: ServerDetail }) {
     h.gpuPercent !== undefined || !!h.gpuCount || samples.some((s) => s.gpu !== undefined);
   const keys: Key[] = showGpu ? ["cpu", "gpu", "memory", "disk"] : ["cpu", "memory", "disk"];
   const hasHistory = elapsed > 0 && samples.some((s) => keys.some((k) => s[k] !== undefined));
+  const unknown = h.targets.filter(
+    (t) => t.sshOnly && ["present", "unknown", "missing"].includes(t.state),
+  ).length;
   const running = h.targets.filter((t) => t.state.toLowerCase() === "running").length;
   const used =
     h.totalMiB && h.availableMiB !== undefined && h.availableMiB <= h.totalMiB
@@ -176,7 +179,9 @@ export function ServerMetrics({ host: h }: { host: ServerDetail }) {
         <span className="flex items-center gap-2">
           <NavIcon name="sandbox" size={15} />
           {h.targets.length
-            ? `${running} / ${h.targets.length} workloads running`
+            ? unknown
+              ? `${running} running · ${unknown} without a current state`
+              : `${running} / ${h.targets.length} workloads running`
             : "No workloads reported"}
         </span>
         {hasHistory && (

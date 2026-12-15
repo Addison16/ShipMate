@@ -407,13 +407,15 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
         [
           "Missing workloads or tools",
           <>
-            Open <strong>Overview → Add workloads</strong> and follow the instructions on the host.
-            The 80-workload limit includes saved entries. Older local connectors could skip
-            containers without a Docker health check. After upgrading Shipmate, choose{" "}
-            <strong>Update the host connector</strong> and copy a fresh command. If the connector
-            lists a missing name, check its spelling and whether the installer can inspect it. On
-            Docker or Unraid with the local connector, replace NAME with the reported container and
-            run
+            Open <strong>Overview → Add workloads</strong>. With SSH connected, choose{" "}
+            <strong>Find containers over SSH</strong>, check the names and choose{" "}
+            <strong>Save selected workloads</strong>. Otherwise use{" "}
+            <strong>Manual setup and connector updates</strong>. The 80-workload limit includes
+            saved entries. Older local connectors could skip containers without a Docker health
+            check. After upgrading Shipmate, choose <strong>Update the host connector</strong> and
+            copy a fresh command. If the connector lists a missing name, check its spelling and
+            whether the installer can inspect it. On Docker or Unraid with the local connector,
+            replace NAME with the reported container and run
             <pre className="my-2 whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 text-xs text-teal-100">
               {"docker --context default container inspect --format '{{.Name}}' NAME"}
             </pre>
@@ -429,9 +431,11 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
             terminal. Check for <code>) # END SHIPMATE SSH</code> before pressing Enter. If only a{" "}
             <code>&gt;</code> prompt appears, press Ctrl+C and copy again. Review the restricted key
             before approving. Copy back only the final public host key. Return to Add workloads to
-            find and select containers. Verify changes are enabled and grant one agent Manage
-            access. You can approve specific JSON fields under Access. Stop the container before
-            editing.
+            find containers and choose <strong>Save selected workloads</strong>. Monitor only saves
+            your selection in Shipmate. For existing Host terminal installs with actions enabled,
+            update the connector once to use <strong>Add to connector</strong>. This applies
+            existing action and log permissions to new names. Review agent grants after the next
+            report. You can approve specific JSON fields under Access.
           </>,
         ],
         [

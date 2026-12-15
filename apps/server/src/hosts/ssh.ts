@@ -59,8 +59,29 @@ export const Settings = z
     }),
   )
   .max(80);
-export const Discovery = z.object({ containers: z.array(name).max(2000) });
+export const Discovery = z.object({
+  containers: z.array(name).max(2000),
+  // Older connectors support discovery without editing their local configuration.
+  workloads: z
+    .object({
+      configured: z.number().int().min(0).max(80),
+      canManage: z.boolean(),
+      logs: z.boolean(),
+    })
+    .optional(),
+});
+export const WorkloadSelection = z
+  .object({
+    binding: z.string().regex(/^[a-f0-9]{64}$/),
+    mode: z.enum(["monitor", "manage"]),
+    names: z
+      .array(name)
+      .max(80)
+      .refine((names) => new Set(names).size === names.length),
+  })
+  .strict();
 type Query =
+  | { kind: "addWorkloads"; policy: string; names: string[]; expires: number }
   | { kind: "check" | "discover" | "settings" | "inventory" | "disks" | "overview"; policy: string }
   | { kind: "smart"; policy: string; device: string }
   | { kind: "change" | "terminal"; policy: string; job: object };

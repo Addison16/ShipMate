@@ -217,7 +217,10 @@ fi
       };
       expect(run("check", undefined, "bash").status).not.toBe(0);
       expect(query("check")).toBe("docker");
-      expect(query("discover")).toEqual({ containers: ["demo", "other"] });
+      expect(query("discover")).toEqual({
+        containers: ["demo", "other"],
+        workloads: { configured: 1, canManage: false, logs: false },
+      });
       expect(query("settings")).toEqual([
         { file: "prefs", field: "interval", target: "demo", value: 30, digest: hash(original) },
       ]);
@@ -261,6 +264,145 @@ fi
       expect(query("change", job)).toBe(false);
       writeFileSync(config, JSON.stringify({ ...options, changes: false }));
       expect(run("change", job).status).not.toBe(0);
+    } finally {
+      rmSync(home, { force: true, recursive: true });
+    }
+  },
+  30000,
+);
+
+it.skipIf(!available)(
+  "appends only verified names with local consent and picks them up without restarting the connector",
+  () => {
+    const home = mkdtempSync(join(tmpdir(), "shipmate-add-"));
+    const file = (f: string) => join(home, f);
+    const options = {
+      token: "a".repeat(64),
+      url: "https://example.test",
+      platform: "docker",
+      targets: ["original", "offline"],
+      images: [],
+      diagnostics: false,
+      changes: true,
+      logViewer: true,
+      sshHostMode: "terminal",
+    };
+    const config = file("connector.json");
+    const env = {
+      ...process.env,
+      HOME: home,
+      PATH: `${home}:/usr/bin:/bin`,
+      SSH_ORIGINAL_COMMAND: "shipmate-repair",
+      RUNNER: runner,
+    };
+    const mock = (name: string, body: string) =>
+      writeFileSync(file(name), `#!/bin/bash\n${body}\n`, { mode: 0o700 });
+    const setup = (overrides: object = {}) => {
+      const body = JSON.stringify({ ...options, ...overrides });
+      writeFileSync(config, body, { mode: 0o600 });
+      return hash(body);
+    };
+    try {
+      mock(
+        "docker",
+        `if [[ $1 == version ]];then echo 27.5.1
+elif [[ $2 == ls && $* != *--filter* ]];then printf 'original\\nNew_App-1\\n'
+elif [[ $2 == inspect ]];then
+  for name in "$@";do
+    case "$name" in
+      original|New_App-1) echo "/$name ${"f".repeat(64)} running none 0 0 false demo:1 {} -" ;;
+    esac
+  done
+fi`,
+      );
+      const run = (policy: string, overrides: object = {}) => {
+        const payload = {
+          kind: "addWorkloads",
+          policy,
+          names: ["New_App-1"],
+          expires: Date.now() + 30000,
+          ...overrides,
+        };
+        return spawnSync("bash", [runner, config, "--ssh"], {
+          cwd: home,
+          env,
+          encoding: "utf8",
+          input: `${JSON.stringify(payload)}\n`,
+          timeout: 5000,
+        });
+      };
+      for (const local of [
+        { sshHostMode: undefined },
+        { sshHostMode: "checks" },
+        { changes: false },
+        { targets: Array.from({ length: 80 }, (_, i) => `app${i}`) },
+      ]) {
+        const current = setup(local);
+        expect(run(current).status).not.toBe(0);
+        expect(hash(readFileSync(config, "utf8"))).toBe(current);
+      }
+      const policy = setup();
+      const discovery = run(policy, { kind: "discover" });
+      expect(JSON.parse(discovery.stdout).data.workloads).toEqual({
+        configured: 2,
+        canManage: true,
+        logs: true,
+      });
+      for (const invalid of [
+        { policy: "0".repeat(64) },
+        { expires: 1 },
+        { names: [] },
+        { names: ["original"] },
+        { names: ["New_App-1", "unknown"] },
+        { names: ["New_App-1", "New_App-1"] },
+        { names: ["invalid name"] },
+        { changes: false },
+      ]) {
+        expect(run(policy, invalid).status).not.toBe(0);
+        expect(hash(readFileSync(config, "utf8"))).toBe(policy);
+      }
+      const ok = run(policy);
+      expect(ok.status, ok.stderr).toBe(0);
+      expect(JSON.parse(ok.stdout)).toEqual({ kind: "addWorkloads", policy, data: true });
+      const updated = {
+        ...options,
+        targets: [...options.targets, "New_App-1"],
+        sshWorkloadUpdate: policy,
+      };
+      expect(JSON.parse(readFileSync(config, "utf8"))).toEqual(updated);
+      expect(run(policy).status).not.toBe(0);
+      expect(readdirSync(home).some((n) => n.startsWith(".workloads."))).toBe(false);
+
+      // Exercise the actual poll loop, editing between two heartbeats. A subsequent
+      // manual change to a different field must still force a restart.
+      setup();
+      mock("sleep", "exit 0");
+      mock(
+        "curl",
+        `if [[ ! -e "$HOME/first" ]];then
+      cat >"$HOME/first"
+      jq -c '{kind:"addWorkloads",policy:.report.policy,expires:(now*1000+30000),names:["New_App-1"]}' "$HOME/first" |
+        bash "$RUNNER" "$HOME/connector.json" --ssh >"$HOME/result" || exit 1
+    else
+      cat >"$HOME/second"
+      jq '.logViewer=false' "$HOME/connector.json" >"$HOME/next" && mv "$HOME/next" "$HOME/connector.json"
+    fi
+    echo '{"job":null}'`,
+      );
+      const loop = spawnSync("bash", [runner, config], {
+        cwd: home,
+        env,
+        encoding: "utf8",
+        timeout: 10000,
+      });
+      expect(loop.stderr).toContain("Configuration changed");
+      expect(JSON.parse(readFileSync(file("first"), "utf8")).report.targets).toHaveLength(1);
+      const report = JSON.parse(readFileSync(file("second"), "utf8")).report;
+      expect(report.policy).not.toBe(policy);
+      expect(report.targets).toContainEqual(
+        expect.objectContaining({ name: "New_App-1", logs: true }),
+      );
+      expect(report.targets).toContainEqual(expect.objectContaining({ name: "original" }));
     } finally {
       rmSync(home, { force: true, recursive: true });
     }

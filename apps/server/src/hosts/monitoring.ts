@@ -6,6 +6,7 @@ import {
   runbook,
   type Sensor,
   type SensorBatch,
+  type ServerWorkload,
 } from "@shipmate/core";
 import type { SettingsService } from "../services/settings.js";
 import { diagnose } from "./doctor.js";
@@ -71,11 +72,19 @@ export function monitoredFindings(
   expected: boolean,
   volumes: Capacity[],
   incomplete: string[] = [],
+  observed: ServerWorkload[] = [],
 ) {
   report.cpuLimit = policy.cpu;
   report.memoryLimit = policy.memory;
-  const findings = diagnose(report, before, policy);
+  const findings = diagnose(report, before, policy, observed);
   const known = new Set<string>();
+  // An SSH observation can resolve its own alerts without ever becoming
+  // a connector action target. Unknown or missing evidence cannot clear one.
+  for (const row of observed) {
+    if (["unknown", "present", "missing"].includes(row.state)) continue;
+    if (row.state === "running") known.add(JSON.stringify([row.name, "failed"]));
+    if (row.health === "healthy") known.add(JSON.stringify([row.name, "unhealthy"]));
+  }
   const check = (
     code: string,
     target: string,
@@ -306,6 +315,7 @@ export class HostMonitor {
     previous: Reading | undefined,
     policy = monitorDefaults,
     at = Date.now(),
+    observed: ServerWorkload[] = [],
   ): Reading {
     const { sensors, volumes } = this.view(policy, undefined, at);
     const raw = monitoredFindings(
@@ -316,6 +326,7 @@ export class HostMonitor {
       !!this.state.sensorSince,
       volumes,
       this.incomplete,
+      observed,
     );
     const next = new Map<string, number>();
     const continuing =

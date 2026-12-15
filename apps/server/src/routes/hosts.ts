@@ -11,6 +11,7 @@ import { JournalQuery } from "../hosts/journal.js";
 import { HostName, Maintenance, Platform, Target } from "../hosts/policy.js";
 import { setupRoutes } from "../hosts/setup.js";
 import { listSoftware } from "../hosts/software.js";
+import { WorkloadSelection } from "../hosts/ssh.js";
 import type { Services } from "../services.js";
 
 export const HOST_METRICS = "/api/host-connector/metrics";
@@ -212,7 +213,7 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
       requireRole(req.user, "owner");
       reply.header("cache-control", "no-store");
       const { id } = req.params;
-      if (action === "discover") return s.hosts.discoverSsh(id);
+      if (action === "discover") return s.hosts.discoverSsh(id, dashboardOwner(req));
       if (action === "key") await s.hosts.prepareSsh(id);
       else
         await s.hosts.configureSsh(
@@ -232,6 +233,34 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
       };
     });
   }
+  app.put<{ Params: { id: string } }>(
+    `${sshPath}/workloads`,
+    { bodyLimit: 8192 },
+    async (req, reply) => {
+      const owner = dashboardOwner(req);
+      const { id } = req.params;
+      reply.header("cache-control", "no-store");
+      const selection = WorkloadSelection.parse(req.body);
+      await s.hosts.saveSshWorkloads(id, owner, selection, async () => {
+        const current = await s.sessions.user(req);
+        return current?.role === "owner" && current.id === owner.userId && !reply.raw.destroyed;
+      });
+      await s.audit.record({
+        userId: owner.userId,
+        crewMemberId: null,
+        action: "server.ssh.workloads",
+        summary:
+          selection.mode === "monitor"
+            ? "Saved SSH monitoring selection"
+            : "Added workloads to the connector",
+        decision: null,
+        detail: { id, mode: selection.mode, count: selection.names.length },
+      });
+      return {
+        hosts: (await s.hosts.dashboard()).map((h) => ({ ...h, connectorSha: connectorSha() })),
+      };
+    },
+  );
   const webhookPath = "/api/servers/:id/discord";
   app.route<{ Params: { id: string } }>({
     method: ["PUT", "DELETE"],

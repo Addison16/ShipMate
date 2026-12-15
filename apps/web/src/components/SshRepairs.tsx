@@ -1,6 +1,7 @@
 import type { ServerDetail } from "@shipmate/core";
 import { useState } from "react";
 import { errorMessage, request } from "../api.js";
+import { useCrewName } from "../appearance.js";
 import { keyCommand } from "../lib/ssh-command.js";
 import { workloadCommand } from "../lib/workload-command.js";
 import { CopyCommand } from "./AddWorkloads.js";
@@ -25,7 +26,7 @@ function FileAccess({ host }: { host: ServerDetail }) {
     .split(",")
     .map((k) => k.trim())
     .filter(Boolean);
-  const options = host.targets.filter((t) => !host.protectedTargets.includes(t.name));
+  const options = host.targets.filter((t) => !t.sshOnly && !host.protectedTargets.includes(t.name));
   const { error, command } = workloadCommand(host, "", false, false, false, {
     target,
     file,
@@ -115,8 +116,9 @@ export function SshRepairs({
   const command = keyCommand(host);
   const ssh = host.ssh;
   const writable =
-    host.changes && host.targets.some((t) => !host.protectedTargets.includes(t.name));
-  const managers = host.agents.filter((a) => a.access === "manage").map((a) => a.name);
+    host.changes && host.targets.some((t) => !t.sshOnly && !host.protectedTargets.includes(t.name));
+  const displayName = useCrewName();
+  const managers = host.agents.filter((a) => a.access === "manage").map((a) => displayName(a.name));
   async function act(action: "key" | "connect" | "forget") {
     if (
       action === "forget" &&
@@ -269,8 +271,9 @@ export function SshRepairs({
               <strong>{ssh.address}</strong>
             </p>
             <Muted>
-              Find containers in Overview → Add workloads. Use the agent settings below to grant
-              Manage access. Keep automatic restarts off if you want approval every time.
+              Choose Overview → Add workloads → Find containers over SSH, then Save selected
+              workloads. Use the agent settings below to grant Manage access. Keep automatic
+              restarts off if you want approval every time.
             </Muted>
             <HostSshAccess key={host.ssh?.hostMode ?? "off"} host={host} saved={saved} />
             {writable && <FileAccess host={host} />}
@@ -282,6 +285,7 @@ export function SshRepairs({
               Forget SSH key
             </Button>
             <p className="text-xs break-all">
+              Forgetting this key clears the SSH monitoring list. Connector workloads stay in place.
               To revoke access, also remove the authorized_keys line ending in{" "}
               <code>shipmate-{host.id}</code> on the host.
             </p>

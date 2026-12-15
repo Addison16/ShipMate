@@ -17,7 +17,7 @@ export function workloadNames(input: string) {
 // A report can omit unreachable names and include separately managed launches.
 // Only the host's private configuration can give an exact total.
 export function workloadEstimate(targets: ServerDetail["targets"], picked: string[]) {
-  const reported = new Set(targets.filter((t) => !t.managed).map((t) => t.name));
+  const reported = new Set(targets.filter((t) => !t.managed && !t.sshOnly).map((t) => t.name));
   const combined = new Set([...reported, ...picked]);
   return { reported: reported.size, added: combined.size - reported.size, total: combined.size };
 }

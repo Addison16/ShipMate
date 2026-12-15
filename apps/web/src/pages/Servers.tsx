@@ -350,7 +350,7 @@ function ServerView({
       </nav>
       {section === "Overview" && (
         <>
-          <AddWorkloads host={host} />
+          <AddWorkloads host={host} saved={saved} />
           <ServerOverview host={host} onHistory={showHistory} />
         </>
       )}

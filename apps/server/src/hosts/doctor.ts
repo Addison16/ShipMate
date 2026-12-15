@@ -271,6 +271,7 @@ export function diagnose(
   report: Report,
   previous?: Report,
   policy = monitorDefaults,
+  observed: ServerWorkload[] = [],
 ): ServerFinding[] {
   const prior =
     previous &&
@@ -292,5 +293,6 @@ export function diagnose(
       ...workloadFindings(target, before?.identity === target.identity ? before : undefined),
     );
   }
+  for (const row of observed) findings.push(...workloadFindings(row));
   return findings.sort((a, b) => rank[a.severity] - rank[b.severity]);
 }

@@ -670,6 +670,60 @@ host_terminal() (
   jq -cn --arg output "${result% *}" --argjson code "${result##* }" '{output:$output,exitCode:$code}'
 )
 
+# Only an already authorized host terminal can extend the connector list.
+# This operation never accepts a command, a path or a change to any permission.
+can_add_workloads() {
+  local dir
+  jq -e '.sshHostMode=="terminal" and .changes==true' <<<"$policy" >/dev/null &&
+    dir=$(dirname -- "$config") &&
+    [[ $(realpath -se -- "$config") == "$(realpath -e -- "$config")" &&
+       $(stat -c '%u:%a' -- "$dir") == "$EUID:700" && ! -L "$config" &&
+       $(stat -c '%u:%h' -- "$config") == "$EUID:1" ]]
+}
+
+add_workloads() (
+  local request=$1 names next observed
+  local -a wanted
+  can_add_workloads && exec 8<"$config" && flock -n 8 || exit 1
+  [[ $(hash_text <"$config") == "$signature" ]] || exit 1
+  names=$(jq -ce --argjson p "$policy" '
+    select(keys==["expires","kind","names","policy"] and
+      (.expires|type=="number" and .>now*1000 and .<=now*1000+60000)) |
+    .names | select(type=="array" and length>0 and length+($p.targets|length)<=80 and
+      (unique|length)==length and (.-$p.targets)==. and
+      all(.[];type=="string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$") and (test("[[:cntrl:]]")|not)))' <<<"$request") || exit 1
+  mapfile -t wanted < <(jq -r '.[]' <<<"$names")
+  observed=$(docker_targets "${wanted[@]}" | jq -cs '[.[].name] | sort') || exit 1
+  jq -e --argjson observed "$observed" 'sort==$observed' <<<"$names" >/dev/null || exit 1
+  next=$(mktemp -- "$(dirname -- "$config")/.workloads.XXXXXXXX") || exit 1
+  trap 'rm -f -- "$next"' EXIT
+  jq -es --argjson names "$names" --arg sig "$signature" '
+    select(length==1) | .[0] | .targets += $names | .sshWorkloadUpdate=$sig' "$config" >"$next" || exit 1
+  chmod --reference="$config" "$next" &&
+    jq -e '.expires>now*1000' <<<"$request" >/dev/null &&
+    can_add_workloads && [[ $(hash_text <"$config") == "$signature" ]] &&
+    mv -T -- "$next" "$config" || exit 1
+  trap - EXIT
+  printf true
+)
+
+# Hot-load only an append tied to our exact prior revision. A manual update,
+# changed key, URL or permission still requires the normal connector restart.
+fixed_config() { jq -cS 'del(.targets,.sshWorkloadUpdate)' "$config" | hash_text; }
+reload_workloads() {
+  local next=$1 targets
+  [[ -n $fixed && -f $config && ! -L $config && $(stat -c %a "$config") =~ ^[46]00$ ]] &&
+    can_add_workloads && [[ $(fixed_config) == "$fixed" ]] || return 1
+  targets=$(jq -ces --arg old "$signature" --argjson p "$policy" '
+    select(length==1) | .[0] | select(.sshWorkloadUpdate==$old) | .targets |
+    select(type=="array" and length<=80 and length>($p.targets|length) and
+      .[:($p.targets|length)]==$p.targets and
+      all(.[]; type=="string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$") and (test("[[:cntrl:]]")|not)))' "$config") || return 1
+  [[ $(hash_text <"$config") == "$next" ]] || return 1
+  policy=$(jq -ce --argjson targets "$targets" '.targets=$targets' <<<"$policy") || return 1
+  signature=$next
+}
+
 ssh_request() {
   local request kind job data
   [[ ${SSH_ORIGINAL_COMMAND:-} == shipmate-repair && $native_enabled == false &&
@@ -679,7 +733,13 @@ ssh_request() {
   kind=$(jq -ers --arg p "$signature" 'select(length==1)|.[0]|select(.policy==$p)|.kind' <<<"$request") || return 1
   case "$kind" in
     check) data=$(jq -c .platform <<<"$policy") || return 1 ;;
-    discover) data=$(discover_workloads) || return 1 ;;
+    discover)
+      data=$(discover_workloads) || return 1
+      local can=false
+      if can_add_workloads; then can=true; fi
+      data=$(jq -ce --argjson p "$policy" --argjson can "$can" '
+        .workloads={configured:($p.targets|length),canManage:$can,logs:$p.logViewer}' <<<"$data") || return 1 ;;
+    addWorkloads) data=$(add_workloads "$request") || return 1 ;;
     overview|inventory|disks|smart|terminal)
       jq -e '.sshHostMode=="checks" or .sshHostMode=="terminal"' <<<"$policy" >/dev/null || return 1
       case "$kind" in
@@ -807,8 +867,11 @@ if [[ $mode == --check ]]; then
   snapshot | jq -e 'del(.policy)' || fail "Cannot detect a supported version and status."; exit 0; fi
 result=null
 log_result=null
+fixed=
+if can_add_workloads; then fixed=$(fixed_config) || fail "Cannot verify the connector settings."; fi
 while :; do
-  [[ $(hash_text <"$config") == "$signature" ]] || fail "Configuration changed. Restart the connector."
+  current=$(hash_text <"$config") || fail "Cannot read the connector settings."
+  [[ $current == "$signature" ]] || reload_workloads "$current" || fail "Configuration changed. Restart the connector."
   report=$(snapshot) || fail "Cannot read server status."
   if [[ $native_enabled != true ]]; then IFS= read -r previous_cpu 2>/dev/null </proc/stat || previous_cpu=; fi
   if ! response=$(jq -c --argjson r "$report" --argjson done "$result" '

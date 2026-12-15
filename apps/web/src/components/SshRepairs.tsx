@@ -1,6 +1,7 @@
 import type { ServerDetail } from "@shipmate/core";
 import { useState } from "react";
 import { errorMessage, request } from "../api.js";
+import { useCrewName } from "../appearance.js";
 import { keyCommand } from "../lib/ssh-command.js";
 import { workloadCommand } from "../lib/workload-command.js";
 import { CopyCommand } from "./AddWorkloads.js";
@@ -116,7 +117,8 @@ export function SshRepairs({
   const ssh = host.ssh;
   const writable =
     host.changes && host.targets.some((t) => !host.protectedTargets.includes(t.name));
-  const managers = host.agents.filter((a) => a.access === "manage").map((a) => a.name);
+  const displayName = useCrewName();
+  const managers = host.agents.filter((a) => a.access === "manage").map((a) => displayName(a.name));
   async function act(action: "key" | "connect" | "forget") {
     if (
       action === "forget" &&

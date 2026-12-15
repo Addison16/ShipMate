@@ -98,6 +98,20 @@ describe("adaptive local guardrails", () => {
     expect(plain.visible("expand_tools")).toBe(false);
   });
 
+  it("keeps an authorized SSH tool visible for local server checks and follow-ups", () => {
+    for (const prompt of [
+      "List Docker containers",
+      "Check SMART for disk 2",
+      "What about disk 3?",
+    ]) {
+      const tools = new LocalTools(prompt, false);
+      expect(tools.visible("server_status")).toBe(true);
+      expect(tools.visible("server_ssh")).toBe(true);
+      expect(tools.visible("bash")).toBe(false);
+      expect(new LocalTools(prompt, false, false).visible("server_ssh")).toBe(false);
+    }
+  });
+
   it("accepts an explicit successful action but not a partial fix", () => {
     expect(confirmsSolution("That worked, I reset the display.")).toBe(true);
     expect(confirmsSolution("That worked, I reset it but it failed again.")).toBe(false);

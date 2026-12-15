@@ -440,6 +440,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       if (!turn) throw new Error("Missing tools");
       const status = JSON.stringify(await turn.status());
       expect(status).toContain("interval");
+      expect(status).toContain("The connector reports Standard repairs");
       expect(status).not.toMatch(/digest|encrypted|unselected/);
       const scopes = `${url}/agents/captain`;
       const both = { checks: true, terminal: true };
@@ -458,12 +459,25 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       await grant("inspect");
       expect((await api("PUT", scopes, both)).statusCode).toBe(409);
       await grant("manage");
+      expect((await api("PUT", scopes, { ...both, checks: false })).statusCode).toBe(200);
+      const terminalOnly = tools();
+      if (!terminalOnly?.ssh) throw new Error("Expected a terminal grant");
+      expect(await terminalOnly.status({ host: "tower" })).toMatchObject([
+        {
+          sshAccess: { checks: false, terminal: true },
+          sshChecksHint: expect.stringContaining("Automatic Docker and disk checks"),
+          liveChecks: undefined,
+        },
+      ]);
+      await expect(terminalOnly.ssh(inventory)).rejects.toThrow(/permission/);
       expect((await api("PUT", scopes, { ...both, terminal: false })).statusCode).toBe(200);
       const checks = tools();
       if (!checks?.ssh) throw new Error("Missing checks");
       await expect(checks.ssh(inventory)).rejects.toThrow(/server_status/);
       expect(await checks.status({ host: "tower" })).toMatchObject([
         {
+          sshAccess: { checks: true, terminal: false },
+          sshChecksHint: undefined,
           liveChecks: {
             outsideReport: [{ name: "unselected", state: "exited" }],
             disks: [{ device: "sdc" }],
@@ -473,6 +487,15 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       ]);
       await expect(checks.ssh(inventory)).resolves.toMatchObject({ outsideReport: ["unselected"] });
       await expect(checks.ssh(command)).rejects.toThrow(/permission/);
+      await poll({ ...advanced, policy: "d".repeat(64) });
+      expect(await tools()?.status({ host: "tower" })).toMatchObject([
+        {
+          sshAccess: { checks: false, terminal: false },
+          sshChecksHint: expect.stringContaining("connector configuration changed"),
+          liveChecks: undefined,
+        },
+      ]);
+      await poll(advanced);
       for (const decision of ["deny", "allow", "revoke"] as const) {
         const grantResult = await api("PUT", scopes, both);
         expect(grantResult.statusCode, grantResult.body).toBe(200);

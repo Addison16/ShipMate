@@ -1,6 +1,7 @@
 import type { ServerDetail } from "@shipmate/core";
 import { useState } from "react";
 import { errorMessage, request } from "../api.js";
+import { useCrewName } from "../appearance.js";
 import { workloadCommand } from "../lib/workload-command.js";
 import { CopyCommand } from "./AddWorkloads.js";
 import { Badge, Button, ErrorText, Muted, SelectField } from "./ui.js";
@@ -16,6 +17,7 @@ export function HostSshAccess({
   saved: (r: { hosts: ServerDetail[] }) => void;
 }) {
   const active = host.ssh?.hostMode ?? "off";
+  const displayName = useCrewName();
   const [mode, setMode] = useState<Mode>(active);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -42,14 +44,16 @@ export function HostSshAccess({
     <section className="min-w-0 space-y-3 rounded-xl border border-accent-200 bg-accent-50/60 p-4 dark:border-accent-800 dark:bg-accent-950/40">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold">SSH host access</h4>
-        <Badge tone={active === "off" ? "neutral" : "accent"}>{modes[active]}</Badge>
+        <Badge tone={host.online && active !== "off" ? "accent" : "neutral"}>
+          {host.online ? `Reported by host · ${modes[active]}` : "Waiting for host report"}
+        </Badge>
       </div>
       <Muted>
         Standard repairs cover selected workloads. Live checks can list all Docker names and read
         drive health. Host terminal also lets you approve Bash commands directly on this machine.
       </Muted>
       <SelectField
-        label="1. Choose what this host allows"
+        label="1. Choose a mode to prepare a host command"
         value={mode}
         onChange={(e) => setMode(e.target.value as Mode)}
       >
@@ -79,6 +83,10 @@ export function HostSshAccess({
         <div className="space-y-2">
           {mode === "terminal" && !host.changes ? null : update.command ? (
             <>
+              <p role="status" className="font-medium">
+                {modes[mode]} is pending. The selection resets on reload. Run the command on the
+                host and wait for the reported mode to change before choosing agents.
+              </p>
               <CopyCommand
                 command={update.command}
                 label={
@@ -107,16 +115,17 @@ export function HostSshAccess({
         <>
           <h5 className="font-semibold">2. Choose managing agents</h5>
           <Muted>
-            Each permission starts off. Status checks include stopped containers and disk slots.
-            When one mapped Unraid drive is disabled or invalid, Shipmate also requests its SMART
-            readings. Every terminal command needs your approval in a direct owner chat. Changes to
-            the host configuration require new grants.
+            Check each box you want for the agent you chat with. Each change saves immediately.
+            Terminal permission alone leaves automatic Docker and disk checks off. Status checks
+            include stopped containers and disk slots. When one mapped Unraid drive is disabled or
+            invalid, Shipmate also requests its SMART readings. Every terminal command needs your
+            approval in a direct owner chat. Changes to the host configuration require new grants.
           </Muted>
           {!agents.length && <p>Grant Manage in the agent’s settings first.</p>}
           {agents.map((a) => (
             <div key={a.slug} className="space-y-1 rounded-lg bg-white px-3 py-2 dark:bg-slate-900">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong>{a.name}</strong>
+                <strong className="break-words">{displayName(a.name)}</strong>
                 {(a.hostChecks || a.hostTerminal) && (
                   <Button
                     size="sm"

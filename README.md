@@ -86,6 +86,7 @@ answered. The router can choose a different one for the next message.
 
 | Feature | How to use it |
 | --- | --- |
+| Mobile navigation | Swipe right from the left edge for the menu and left to close it. Use **Edit shortcuts** or **Settings → Mobile navigation** to arrange up to six tabs, choose labels and keep the bar in chats. Select **Save changes**. |
 | [Chat and files](docs/chat.md) | Attach photos and PDFs, queue follow-ups, edit or retry messages, save prompts, import chats, or share a read-only snapshot. |
 | [Local reasoning](docs/local-models.md#planning-and-checking-answers) | Start with one model. Auto narrows tools by task, tracks steps, checks manual readings and reviews supported photos and files. Choose a second reviewer or a free OpenRouter route if you want one. |
 | [Memory](docs/local-models.md#learning-from-confirmed-fixes) | Reply **That worked** directly after an eligible local answer to save a confirmed fix. Inspect or delete it in the agent's Memory. |
@@ -94,6 +95,7 @@ answered. The router can choose a different one for the next message.
 | [Servers dashboard](docs/server-management.md) | Inspect Unraid, Docker, Proxmox VE and TrueNAS Apps. Review Server Doctor findings, protect workloads and set [alerts and recovery policies](docs/server-management.md#monitoring-and-automatic-recovery) per agent. [Connect with the wizard](docs/server-management.md#connect-with-the-wizard) using a host command and a one-time code. Pick containers, guests or apps from a checklist and [share files from selected locations](docs/server-management.md#share-a-file-temporarily). |
 | [Container controls](docs/server-management.md#server-charts-and-container-controls) | Add workloads, graph CPU, GPU, memory and disk use, view opt-in logs and review start, stop or restart requests. [Send Discord alerts](docs/server-management.md#discord-alerts). |
 | [Server monitoring](docs/server-monitoring.md) | Investigate alerts with an authorized agent, check prior repairs and verify recovery. Add local sensors, maintenance windows, weekly Discord summaries or a separate watchdog. |
+| [Server tasks in chat](docs/server-management.md#server-tasks-in-chat) | Ask for platform-specific installation guidance, a Docker release check, a repair or a recovery plan. Review the exact list of new containers or a host script before approving it once. |
 | [Optional SSH repairs](docs/server-management.md#optional-ssh-repairs) | Discover Docker containers on Unraid and Linux and [save monitoring selections](docs/server-management.md#save-containers-over-ssh) in the dashboard. Approve agent requests to control workloads and edit selected JSON settings. |
 | [Server files](docs/server-management.md#share-a-file-temporarily) | Browse a dedicated read-only folder and create revocable links to individual files for an hour, a day or a week. |
 | [Docker app planner](docs/app-planner.md) | Check releases and ports, download Unraid templates and review [rollback options](docs/server-recovery.md). Choose [native Unraid API access](docs/unraid-api.md) for remote monitoring. |

@@ -6,6 +6,10 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Customize the mobile bottom bar, keep it visible inside chats and swipe from the left to open navigation.
+- Review [Docker monitoring additions, connector registration and longer host scripts](docs/server-management.md#server-tasks-in-chat) in direct owner chats. Scripts require an updated local connector with Host terminal enabled.
+- Use built-in platform procedures and [check installed app releases](docs/app-planner.md#check-installed-releases-in-chat). Added app guidance for Grafana, Prometheus, Paperless-ngx and AdGuard Home.
+
 - Opt into live Docker inventory, disk and SMART checks or individually approved host Bash commands on local Unraid and Docker hosts. Each agent needs a separate grant. [Read the SSH access warning and setup instructions](docs/server-management.md#ssh-host-access).
 
 - Fix Docker and Unraid imports, monitoring and identity checks for containers without a Docker health check. Existing local connectors need **Overview → Add workloads → Update the host connector** after upgrading Shipmate.

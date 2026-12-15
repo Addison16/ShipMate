@@ -68,7 +68,7 @@ function localDocker(skill: Skill, r: Report, ssh: Ssh) {
       [`${cli}compose/pull/`, `${cli}compose/up/`, `${cli}compose/ps/`],
     ],
     repair: [
-      "Compare exit code, OOM flag, restart count, health and dependency readiness. Check capacity, mount identity, UID/GID, DNS and port conflicts. Use reported symptoms. Keep raw logs, env and full inspect output out of chat. If necessary request only specific non-secret status fields. Avoid restart loops. Use start, stop or restart for eligible targets. Editing an approved JSON alias requires a stopped target, exact field and a separate configure approval. Verify the setting, startup, health and a real application function.",
+      "Compare exit code, OOM flag, restart count, health and dependency readiness. Check capacity, mount identity, UID/GID, DNS and port conflicts. Use reported symptoms. Keep raw logs, env and full inspect output out of chat. If necessary request only specific non-secret status fields. Avoid restart loops. Use start, stop or restart for eligible targets. The configure action alone needs a stopped target and listed JSON field. For Nginx Proxy Manager forwarding check sshCapabilities.proxyHint and use server_ssh proxy. If a read-only inspection is followed by an explicit repair request, refresh status and submit a new plan for separate approval. Verify the setting, startup, health and a real application function.",
       [`${cli}container/inspect/`, `${cli}container/stats/`, `${cli}container/logs/`],
     ],
     rollback: [

@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- In an owner chat, follow a read-only investigation with a separately approved repair. Connect [Nginx Proxy Manager](docs/server-management.md#change-a-proxy-destination) for single-domain destination changes with port and SSL verification.
+
 - Customize the mobile bottom bar, keep it visible inside chats and swipe from the left to open navigation.
 - Review [Docker monitoring additions, connector registration and longer host scripts](docs/server-management.md#server-tasks-in-chat) in direct owner chats. Scripts require an updated local connector with Host terminal enabled.
 - Use built-in platform procedures and [check installed app releases](docs/app-planner.md#check-installed-releases-in-chat). Added app guidance for Grafana, Prometheus, Paperless-ngx and AdGuard Home.

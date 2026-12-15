@@ -102,6 +102,7 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
     address?: string;
     hostMode?: "checks" | "terminal";
     scripts?: boolean;
+    proxyManager?: { origin: string; container: string; expires: string };
   };
   connectorSha?: string | undefined;
   configurationCheck?: string | undefined;

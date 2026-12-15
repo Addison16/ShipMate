@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { WebService } from "../services/web.js";
+import { ProxyDomain, ProxyForwardIp } from "./nginx-proxy.js";
 import type { Report } from "./policy.js";
 
 const device = z
@@ -14,6 +15,14 @@ const plainText = (max: number) =>
 const host = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 export const HostSshRequest = z.discriminatedUnion("operation", [
   z.object({ host, operation: z.literal("inventory") }).strict(),
+  z
+    .object({
+      host,
+      operation: z.literal("proxy"),
+      domain: ProxyDomain,
+      destination: ProxyForwardIp.optional(),
+    })
+    .strict(),
   z
     .object({
       host,

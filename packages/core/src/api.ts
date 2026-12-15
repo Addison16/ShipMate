@@ -906,6 +906,17 @@ export interface ApprovalDto {
     script?: boolean;
     stdin?: string;
     workloads?: { mode: "manage" | "monitor"; names: string[] };
+    proxy?: {
+      domain: string;
+      from: string;
+      to: string;
+      scheme: "http" | "https";
+      port: number;
+      certificateId: number;
+      forceSsl: boolean;
+      locations: number;
+      advanced: boolean;
+    };
   };
   /** The tool arguments, pretty-printed JSON, for "show details". */
   detail: string;

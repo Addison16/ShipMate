@@ -176,6 +176,28 @@ export async function hostRoutes(app: FastifyInstance, s: Services) {
     },
   );
   const sshPath = "/api/servers/:id/ssh";
+  app.put<{ Params: { id: string } }>(
+    `${sshPath}/proxy-manager`,
+    { bodyLimit: 4096 },
+    async (req, reply) => {
+      requireRole(req.user, "owner");
+      reply.header("cache-control", "no-store");
+      const { id } = req.params;
+      await s.hosts.configureProxy(id, dashboardOwner(req), req.body);
+      await s.audit.record({
+        userId: req.user.id,
+        crewMemberId: null,
+        action: "server.proxy.session",
+        summary:
+          req.body === null ? "Disconnected Nginx Proxy Manager" : "Connected Nginx Proxy Manager",
+        decision: null,
+        detail: { id },
+      });
+      return {
+        hosts: (await s.hosts.dashboard()).map((h) => ({ ...h, connectorSha: connectorSha() })),
+      };
+    },
+  );
   app.put<{ Params: { id: string; slug: string } }>(
     `${sshPath}/agents/:slug`,
     async (req, reply) => {

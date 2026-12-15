@@ -71,3 +71,45 @@ it("displays server risks and official sources before a single-use approval", ()
   expect(html).toContain(">Approve</button>");
   expect(html).not.toContain("Always allow");
 });
+
+it("shows the exact proxy change, retained TLS and a one-time decision", () => {
+  const html = renderToStaticMarkup(
+    <ApprovalCard
+      approval={{
+        ...approval,
+        toolName: "server.proxy",
+        summary: "Review proxy on tower",
+        everyTime: true,
+        serverChange: {
+          impact: "May expose a new service",
+          reason: "Replace the upstream",
+          urls: [],
+          expires: approval.createdAt,
+          proxy: {
+            domain: "printer.example.test",
+            from: "192.168.1.12",
+            to: "192.168.1.48",
+            port: 80,
+            scheme: "http",
+            certificateId: 7,
+            forceSsl: true,
+            locations: 1,
+            advanced: false,
+          },
+        },
+      }}
+    />,
+  );
+  for (const value of [
+    "printer.example.test",
+    "http://192.168.1.12:80",
+    "http://192.168.1.48:80",
+    "Certificate #7",
+    "Force SSL on",
+    "custom routes",
+    ">Allow once</button>",
+    ">Decline</button>",
+  ])
+    expect(html).toContain(value);
+  expect(html).not.toContain("Always allow");
+});

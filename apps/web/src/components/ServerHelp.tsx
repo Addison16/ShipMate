@@ -470,6 +470,17 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           </>,
         ],
         [
+          "Change a proxy destination",
+          <>
+            With Host terminal enabled, sign in at{" "}
+            <strong>Access → SSH repairs → Nginx Proxy Manager</strong>. Enter the admin URL and
+            login there. Keep credentials out of chat. Ask the managing agent to change the default
+            destination for one domain to a private IPv4 address. Check both addresses, the port and
+            SSL, then choose <strong>Allow once</strong>. After a read-only investigation you can
+            request a repair in the same owner chat.
+          </>,
+        ],
+        [
           "A plan is blocked",
           <>
             Check protected names and permissions on both sides. Enable{" "}

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SettingsService } from "../services/settings.js";
 import { WebService } from "../services/web.js";
 import { TEST_DATABASE_URL, testApp } from "../testing.js";
+import { proxyFixture } from "./nginx-proxy.fixture.js";
 import { Change, officialGuidance, type Report, validateChange } from "./policy.js";
 
 const workload = { name: "media", state: "running", identity: "b".repeat(64) };
@@ -479,6 +480,160 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
         },
       ]);
       await expect(terminalOnly.ssh(inventory)).rejects.toThrow(/permission/);
+      const proxy = await proxyFixture();
+      try {
+        const link = `${url}/proxy-manager`;
+        const req = {
+          host: "tower",
+          operation: "proxy",
+          domain: "printer.example.test",
+          destination: "192.168.1.248",
+        };
+        await expect(terminalOnly.ssh(req)).rejects.toThrow(/Connect Nginx Proxy Manager/);
+        expect((await api("PUT", link, proxy.input, admin)).statusCode).toBe(403);
+        expect(proxy.calls).toHaveLength(0);
+        const connected = await api("PUT", link, proxy.input);
+        expect(connected.statusCode, connected.body).toBe(200);
+        expect(connected.json().hosts[0].ssh.proxyManager.container).toBe("media");
+        expect(connected.body).not.toMatch(/private-pass|private-test-session|internal-only/);
+        const a = t.app.services.approvals;
+        // A read-only question and the later repair use the same owner chat.
+        const chat = (await api("POST", "/api/conversations", {})).json().conversation;
+        const ws = await t.app.injectWS("/api/ws", { headers: { cookie } });
+        const events: ServerEvent[] = [];
+        ws.on("message", (raw: Buffer) => events.push(JSON.parse(raw.toString())));
+        const send = (text: string) => {
+          events.length = 0;
+          ws.send(JSON.stringify({ type: "send", conversationId: chat.id, text }));
+        };
+        const done = () =>
+          vi.waitFor(() => expect(events.some((e) => e.type === "status" && !e.busy)).toBe(true), {
+            timeout: 7000,
+          });
+        try {
+          proxy.row.forward_port = 80;
+          const status = () =>
+            fauxAssistantMessage([
+              fauxToolCall("server_status", { host: "tower", skill: "repair" }),
+            ]);
+          t.faux.setResponses([
+            status(),
+            fauxAssistantMessage([
+              fauxToolCall("server_ssh", {
+                host: req.host,
+                operation: req.operation,
+                domain: req.domain,
+              }),
+            ]),
+            fauxAssistantMessage("Inspection only."),
+          ]);
+          send("Read-only investigation. Where does printer.example.test on tower point?");
+          await done();
+          expect(proxy.calls.at(-1)).toBe("GET /api/nginx/proxy-hosts/18");
+          expect(a.list(userId)).toHaveLength(0);
+          t.faux.setResponses([
+            status(),
+            fauxAssistantMessage([fauxToolCall("server_ssh", req)]),
+            (ctx) => {
+              const message = ctx.messages.at(-1);
+              const data = message?.role === "toolResult" ? message.content[0] : null;
+              if (data?.type !== "text") throw new Error("Missing proxy plan");
+              return fauxAssistantMessage([
+                fauxToolCall("server_apply", {
+                  planId: JSON.parse(data.text).planId,
+                  reason: "Only the forwarding address changes. Preserve HTTP port 80 and SSL.",
+                }),
+              ]);
+            },
+            fauxAssistantMessage("Verified the destination."),
+          ]);
+          send("Now change the destination to 192.168.1.248. Keep the existing port and SSL.");
+          await vi.waitFor(() => expect(a.list(userId)).toHaveLength(1), { timeout: 7000 });
+          const approval = a.list(userId)[0];
+          if (!approval) throw new Error("Missing proxy approval");
+          expect(approval).toMatchObject({
+            conversationId: chat.id,
+            toolName: "server.proxy",
+            everyTime: true,
+            serverChange: { proxy: { scheme: "http", port: 80, to: req.destination } },
+          });
+          expect(proxy.writes).toEqual([]);
+          a.decide(userId, approval.id, "allow");
+          await done();
+          expect(proxy.writes).toEqual([{ forward_host: req.destination }]);
+          expect(proxy.row.forward_port).toBe(80);
+          expect(proxy.row.ssl_forced).toBe(true);
+          expect(JSON.stringify(events)).not.toMatch(
+            /private-pass|private-test-session|internal-only/,
+          );
+          proxy.row.forward_host = "192.168.1.12";
+          proxy.row.forward_port = 7125;
+        } finally {
+          ws.terminate();
+        }
+        await poll(advanced);
+        for (const decision of ["deny", "changed", "unverified", "disconnect"]) {
+          const agent = tools();
+          if (!agent?.ssh) throw new Error("Missing Host terminal");
+          const status = await agent.status({ host: "tower" });
+          expect(status).toMatchObject([{ sshCapabilities: { proxy: true } }]);
+          const plan = (await agent.ssh(req)) as { planId: string };
+          const waiting = agent.apply(
+            plan.planId,
+            "Change only the default destination. Preserve port and SSL.",
+          );
+          await vi.waitFor(() => expect(a.list(userId)).toHaveLength(1));
+          const card = a.list(userId)[0];
+          if (!card) throw new Error("Missing proxy approval");
+          expect(card.everyTime).toBe(true);
+          expect(card.serverChange?.proxy).toMatchObject({
+            domain: req.domain,
+            from: proxy.row.forward_host,
+            to: req.destination,
+            port: 7125,
+            certificateId: 7,
+            forceSsl: true,
+          });
+          expect(JSON.stringify([plan, status, card])).not.toMatch(
+            /private-pass|private-test-session|internal-only|other.example.test/,
+          );
+          const before = proxy.writes.length;
+          if (decision === "changed") proxy.row.forward_port++;
+          if (decision === "unverified") proxy.settings.offline = true;
+          if (decision === "disconnect") {
+            const disconnected = await t.app.inject({
+              method: "PUT",
+              url: link,
+              headers: { cookie, "content-type": "application/json" },
+              payload: "null",
+            });
+            expect(disconnected.statusCode, disconnected.body).toBe(200);
+            expect(disconnected.json().hosts[0].ssh.proxyManager).toBeUndefined();
+          }
+          a.decide(userId, card.id, decision === "deny" ? "deny" : "allow");
+          const result = await waiting;
+          expect(result).toMatchObject({
+            retry: false,
+            outcome:
+              decision === "deny"
+                ? "declined"
+                : decision === "unverified"
+                  ? "unknown"
+                  : "cancelled",
+          });
+          expect(JSON.stringify(result)).not.toContain("internal-only");
+          expect(proxy.writes.slice(before)).toEqual(
+            decision === "unverified" ? [{ forward_host: req.destination }] : [],
+          );
+          await expect(agent.apply(plan.planId, reason)).rejects.toThrow(/plan/);
+          proxy.row.forward_port = 7125;
+          proxy.row.forward_host = "192.168.1.12";
+          proxy.row.meta = { nginx_online: true, nginx_err: "" };
+          proxy.settings.offline = false;
+        }
+      } finally {
+        proxy.close();
+      }
       expect((await api("PUT", scopes, { ...both, terminal: false })).statusCode).toBe(200);
       const checks = tools();
       if (!checks?.ssh) throw new Error("Missing checks");
@@ -494,6 +649,9 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
           },
         },
       ]);
+      await expect(
+        checks.ssh({ host: "tower", operation: "proxy", domain: "printer.example.test" }),
+      ).rejects.toThrow(/permission/);
       await expect(checks.status({ host: "tower", skill: "install" })).resolves.toMatchObject([
         {
           procedure: {

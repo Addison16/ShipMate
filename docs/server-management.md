@@ -461,6 +461,22 @@ Try these requests with your own server and workload names.
 - *Plan a persistent install of Grafana. Check ports, storage, backups and how to undo it. Show me what needs approval.*
 - *Find out why media is restarting. Compare health, exit status, memory and dependencies. Propose one fix and verify recovery after I approve.*
 
+A read-only investigation covers that request. You can ask for a repair in the same conversation afterward. With **Manage with approval** and the required host permissions, the agent can prepare a new plan. Each change needs a separate approval card. A previous inspection, an approval in plain text or a shared chat link grants no permission to change the host.
+
+#### Change a proxy destination
+
+On a local Unraid or Docker connector, Shipmate can change the default forwarding address of a single Nginx Proxy Manager 2.x proxy host. The JSON file editor and the list of editable fields are independent of this operation. No additional script update is required if Host terminal already works.
+
+1. Under **Servers → your server → Access → SSH repairs**, check **Host terminal** and enable **Request terminal commands** for your managing agent. Review the [host access warning](#ssh-host-access). Approved actions must be enabled on the connector. Automatic Docker and disk checks are optional.
+2. Expand **Nginx Proxy Manager**. Enter its exact Docker name and trusted admin URL as reachable from Shipmate. Use the management endpoint without a path, such as `https://proxy.example.net`. Avoid the public address of the service being forwarded. Confirm you have the correct server and use HTTPS. An HTTP connection to a private IPv4 address needs explicit consent and exposes login details and tokens to anyone who can observe that traffic.
+3. Sign in with a Proxy Manager account that can manage the required proxy host. Include a verification code if enabled. Keep credentials out of chat. Shipmate stores only an encrypted session token in memory. Reconnect after expiration, SSH reconfiguration or a Shipmate restart. **Disconnect Proxy Manager** drops the local session and invalidates pending plans.
+4. In a direct owner chat, ask *Where does printer.example.net on tower point?* For a change, try *Change printer.example.net on tower to 192.168.1.48. Keep the scheme, port and SSL settings. Show me the approval.*
+5. Check the admin address, exact domain, current and proposed targets, port, certificate and Force SSL. **Allow once** authorizes only that plan. This may reload Nginx and expose a different service to public traffic. Check access controls before approving. Custom locations and advanced rules may route some requests separately.
+
+The agent can look up an exact enabled entry. It cannot select a wildcard, shared alias group, duplicate match, protected container or a public destination. Use a private IPv4 address without a port. Shipmate rechecks the host and permissions before sending only `forward_host`, then reads back the destination, port, scheme, certificate, SSL flags, access controls and custom routes. Avoid simultaneous edits during the update. If verification fails, inspect Proxy Manager before any further action. Test the application separately. For rollback, request a fresh review with the previous private IP or use Proxy Manager directly.
+
+Official references include the [Nginx Proxy Manager API schema](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/v2.17.1/backend/schema/swagger.json) and [proxy host update fields](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/v2.17.1/backend/schema/paths/nginx/proxy-hosts/hostID/put.json).
+
 #### Review container additions
 
 Enable **Automatic Docker and disk checks** for the exact managing agent. The agent discovers the current list and resolves a request for all containers before requesting approval. Review the server, mode and every new name. No existing selection is removed. An inventory or access change invalidates the plan. The combined limit is 80.

@@ -6,6 +6,7 @@ import { keyCommand } from "../lib/ssh-command.js";
 import { workloadCommand } from "../lib/workload-command.js";
 import { CopyCommand } from "./AddWorkloads.js";
 import { HostSshAccess } from "./HostSshAccess.js";
+import { ProxyManager } from "./ProxyManager.js";
 import {
   Badge,
   Button,
@@ -276,6 +277,9 @@ export function SshRepairs({
               restarts off if you want approval every time.
             </Muted>
             <HostSshAccess key={host.ssh?.hostMode ?? "off"} host={host} saved={saved} />
+            {(host.ssh?.hostMode === "terminal" || host.ssh?.proxyManager) && (
+              <ProxyManager key={host.id} host={host} saved={saved} />
+            )}
             {writable && <FileAccess host={host} />}
           </>
         )}

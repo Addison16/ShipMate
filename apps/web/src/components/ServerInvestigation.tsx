@@ -40,7 +40,12 @@ function Review({ host, finding }: Props) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const slug = host.agents.find((a) => a.slug === choice)?.slug ?? host.agents[0]?.slug;
-  async function chat() {
+  const canRepair =
+    host.online &&
+    host.changes &&
+    host.agents.some((a) => a.slug === slug && a.access === "manage") &&
+    !host.protectedTargets.includes(target);
+  async function chat(repair = false) {
     if (!slug) return;
     setBusy(true);
     setProblem("");
@@ -50,9 +55,13 @@ function Review({ host, finding }: Props) {
       );
       setDraft(
         conversation.id,
-        "Read-only investigation. Call server_status with " +
+        (repair && canRepair ? "Review a repair. " : "Read-only investigation for this request. ") +
+          "Call server_status with " +
           JSON.stringify({ host: host.name, target, code }) +
-          ". Follow the returned checklist. Compare current evidence with past outcomes and official sources. Explain likely causes, confidence, one safe next check and how to verify recovery. If stale or unavailable, say what is unknown. Do not plan or apply changes.",
+          ". Follow the returned checklist. Compare current evidence with past outcomes and official sources. Explain likely causes, confidence, one safe next check and how to verify recovery. If stale or unavailable, say what is unknown. " +
+          (repair && canRepair
+            ? "If supported by fresh evidence, propose one specific repair, explain the impact and request my one-time approval through server_apply. Stop if the cause or target is uncertain."
+            : "Do not plan or apply changes during this inspection."),
       );
       navigate(`/bridge/${conversation.id}`);
     } catch (e) {
@@ -131,12 +140,32 @@ function Review({ host, finding }: Props) {
                   </option>
                 ))}
               </SelectField>
-              <Button size="sm" variant="primary" disabled={busy} onClick={() => void chat()}>
-                Open read-only request in chat
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  className="min-h-11"
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => void chat()}
+                >
+                  Open read-only request in chat
+                </Button>
+                {canRepair && (
+                  <Button
+                    size="sm"
+                    className="min-h-11"
+                    disabled={busy}
+                    onClick={() => void chat(true)}
+                  >
+                    Review a repair in chat
+                  </Button>
+                )}
+              </div>
               <Muted>
                 Review the draft and send it to start. The agent looks up fresh evidence with its
-                own permissions.
+                own permissions.{" "}
+                {canRepair &&
+                  "You can request a repair after an inspection in the same chat. Each change requires a separate approval."}
               </Muted>
             </div>
           ) : (

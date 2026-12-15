@@ -90,6 +90,43 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
       )}
       {approval.serverChange && (
         <div className="mt-2 space-y-2 break-words rounded-lg bg-white/60 p-3 text-sm dark:bg-slate-950/40">
+          {approval.serverChange.proxy && (
+            <div className="space-y-2">
+              <strong className="block break-all">
+                Change destination for {approval.serverChange.proxy.domain}
+              </strong>
+              <div className="space-y-2 rounded-lg bg-white p-3 dark:bg-slate-900">
+                <div>
+                  <span className="text-xs">Current destination</span>
+                  <code dir="ltr" className="block break-all">
+                    {approval.serverChange.proxy.scheme}://{approval.serverChange.proxy.from}:
+                    {approval.serverChange.proxy.port}
+                  </code>
+                </div>
+                <div>
+                  <span className="text-xs">Proposed destination</span>
+                  <code dir="ltr" className="block break-all font-bold">
+                    {approval.serverChange.proxy.scheme}://{approval.serverChange.proxy.to}:
+                    {approval.serverChange.proxy.port}
+                  </code>
+                </div>
+                <p className="text-xs">
+                  Keep port {approval.serverChange.proxy.port} ·{" "}
+                  {approval.serverChange.proxy.certificateId
+                    ? `Certificate #${approval.serverChange.proxy.certificateId}`
+                    : "No certificate"}{" "}
+                  · Force SSL {approval.serverChange.proxy.forceSsl ? "on" : "off"}
+                </p>
+                {(approval.serverChange.proxy.locations > 0 ||
+                  approval.serverChange.proxy.advanced) && (
+                  <p className="text-xs">
+                    The default destination changes. Existing custom routes or advanced rules may
+                    direct some requests elsewhere.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
           {approval.serverChange.command && (
             <div className="space-y-1">
               <strong>
@@ -190,7 +227,7 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
           disabled={busy}
           onClick={() => void answer(approval.id, "allow")}
         >
-          {everyTime ? "Approve" : "Allow once"}
+          {everyTime && !approval.serverChange?.proxy ? "Approve" : "Allow once"}
         </Button>
         {!everyTime && (
           <Button size="sm" disabled={busy} onClick={() => void answer(approval.id, "always")}>

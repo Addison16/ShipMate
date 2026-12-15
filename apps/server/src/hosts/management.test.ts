@@ -494,6 +494,22 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
           },
         },
       ]);
+      await expect(checks.status({ host: "tower", skill: "install" })).resolves.toMatchObject([
+        {
+          procedure: {
+            skill: "install",
+            platform: "unraid",
+            refs: expect.arrayContaining([expect.stringContaining("docs.unraid.net")]),
+          },
+        },
+      ]);
+      await expect(checks.status({ skill: "install" })).rejects.toThrow(/host/);
+      await expect(
+        checks.status({ host: "tower", skill: "install", target: "media" }),
+      ).rejects.toThrow(/host/);
+      await expect(checks.research("tower", { app: "installed" })).resolves.toMatchObject({
+        results: [{ name: "media", comparison: "unknown" }],
+      });
       await expect(checks.ssh(inventory)).resolves.toMatchObject({ outsideReport: ["unselected"] });
       await expect(checks.ssh(command)).rejects.toThrow(/permission/);
       const bulk = { host: "tower", operation: "workloads", mode: "manage", all: true };

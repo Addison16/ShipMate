@@ -45,7 +45,8 @@ import {
 } from "./monitor.js";
 import { HostMonitor, paused, suppressed } from "./monitoring.js";
 import { Change, officialGuidance, Poll, type Report, validateChange } from "./policy.js";
-import { listSoftware, researchSoftware } from "./software.js";
+import { ServerSkill, serverSkill } from "./server-skills.js";
+import { checkInstalled, listSoftware, researchSoftware } from "./software.js";
 import {
   Discovery,
   Settings,
@@ -144,6 +145,7 @@ const online = (at: number) => Date.now() - at < 45_000;
 const unavailable = "Server offline. Check the connector before making a change.";
 
 export const HOST_NOTE = `## Server management
+For each server task first identify the allowed host. Load the built-in procedure with server_status using exact host and skill together. Choose inventory, install, updates (read-only), update, repair, rollback or maintenance. Use that platform's supported route, reported permissions and official references. If unavailable explain the missing capability. Do not claim blanket control. For a Docker update check use server_research with app installed, then review each relevant profile and target. Separate newer, matching and unknown results. Never turn a check into an update.
 For a server investigation use this checklist, even on a short turn.
 1. Call server_status. Pass host alone to list readings, or host and target for one reading. When given host, target and code, pass all three exactly. Check freshness, permissions, version and protection. If data is missing, say unknown and give one read-only way to check. Never invent measurements.
 2. Read the returned investigation. Classifications are clues. Credentials, raw logs and private repair notes are out of scope. A previous recovery is a lead, never proof of cause. Compare first-party links with the observed version. Keep platform and application evidence separate.
@@ -1637,7 +1639,7 @@ export class HostService {
         if (!(await allowed())) throw new Error("This agent does not have that SSH permission.");
         if (req.operation === "workloads") {
           const id = randomUUID();
-          const owner = { userId, session: "chat-" + id };
+          const owner = { userId, session: `chat-${id}` };
           const view = await this.discoverSsh(h.id, owner, allowed);
           if (!(await allowed())) throw changed();
           const prepared = prepareAdditions(view, report, h.protectedTargets ?? [], req);
@@ -1712,6 +1714,9 @@ export class HostService {
       },
       status: async (focus = {}) => {
         await requireActive();
+        const skill = focus.skill === undefined ? undefined : ServerSkill.parse(focus.skill);
+        if (skill && (!focus.host || focus.target || focus.code))
+          throw new Error("Use the exact host and skill by themselves.");
         if ((focus.code && (!focus.host || !focus.target)) || (focus.target && !focus.host))
           throw new Error(
             "Use host alone, host and target for a reading, or host, target and code for an alert.",
@@ -1778,6 +1783,16 @@ export class HostService {
                 throw new Error("Server access changed.");
               if (fresh && ssh) inspected.set(h.id, h.revision);
               return {
+                ...(fresh && skill
+                  ? {
+                      procedure: serverSkill(
+                        skill,
+                        last.report,
+                        h.grants[crew.id] ?? "off",
+                        sshAccess,
+                      ),
+                    }
+                  : {}),
                 ...(ssh
                   ? {
                       ssh: true,
@@ -1827,7 +1842,7 @@ export class HostService {
                         .sensors?.checks.map((c) => ({ name: c.name, kind: c.kind }))
                     : undefined,
                 maintenance: paused(h.monitoring),
-                next: "For a finding, repeat server_status with host, code and target to get a compact checklist, links and prior outcomes.",
+                next: "Use server_status with host and skill for inventory, install, updates, update, repair, rollback or maintenance. For a finding use host, target and code.",
                 profiles: ["docker", "unraid"].includes(h.platform)
                   ? listSoftware().map((p) => p.id)
                   : [],
@@ -1856,6 +1871,32 @@ export class HostService {
         await requireActive();
         const h = grants().find((h) => h.name === name);
         if (!h) throw new Error("No access to that server.");
+        if (
+          z
+            .object({ app: z.literal("installed") })
+            .strict()
+            .safeParse(input).success
+        ) {
+          const last = this.#latest.get(h.id);
+          if (!last || !online(last.at)) throw new Error(unavailable);
+          const result = await checkInstalled(this.web, last.report, h.watched ?? [], signal);
+          await requireActive();
+          const current = this.#latest.get(h.id);
+          const images = (report: Report) =>
+            JSON.stringify(
+              report.targets.map((t) => [t.name, t.identity, t.image, t.imageVersion]),
+            );
+          if (
+            !current ||
+            !online(current.at) ||
+            current.report.policy !== last.report.policy ||
+            current.report.version !== last.report.version ||
+            images(current.report) !== images(last.report) ||
+            !grants().some((row) => row.id === h.id && row.revision === h.revision)
+          )
+            throw changed();
+          return result;
+        }
         const { templateXml, ...plan } = await this.software(h.id, input, signal);
         await requireActive();
         if (!grants().some((item) => item.id === h.id)) throw new Error("Server access changed.");

@@ -42,7 +42,18 @@ it.skipIf(!available)(
             OOMKilled: false,
             FinishedAt: "0001-01-01T00:00:00Z",
           },
-          Config: { Image: "example/web:1" },
+          Config: {
+            Image: "example/web:1",
+            ...(name === "plain"
+              ? {}
+              : {
+                  Labels: {
+                    "org.opencontainers.image.version":
+                      name === "checked" ? "v1.2.3" : "private\\ninvalid",
+                    other: "private",
+                  },
+                }),
+          },
           NetworkSettings: { Ports: {} },
         }),
       );
@@ -89,7 +100,7 @@ esac`,
       );
       expect(stdout).not.toContain("private");
       expect(JSON.parse(stdout).targets).toMatchObject([
-        { name: "checked", health: "unhealthy", state: "running" },
+        { name: "checked", health: "unhealthy", state: "running", imageVersion: "1.2.3" },
         { name: "plain", health: "none", state: "running" },
         { name: "stopped", health: "none", state: "exited" },
       ]);

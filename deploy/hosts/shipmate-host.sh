@@ -278,12 +278,13 @@ docker_symptoms() {
 # where even "if .State.Health" fails for containers without a health check.
 docker_targets() {
   (($#)) || return 0
-  { docker container inspect --format '{{.Name}} {{.ID}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.Config.Image}} {{json .NetworkSettings.Ports}} {{.State.FinishedAt}}' "$@" 2>/dev/null || :; } |
+  { docker container inspect --format '{{.Name}} {{.ID}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.Config.Image}} {{json .NetworkSettings.Ports}} {{.State.FinishedAt}} {{if .Config.Labels}}{{json (index .Config.Labels "org.opencontainers.image.version")}}{{else}}null{{end}}' "$@" 2>/dev/null || :; } |
     jq -Rc --args 'split(" ") | (.[0] | ltrimstr("/")) as $n |
       select(.[0]=="/"+$n and ($ARGS.positional | index($n)) != null and (.[1] | test("^[a-f0-9]{64}$"))) |
       {name:$n,identity:.[1],state:.[2],health:.[3],restarts:(.[4]|tonumber),exitCode:(.[5]|tonumber),oomKilled:(.[6]=="true")} +
       (if ((.[7]//"") | test("^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,199}$")) then {image:.[7]} else {} end) +
       (if ((.[9]//"")|test("^[0-9TZ:.-]{10,40}$")) then {finishedAt:.[9]} else {} end) +
+      (if ((.[10]//"")|test("^\"v?[0-9]{1,6}([.][0-9]{1,6}){1,2}\"$")) then {imageVersion:(.[10]|fromjson|ltrimstr("v"))} else {} end) +
       (if .[8] then {ports:([(.[8]|fromjson? // {})[]?[]?.HostPort|tonumber?]|unique|.[:32])} else {} end)' "$@"
 }
 

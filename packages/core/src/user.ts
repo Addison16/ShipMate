@@ -19,11 +19,49 @@ export const ColorTheme = z.enum([
 ]);
 export type ColorTheme = z.infer<typeof ColorTheme>;
 
+export const MobileShortcut = z.enum([
+  "bridge",
+  "lists",
+  "watches",
+  "shipyard",
+  "crew",
+  "servers",
+  "menu",
+  "search",
+  "settings",
+  "documents",
+  "skills",
+  "prompts",
+  "providers",
+  "health",
+  "usage",
+  "audit",
+  "shared-apps",
+  "notifications",
+]);
+export type MobileShortcut = z.infer<typeof MobileShortcut>;
+export const MobileNavigation = z
+  .object({
+    swipe: z.boolean(),
+    inChats: z.boolean(),
+    labels: z.boolean(),
+    // null follows the default order and the user's current role.
+    shortcuts: z
+      .array(MobileShortcut)
+      .min(1)
+      .max(6)
+      .refine((ids) => new Set(ids).size === ids.length)
+      .nullable(),
+  })
+  .strict();
+export type MobileNavigation = z.infer<typeof MobileNavigation>;
+
 /**
  * Per-user web app preferences, stored as JSON on the user row. Unknown or missing values fall
  * back to the defaults, so old rows and removed presets never break sign-in.
  */
 export const UserPreferences = z.object({
+  mobileNavigation: MobileNavigation.optional().catch(undefined),
   themeMode: ThemeMode.catch("auto"),
   colorTheme: ColorTheme.catch("harbor"),
   /** The app's words when no custom theme is picked: plain AI words, or nautical. */

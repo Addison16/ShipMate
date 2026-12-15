@@ -191,6 +191,35 @@ describe.skipIf(!db)("Shipmate server", () => {
     });
   });
 
+  it("saves mobile navigation without accepting empty, duplicate or unknown shortcuts", async () => {
+    const mobileNavigation = {
+      swipe: false,
+      inChats: true,
+      labels: false,
+      shortcuts: ["servers", "bridge", "menu"],
+    };
+    expect((await api("PATCH", "/api/auth/preferences", { mobileNavigation })).statusCode).toBe(
+      200,
+    );
+    for (const shortcuts of [
+      [],
+      ["lists", "lists"],
+      ["outside"],
+      ["lists", "menu", "search", "servers", "crew", "usage", "health"],
+    ]) {
+      expect(
+        (
+          await api("PATCH", "/api/auth/preferences", {
+            mobileNavigation: { ...mobileNavigation, shortcuts },
+          })
+        ).statusCode,
+      ).toBe(400);
+    }
+    expect((await api("GET", "/api/auth/me")).json().user.preferences.mobileNavigation).toEqual(
+      mobileNavigation,
+    );
+  });
+
   it("stores provider keys encrypted and never returns them", async () => {
     const res = await api("POST", "/api/providers", { kind: "anthropic", apiKey: "sk-ant-secret" });
     expect(res.statusCode).toBe(200);

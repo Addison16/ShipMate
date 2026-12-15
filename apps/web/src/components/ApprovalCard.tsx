@@ -63,6 +63,7 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
 
   return (
     <section
+      data-server-approval={approval.serverChange ? "" : undefined}
       aria-label={`Approval needed: ${who} wants to run ${approval.toolName}`}
       className={cx(
         "rounded-lg border border-amber-300 bg-amber-50 text-sm dark:border-amber-800 dark:bg-amber-950/40",
@@ -176,7 +177,13 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
           )}
         </div>
       )}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div
+        className={cx(
+          "mt-3 flex flex-wrap gap-2",
+          approval.serverChange &&
+            "max-md:gap-4 max-md:[&>button]:min-h-11 max-md:[&>button]:min-w-20 max-md:[&>button]:flex-1 max-md:[&>button]:text-sm",
+        )}
+      >
         <Button
           size="sm"
           variant="primary"

@@ -4,7 +4,7 @@ function ownsGesture(target: EventTarget | null) {
   if (
     !(target instanceof Element) ||
     target.closest(
-      "input, textarea, select, [contenteditable], [role=slider], canvas, video, iframe, pre",
+      "input, textarea, select, [contenteditable], [role=slider], [data-server-approval], canvas, video, iframe, pre",
     )
   )
     return true;
@@ -51,7 +51,12 @@ export function useMenuSwipe(open: boolean, setOpen: (open: boolean) => void, en
         (!open && touch.clientX > 48)
       )
         return;
-      if (!open && document.querySelector('dialog[open],[aria-modal="true"],[data-side-panel]'))
+      if (
+        !open &&
+        document.querySelector(
+          'dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"],[data-side-panel]',
+        )
+      )
         return;
       if (!ownsGesture(e.target)) start = touch;
     }

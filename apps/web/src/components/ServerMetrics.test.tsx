@@ -31,6 +31,11 @@ const render = (report: Partial<ServerDetail>) =>
   renderToStaticMarkup(<ServerMetrics host={{ ...base, ...report }} />);
 
 describe("Server metrics", () => {
+  it("keeps SSH presence separate from stopped workloads", () => {
+    expect(
+      render({ targets: [...base.targets, { name: "extra", state: "present", sshOnly: true }] }),
+    ).toContain("1 running · 1 without a current state");
+  });
   it("uses host readings and gives the exact report times in a table", () => {
     const html = render({
       cpuCount: 16,

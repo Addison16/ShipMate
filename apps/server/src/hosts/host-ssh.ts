@@ -60,7 +60,7 @@ const unraid = "https://docs.unraid.net/unraid-os";
 const smartGuide = `${unraid}/system-administration/monitor-performance/smart-reports-and-disk-health/`;
 const smartManual = "https://manpages.debian.org/trixie/smartmontools/smartctl.8.en.html";
 
-const inventory = z.object({
+export const inventory = z.object({
   items: z
     .array(
       z.tuple([
@@ -74,7 +74,7 @@ const inventory = z.object({
 });
 const disks = z.array(disk).max(256);
 
-export function sshOverview(data: unknown, report: Report) {
+export function sshOverview(data: unknown, report: Report, watched: string[] = []) {
   const raw = z
     .object({ inventory: inventory.nullable(), disks: disks.nullable(), smart: smart.nullish() })
     .parse(data);
@@ -87,7 +87,7 @@ export function sshOverview(data: unknown, report: Report) {
     raw.smart?.device === flagged[0]?.device
       ? raw.smart
       : undefined;
-  const reported = new Set(report.targets.map((t) => t.name));
+  const reported = new Set([...report.targets.map((t) => t.name), ...watched]);
   const extra = raw.inventory?.items.filter(([name]) => !reported.has(name));
   return {
     outsideReport:
@@ -104,16 +104,17 @@ export function liveObservation(
   input: z.infer<typeof HostSshRequest>,
   data: unknown,
   report: Report,
+  watched: string[] = [],
 ) {
   if (input.operation === "inventory") {
     const { items, truncated } = inventory.parse(data);
-    const known = new Set(report.targets.map((t) => t.name));
+    const known = new Set([...report.targets.map((t) => t.name), ...watched]);
     return {
       containers: items.map(([name, state, health]) => ({ name, state, health })),
       truncated,
       outsideReport: items.map(([n]) => n).filter((n) => !known.has(n)),
       scope:
-        "Live Docker inspection. The owner selects monitored containers in Overview → Add workloads → Find containers over SSH, then runs the update command and confirms with add.",
+        "Live Docker inspection. Only the owner can save monitoring. Use Overview → Add workloads → Find containers over SSH → Save selected workloads.",
     };
   }
   if (input.operation === "disks")

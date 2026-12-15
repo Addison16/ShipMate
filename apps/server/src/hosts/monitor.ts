@@ -155,6 +155,10 @@ export class IncidentTracker {
         continue;
       }
       const current = report?.targets.find((t) => t.name === item.target);
+      if (!current && report?.seenChecks?.has(id) && ["failed", "unhealthy"].includes(item.code)) {
+        resolved.push(item);
+        continue;
+      }
       const unknown =
         !report ||
         (item.target !== "server" && !current) ||

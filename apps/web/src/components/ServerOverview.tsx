@@ -272,6 +272,7 @@ function Workload({ host, target: t }: { host: ServerDetail; target: ServerWorkl
           <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
             {[
               blocked ? "Protected" : "",
+              t.sshOnly ? "SSH · Monitor only" : "",
               health && health !== "none" ? health : "",
               t.restarts !== undefined ? `${t.restarts} restart${t.restarts === 1 ? "" : "s"}` : "",
               t.rollback ? "Recovery available" : "",
@@ -296,7 +297,14 @@ function Workload({ host, target: t }: { host: ServerDetail; target: ServerWorkl
         )}
         {t.rollback && <p>Recovery point · {rollback}</p>}
         {blocked && <p>Protected from agent changes and automatic restarts.</p>}
-        <ContainerControls host={host} target={t} expanded={expanded} />
+        {t.sshOnly ? (
+          <p>
+            Monitored over SSH. Edit the selection in Add workloads. Logs and controls require the
+            host connector.
+          </p>
+        ) : (
+          <ContainerControls host={host} target={t} expanded={expanded} />
+        )}
         <p className="font-semibold">Agent prompts</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => void prompt("diagnose")}>

@@ -43,6 +43,20 @@ const endpoint = (ok: boolean): SensorBatch => ({
   unavailable: [],
 });
 describe("host monitoring", () => {
+  it("resolves a monitored SSH health issue only on positive evidence without granting controls", () => {
+    const { monitor } = fixture();
+    const tracker = new IncidentTracker();
+    const sample = (health?: string) => {
+      const reading = monitor.read(report(), undefined, monitorDefaults, time, [
+        { name: "watched", sshOnly: true, state: "running", health },
+      ]);
+      expect(reading.report.targets.map((t) => t.name)).toEqual(["app"]);
+      return tracker.sample(reading.findings, reading.report);
+    };
+    expect(sample("unhealthy").raised).toMatchObject([{ target: "watched", code: "unhealthy" }]);
+    expect(sample().resolved).toHaveLength(0);
+    expect(sample("healthy").resolved).toMatchObject([{ target: "watched", code: "unhealthy" }]);
+  });
   it("rejects ambiguous readings, private fields and invalid settings", () => {
     for (const batch of [
       { checks: [], unavailable: [] },

@@ -334,6 +334,8 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
     const hostKey = ssh2.utils.generateKeyPairSync("ed25519");
     const changes: unknown[] = [];
     const commands: unknown[] = [];
+    let updated = false;
+    const additions: string[][] = [];
     const setting = {
       target: "media",
       file: "prefs",
@@ -364,7 +366,8 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
                 input += buf.toString();
               });
               stream.on("end", () => {
-                const { kind, job } = JSON.parse(input);
+                const { kind, job, names } = JSON.parse(input);
+                if (kind === "addWorkloads") additions.push(names);
                 if (kind === "change") changes.push(job);
                 if (kind === "terminal") commands.push(job);
                 const live = {
@@ -402,7 +405,12 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
                           : kind === "inventory"
                             ? live
                             : kind === "discover"
-                              ? { containers: ["media", "unselected"] }
+                              ? {
+                                  containers: ["media", "unselected"],
+                                  ...(updated
+                                    ? { workloads: { configured: 1, canManage: true, logs: true } }
+                                    : {}),
+                                }
                               : true;
                 stream.write(JSON.stringify({ policy: report.policy, kind, data }));
                 stream.exit(0);
@@ -487,6 +495,70 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       ]);
       await expect(checks.ssh(inventory)).resolves.toMatchObject({ outsideReport: ["unselected"] });
       await expect(checks.ssh(command)).rejects.toThrow(/permission/);
+
+      // Saving works with a discovery-only v0.6.10 connector. It must not
+      // promote observed containers into any of the action or log paths.
+      const find = async () => (await api("POST", `${url}/discover`, {})).json();
+      const save = `${url}/workloads`;
+      const first = await find();
+      expect(first).toMatchObject({ watched: [], configured: 1, canManage: false });
+      const selected = { binding: first.binding, mode: "monitor", names: ["unselected"] };
+      expect((await api("PUT", save, selected, admin)).statusCode).toBe(403);
+      for (const invalid of [
+        { command: "anything" },
+        { names: ["not a name"] },
+        { names: ["a", "a"] },
+        { names: Array.from({ length: 81 }, (_, i) => `c${i}`) },
+      ])
+        expect((await api("PUT", save, { ...selected, ...invalid })).statusCode).toBe(400);
+      for (const invalid of [
+        { names: ["media"] },
+        { names: ["undiscovered"] },
+        { mode: "manage" },
+        { binding: "d".repeat(64) },
+      ])
+        expect((await api("PUT", save, { ...selected, ...invalid })).statusCode).toBe(409);
+      const saved = await api("PUT", save, selected);
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(saved.body).not.toMatch(/encrypted|PRIVATE KEY|binding/);
+      const observed = { name: "unselected", sshOnly: true, state: "exited" };
+      expect(saved.json().hosts[0].targets).toEqual([
+        { name: "media", state: "running" },
+        observed,
+      ]);
+      expect((await api("PUT", save, selected)).statusCode).toBe(409);
+      expect((await find()).watched).toEqual(["unselected"]);
+      await poll(advanced);
+      expect((await api("GET", "/api/servers")).json().hosts[0].targets).toContainEqual(observed);
+      expect(await tools()?.status({ host: "tower" })).toMatchObject([
+        {
+          targets: [{ name: "media" }, observed],
+          sshAccess: { checks: true, terminal: false },
+          liveChecks: { outsideReport: [] },
+        },
+      ]);
+      expect(await tools()?.status({ host: "tower", target: "unselected" })).toMatchObject({
+        workload: observed,
+      });
+      expect(
+        (await api("POST", `/api/servers/${id}/preview`, { target: "unselected", action: "start" }))
+          .statusCode,
+      ).not.toBe(200);
+      expect(
+        (await api("PUT", save, { ...selected, binding: (await find()).binding, names: [] })).json()
+          .hosts[0].targets,
+      ).toEqual([{ name: "media", state: "running" }]);
+      expect(commands).toHaveLength(0);
+      expect(additions).toHaveLength(0);
+      updated = true;
+      const capable = await find();
+      expect(capable).toMatchObject({ canManage: true, logs: true });
+      const managed = { ...selected, binding: capable.binding, mode: "manage" };
+      expect((await api("PUT", save, managed)).statusCode).toBe(200);
+      expect(additions).toEqual([["unselected"]]);
+      expect((await api("PUT", save, managed)).statusCode).toBe(409);
+      expect(additions).toHaveLength(1);
+      updated = false;
       await poll({ ...advanced, policy: "d".repeat(64) });
       expect(await tools()?.status({ host: "tower" })).toMatchObject([
         {
@@ -577,7 +649,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       await api("POST", `${url}/forget`, {});
       await grant("off");
     }
-  }, 20000);
+  }, 45000);
 
   it("cannot reuse plans, change targets or keep permission while waiting", async () => {
     for (const scenario of ["deny", "revoked", "replaced", "upgraded", "always"]) {

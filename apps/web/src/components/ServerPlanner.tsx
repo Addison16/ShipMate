@@ -106,7 +106,8 @@ function PlanForm({ host, profiles, path }: Host & { profiles: SoftwareProfile[]
   const [result, setResult] = useState<{ stamp: string; plan: SoftwarePlan } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const editing = draft.mode === "update";
-  const target = host.targets.find((t) => t.name === draft.target);
+  const configured = host.targets.filter((t) => !t.sshOnly);
+  const target = configured.find((t) => t.name === draft.target);
   const profile = profiles.find((p) => p.id === draft.app);
   const hostPort = Number(draft.hostPort);
   const match = editing && matchProfile(profiles, target?.image);
@@ -203,8 +204,8 @@ function PlanForm({ host, profiles, path }: Host & { profiles: SoftwareProfile[]
                 else
                   review(
                     target ??
-                      host.targets.find((t) => matchProfile(profiles, t.image)) ??
-                      host.targets[0],
+                      configured.find((t) => matchProfile(profiles, t.image)) ??
+                      configured[0],
                   );
               }}
             >
@@ -213,7 +214,7 @@ function PlanForm({ host, profiles, path }: Host & { profiles: SoftwareProfile[]
           ))}
         </div>
       </header>
-      {editing && !host.targets.length ? (
+      {editing && !configured.length ? (
         <div className="space-y-2 p-5">
           <h3 className="font-medium">No containers to review</h3>
           <Muted>
@@ -235,7 +236,7 @@ function PlanForm({ host, profiles, path }: Host & { profiles: SoftwareProfile[]
                   label="Container"
                   required
                   value={target?.name ?? ""}
-                  onChange={(e) => review(host.targets.find((t) => t.name === e.target.value))}
+                  onChange={(e) => review(configured.find((t) => t.name === e.target.value))}
                   hint={
                     target?.image && <span className="break-all font-mono">{target.image}</span>
                   }
@@ -243,7 +244,7 @@ function PlanForm({ host, profiles, path }: Host & { profiles: SoftwareProfile[]
                   <option disabled value="">
                     Choose a container
                   </option>
-                  {host.targets.map((t) => (
+                  {configured.map((t) => (
                     <option key={t.name} value={t.name}>
                       {t.name}
                     </option>

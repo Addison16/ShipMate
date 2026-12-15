@@ -49,6 +49,8 @@ export interface ServerSample {
 }
 
 export interface ServerWorkload {
+  /** Saved SSH observation, outside the connector's action and log permissions. */
+  sshOnly?: boolean;
   logs?: boolean | undefined;
   name: string;
   state: string;
@@ -61,6 +63,21 @@ export interface ServerWorkload {
   ports?: number[] | undefined;
   managed?: boolean | undefined;
   rollback?: "start" | "stop" | "update" | undefined;
+}
+
+export interface SshDiscovery {
+  containers: string[];
+  watched: string[];
+  binding: string;
+  configured: number;
+  canManage: boolean;
+  logs: boolean;
+}
+
+export interface SshWorkloadSelection {
+  binding: string;
+  mode: "monitor" | "manage";
+  names: string[];
 }
 
 export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "maintenance"> {

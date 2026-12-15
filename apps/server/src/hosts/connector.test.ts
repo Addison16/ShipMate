@@ -68,13 +68,14 @@ ${src}`,
           shift 4
           for n; do
             case "$n" in missing) continue;; deadbeef) n=private-test;; esac
-            echo "/$n ${identity} running healthy 0 0 false"
+            echo "/$n ${identity} running healthy 0 0 false prom/prometheus:latest {} 0001-01-01T00:00:00Z" '"v3.5.0"'
           done
           exit 1;;
       esac`,
       );
       const names = Array.from({ length: 77 }, (_, i) => `web-${i}`);
       const report = read("docker", [...names, "missing", "deadbeef", "last"]);
+      expect(report.targets[0]).toMatchObject({ imageVersion: "3.5.0" });
       expect(report.targets.map((w: { name: string }) => w.name)).toEqual(
         [...names, "last"].sort(),
       );

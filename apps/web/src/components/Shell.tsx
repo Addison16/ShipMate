@@ -38,6 +38,7 @@ import { socket, useSocketState } from "../ws.js";
 import { ApprovalTray } from "./ApprovalTray.js";
 import { NavIcon } from "./icons.js";
 import { BrandLogo } from "./Logo.js";
+import { TabBar } from "./MobileNavigation.js";
 import { QuickJump, QuickJumpButton, useQuickJumpShortcut } from "./QuickJump.js";
 import { RunningAppsProvider } from "./RunningApps.js";
 import { SettingsLayout } from "./SettingsLayout.js";
@@ -45,6 +46,7 @@ import { Toasts } from "./Toasts.js";
 import { TopBarSlot } from "./TopBar.js";
 import { UpdateNotice, useUpdateNotice } from "./UpdateNotice.js";
 import { cx, focusRing, Loading, Page } from "./ui.js";
+import { useMenuSwipe } from "./useMenuSwipe.js";
 
 const ServersPage = lazy(async () => ({
   default: (await import("../pages/Servers.js")).ServersPage,
@@ -248,14 +250,13 @@ export function Shell() {
     if (!section) navigate("/bridge");
   }, [section]);
 
+  const navigation = user.preferences.mobileNavigation;
+  const menu = useMenuSwipe(drawer, setDrawer, navigation?.swipe ?? true);
   useEffect(() => {
-    if (!drawer) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDrawer(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawer]);
+    const close = () => setDrawer(false);
+    window.addEventListener("hashchange", close);
+    return () => window.removeEventListener("hashchange", close);
+  }, []);
 
   let page: ReactNode;
   switch (section) {
@@ -411,29 +412,55 @@ export function Shell() {
               </header>
 
               {/* Drawer on narrow screens */}
-              {drawer && (
-                <div className="fixed inset-0 z-40 md:hidden">
-                  <button
-                    type="button"
-                    aria-label="Close navigation"
-                    className="slide-over-backdrop absolute inset-0 bg-slate-950/40"
-                    onClick={() => setDrawer(false)}
-                  />
-                  <nav
-                    aria-label="Main"
-                    className="slide-over-panel absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col overflow-y-auto bg-white pt-[env(safe-area-inset-top)] pb-[var(--safe-bottom)] shadow-xl dark:bg-slate-900"
-                  >
-                    <div className="flex items-center justify-between px-4 py-3">
-                      <Brand />
-                    </div>
-                    <div className={navListClass}>
-                      <NavLinks current={activeNav} onNavigate={() => setDrawer(false)} />
-                    </div>
-                    {notice}
-                    <UserBox />
-                  </nav>
-                </div>
-              )}
+              <dialog
+                aria-label="Navigation"
+                ref={menu}
+                onCancel={() => setDrawer(false)}
+                className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 text-inherit backdrop:bg-transparent md:hidden"
+              >
+                {drawer && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Dismiss menu"
+                      tabIndex={-1}
+                      className="slide-over-backdrop absolute inset-0 bg-slate-950/40"
+                      onClick={() => setDrawer(false)}
+                    />
+                    <nav
+                      aria-label="Main"
+                      className="slide-over-panel absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col overflow-y-auto bg-white pt-[env(safe-area-inset-top)] pb-[var(--safe-bottom)] shadow-xl dark:bg-slate-900"
+                    >
+                      <div className="flex items-center justify-between px-4 py-3">
+                        <Brand />
+                        <button
+                          type="button"
+                          aria-label="Close navigation"
+                          className={cx("grid size-11 place-items-center rounded-lg", focusRing)}
+                          onClick={() => setDrawer(false)}
+                        >
+                          <NavIcon name="close" size={22} />
+                        </button>
+                      </div>
+                      <div className={navListClass}>
+                        <NavLinks current={activeNav} onNavigate={() => setDrawer(false)} />
+                      </div>
+                      <a
+                        className={cx(
+                          "mx-2 flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-accent-700 dark:text-accent-300",
+                          focusRing,
+                        )}
+                        href={href("/settings/navigation")}
+                        onClick={() => setDrawer(false)}
+                      >
+                        <NavIcon name="pencil" /> Edit shortcuts
+                      </a>
+                      {notice}
+                      <UserBox />
+                    </nav>
+                  </>
+                )}
+              </dialog>
 
               {/* Sidebar on wide screens */}
               <nav
@@ -466,7 +493,14 @@ export function Shell() {
                 </div>
               </main>
               {/* Thumb-reach tabs on phones; an open chat keeps the whole height for the composer. */}
-              {!(section === "bridge" && route[1]) && <TabBar current={activeNav} />}
+              {(navigation?.inChats || !(section === "bridge" && route[1])) && (
+                <TabBar
+                  current={activeNav}
+                  section={settingsSection}
+                  openMenu={() => setDrawer(true)}
+                  openSearch={openJump}
+                />
+              )}
               {jump && <QuickJump onClose={() => setJump(false)} />}
               <Toasts />
             </div>
@@ -474,50 +508,6 @@ export function Shell() {
         </RunningAppsProvider>
       </TasksProvider>
     </ApprovalsProvider>
-  );
-}
-
-/** Bottom tabs on narrow screens for the everyday places; Settings stays in the menu. */
-function TabBar({ current }: { current: string }) {
-  const user = useUser();
-  const words = useThemeWords();
-  return (
-    <nav
-      aria-label="Quick"
-      className="shrink-0 border-t border-slate-200 bg-white pb-[max(var(--safe-bottom),0.25rem)] md:hidden dark:border-slate-800 dark:bg-slate-900"
-    >
-      <ul className="flex">
-        {MAIN_NAV.filter((n) => canSee(user, n.access)).map((stock) => {
-          const n = withWords(stock, words);
-          const active = current === n.id;
-          return (
-            <li key={n.id} className="min-w-0 flex-1">
-              <a
-                href={href(n.path)}
-                aria-current={active ? "page" : undefined}
-                className={cx(
-                  "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
-                  focusRing,
-                  active
-                    ? "text-accent-700 dark:text-accent-300"
-                    : "text-slate-600 dark:text-slate-400",
-                )}
-              >
-                <span
-                  className={cx(
-                    "grid h-7 w-12 place-items-center rounded-full",
-                    active && "bg-accent-100 dark:bg-accent-500/20",
-                  )}
-                >
-                  <NavIcon name={n.icon} size={20} />
-                </span>
-                <span className="max-w-full truncate px-1">{n.label}</span>
-              </a>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
   );
 }
 

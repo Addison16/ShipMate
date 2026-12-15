@@ -63,6 +63,7 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
 
   return (
     <section
+      data-server-approval={approval.serverChange ? "" : undefined}
       aria-label={`Approval needed: ${who} wants to run ${approval.toolName}`}
       className={cx(
         "rounded-lg border border-amber-300 bg-amber-50 text-sm dark:border-amber-800 dark:bg-amber-950/40",
@@ -91,13 +92,47 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
         <div className="mt-2 space-y-2 break-words rounded-lg bg-white/60 p-3 text-sm dark:bg-slate-950/40">
           {approval.serverChange.command && (
             <div className="space-y-1">
-              <strong>Full command on the server</strong>
+              <strong>
+                {approval.serverChange.script
+                  ? "Full Bash script · 120 second limit"
+                  : "Full command on the server"}
+              </strong>
               <pre
                 dir="ltr"
-                className="whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 font-mono text-xs text-teal-100"
+                className="max-h-[40dvh] overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 font-mono text-xs text-teal-100"
               >
                 {approval.serverChange.command}
               </pre>
+            </div>
+          )}
+          {approval.serverChange.script && (
+            <div>
+              <strong>Script input</strong>
+              {approval.serverChange.stdin ? (
+                <pre
+                  dir="ltr"
+                  className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 font-mono text-xs text-teal-100"
+                >
+                  {JSON.stringify(approval.serverChange.stdin)}
+                </pre>
+              ) : (
+                <p>None</p>
+              )}
+            </div>
+          )}
+          {approval.serverChange.workloads && (
+            <div>
+              <strong>
+                {approval.serverChange.workloads.mode === "manage"
+                  ? "Add to connector"
+                  : "Monitor only"}{" "}
+                · {approval.serverChange.workloads.names.length} new
+              </strong>
+              <ul className="mt-1 max-h-52 list-inside list-disc overflow-y-auto break-all font-mono text-xs">
+                {approval.serverChange.workloads.names.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
             </div>
           )}
           <p className="font-medium">{approval.serverChange.impact}</p>
@@ -142,7 +177,13 @@ export function ApprovalCard({ approval, compact }: { approval: ApprovalDto; com
           )}
         </div>
       )}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div
+        className={cx(
+          "mt-3 flex flex-wrap gap-2",
+          approval.serverChange &&
+            "max-md:gap-4 max-md:[&>button]:min-h-11 max-md:[&>button]:min-w-20 max-md:[&>button]:flex-1 max-md:[&>button]:text-sm",
+        )}
+      >
         <Button
           size="sm"
           variant="primary"

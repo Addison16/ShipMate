@@ -42,6 +42,11 @@ const Workload = z
       .string()
       .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,199}$/)
       .optional(),
+    // Numeric OCI version hint for read-only release comparison, never for authorization.
+    imageVersion: z
+      .string()
+      .regex(/^[0-9]{1,6}(\.[0-9]{1,6}){1,2}$/)
+      .optional(),
     ports: z.array(Port).max(32).optional(),
     managed: z.boolean().optional(),
     rollback: z.enum(["start", "stop", "update"]).optional(),
@@ -69,6 +74,7 @@ export const Report = z
     images: z.array(Image).max(50),
     diagnostics: z.boolean(),
     sshHostMode: z.enum(["checks", "terminal"]).optional(),
+    sshScripts: z.literal(true).optional(),
     changes: z.boolean(),
     native: z.boolean().optional(),
     nativeRestart: z.boolean().optional(),

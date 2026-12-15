@@ -335,6 +335,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
     const changes: unknown[] = [];
     const commands: unknown[] = [];
     let updated = false;
+    let extra = false;
     const additions: string[][] = [];
     const setting = {
       target: "media",
@@ -369,7 +370,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
                 const { kind, job, names } = JSON.parse(input);
                 if (kind === "addWorkloads") additions.push(names);
                 if (kind === "change") changes.push(job);
-                if (kind === "terminal") commands.push(job);
+                if (kind === "terminal" || kind === "script") commands.push(job);
                 const live = {
                   items: [
                     ["media", "running", "healthy"],
@@ -382,7 +383,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
                     ? "unraid"
                     : kind === "settings"
                       ? [setting]
-                      : kind === "terminal"
+                      : kind === "terminal" || kind === "script"
                         ? {
                             exitCode: 0,
                             output: Buffer.from("two containers\nsecret=private\n").toString(
@@ -406,7 +407,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
                             ? live
                             : kind === "discover"
                               ? {
-                                  containers: ["media", "unselected"],
+                                  containers: ["media", "unselected", ...(extra ? ["fresh"] : [])],
                                   ...(updated
                                     ? { workloads: { configured: 1, canManage: true, logs: true } }
                                     : {}),
@@ -493,8 +494,34 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
           },
         },
       ]);
+      await expect(checks.status({ host: "tower", skill: "install" })).resolves.toMatchObject([
+        {
+          procedure: {
+            skill: "install",
+            platform: "unraid",
+            refs: expect.arrayContaining([expect.stringContaining("docs.unraid.net")]),
+          },
+        },
+      ]);
+      await expect(checks.status({ skill: "install" })).rejects.toThrow(/host/);
+      await expect(
+        checks.status({ host: "tower", skill: "install", target: "media" }),
+      ).rejects.toThrow(/host/);
+      await expect(checks.research("tower", { app: "installed" })).resolves.toMatchObject({
+        results: [{ name: "media", comparison: "unknown" }],
+      });
       await expect(checks.ssh(inventory)).resolves.toMatchObject({ outsideReport: ["unselected"] });
       await expect(checks.ssh(command)).rejects.toThrow(/permission/);
+      const bulk = { host: "tower", operation: "workloads", mode: "manage", all: true };
+      const script = {
+        host: "tower",
+        operation: "script",
+        script: 'read -r x\necho "$x"\n',
+        stdin: "test\n",
+        topic: "docker",
+      };
+      await expect(checks.ssh(script)).rejects.toThrow(/permission/);
+      await expect(checks.ssh(bulk)).rejects.toThrow(/permission/);
 
       // Saving works with a discovery-only v0.6.10 connector. It must not
       // promote observed containers into any of the action or log paths.
@@ -604,6 +631,72 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       expect(commands).toHaveLength(1);
       expect(commands[0]).toMatchObject({ command: command.command, version: report.version });
       expect(tools()?.hostSsh).toBe(false);
+      expect((await api("PUT", scopes, both)).statusCode).toBe(200);
+      const beforeUpgrade = tools();
+      if (!beforeUpgrade?.ssh) throw new Error("Missing SSH grants");
+      await beforeUpgrade.status({ host: "tower" });
+      await expect(beforeUpgrade.ssh(script)).rejects.toThrow(/Update the host connector/);
+      await expect(beforeUpgrade.ssh(bulk)).rejects.toThrow(/updated local connector/);
+      const scripts = { ...advanced, sshScripts: true as const };
+      await poll(scripts);
+      updated = true;
+      const approvals = t.app.services.approvals;
+      const exercise = async (
+        request: typeof bulk | typeof script,
+        decision: "deny" | "allow" | "change" | "downgrade",
+      ) => {
+        const direct = tools();
+        if (!direct?.ssh) throw new Error("Missing SSH grants");
+        expect(await direct.status({ host: "tower" })).toMatchObject([
+          { sshCapabilities: { scripts: true, monitor: true } },
+        ]);
+        const { planId } = (await direct.ssh(request)) as { planId: string };
+        const waiting = direct.apply(
+          planId,
+          "Carry out the requested operation on the local test server.",
+        );
+        await vi.waitFor(() => expect(approvals.list(userId)).toHaveLength(1));
+        const card = approvals.list(userId)[0];
+        if (!card) throw new Error("Missing approval");
+        expect(card.everyTime).toBe(true);
+        if ("script" in request)
+          expect(card.serverChange).toMatchObject({
+            script: true,
+            command: script.script,
+            stdin: script.stdin,
+          });
+        else
+          expect(card.serverChange?.workloads).toEqual({
+            mode: request.mode,
+            names: ["unselected"],
+          });
+        if (decision === "change") extra = true;
+        if (decision === "downgrade") await poll(advanced);
+        approvals.decide(userId, card.id, decision === "deny" ? "deny" : "allow");
+        expect(await waiting).toMatchObject({
+          outcome:
+            decision === "allow" ? "completed" : decision === "deny" ? "declined" : "cancelled",
+          retry: false,
+        });
+        await expect(direct.apply(planId, reason)).rejects.toThrow(/plan/);
+        extra = false;
+      };
+      await exercise(script, "deny");
+      await exercise(script, "downgrade");
+      expect(commands).toHaveLength(1);
+      await poll(scripts);
+      await exercise(script, "allow");
+      expect(commands).toHaveLength(2);
+      expect(commands[1]).toMatchObject({ command: script.script, stdin: script.stdin });
+      await exercise(bulk, "deny");
+      await exercise(bulk, "change");
+      expect(additions).toHaveLength(1);
+      await exercise({ ...bulk, mode: "monitor" }, "allow");
+      expect((await find()).watched).toEqual(["unselected"]);
+      await exercise(bulk, "allow");
+      expect(additions).toEqual([["unselected"], ["unselected"]]);
+      expect((await find()).watched).toEqual([]);
+      await api("PUT", scopes, { checks: false, terminal: false });
       await poll();
       const edit = { ...change, action: "configure", file: "prefs", field: "interval", value: 60 };
       await expect(turn.plan(edit)).rejects.toThrow(/Stop/);
@@ -613,7 +706,6 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       await expect(turn.plan({ ...edit, value: true })).rejects.toThrow(/same type/);
       expect(Change.safeParse({ ...edit, field: "apiToken" }).success).toBe(false);
       expect(Change.safeParse({ ...edit, file: "/etc/config.json" }).success).toBe(false);
-      const approvals = t.app.services.approvals;
       for (const choice of ["deny", "allow", "forget"] as const) {
         const { planId } = (await turn.plan(edit)) as { planId: string };
         const apply = turn.apply(
@@ -649,7 +741,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       await api("POST", `${url}/forget`, {});
       await grant("off");
     }
-  }, 45000);
+  }, 75000);
 
   it("cannot reuse plans, change targets or keep permission while waiting", async () => {
     for (const scenario of ["deny", "revoked", "replaced", "upgraded", "always"]) {

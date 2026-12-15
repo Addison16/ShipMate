@@ -144,6 +144,79 @@ const profiles: Profile[] = [
     verify: "Verify every service, album counts, search and a test upload before resuming imports.",
   },
   {
+    id: "paperless-ngx",
+    name: "Paperless-ngx",
+    repository: "ghcr.io/paperless-ngx/paperless-ngx",
+    port: 8000,
+    description: "Document archive with database, broker, media and import directories.",
+    template: false,
+    releases: true,
+    github: "paperless-ngx/paperless-ngx",
+    releasePrefix: "v",
+    guide: "https://docs.paperless-ngx.com/setup/",
+    terms: ["Docker", "8000", "Paperless-ngx"],
+    volumes: [],
+    caution:
+      "Follow the complete Compose stack. Back up documents, media, export and database together before migrations.",
+    verify: "Check login, document previews, search and consumption of a test file.",
+  },
+  {
+    id: "prometheus",
+    name: "Prometheus",
+    repository: "prom/prometheus",
+    port: 9090,
+    description: "Metrics collection with a time series database.",
+    template: false,
+    releases: true,
+    github: "prometheus/prometheus",
+    releasePrefix: "v",
+    imagePrefix: "v",
+    guide: "https://prometheus.io/docs/prometheus/latest/installation/",
+    terms: ["prom/prometheus", "9090", "prometheus.yml"],
+    volumes: [["data", "/prometheus"]],
+    caution:
+      "Preserve the configuration and storage volume. Set retention for available space and keep the endpoint private.",
+    verify: "Check readiness, scrape targets and a recent sample from the expected job.",
+  },
+  {
+    id: "grafana",
+    name: "Grafana",
+    repository: "grafana/grafana",
+    port: 3000,
+    description: "Dashboards, data sources and alerts with persistent storage.",
+    template: false,
+    releases: true,
+    github: "grafana/grafana",
+    releasePrefix: "v",
+    guide: "https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/",
+    terms: ["grafana/grafana", "3000", "Docker"],
+    volumes: [["data", "/var/lib/grafana"]],
+    caution:
+      "Preserve the database, plugins, provisioning files and encryption key. Review plugin compatibility and database changes.",
+    verify: "Confirm sign-in, data source connectivity, a dashboard query and alert evaluation.",
+  },
+  {
+    id: "adguard-home",
+    name: "AdGuard Home",
+    repository: "adguard/adguardhome",
+    port: 3000,
+    description: "Network DNS service with a separate setup interface.",
+    template: false,
+    releases: true,
+    github: "AdguardTeam/AdGuardHome",
+    releasePrefix: "v",
+    imagePrefix: "v",
+    guide: "https://github.com/AdguardTeam/AdGuardHome/wiki/Docker",
+    terms: ["adguard/adguardhome", "/opt/adguardhome/work", "/opt/adguardhome/conf"],
+    volumes: [
+      ["work", "/opt/adguardhome/work"],
+      ["conf", "/opt/adguardhome/conf"],
+    ],
+    caution:
+      "Check TCP and UDP port 53, other resolvers and the configured admin port. Arrange fallback DNS before any downtime. Do not enable DHCP by default.",
+    verify: "Confirm DNS resolution from a client, filtering and access to the admin page.",
+  },
+  {
     id: "plex",
     name: "Plex",
     repository: "plexinc/pms-docker",
@@ -371,6 +444,71 @@ function installedVersion(profile: Profile, image: string) {
   return version && parseVersion(profile, version) ? version : undefined;
 }
 
+/** Compare public releases once per matched project, never send host names, private
+ * repositories or container metadata to a registry. A tag does not prove a running build. */
+export async function checkInstalled(
+  web: WebService,
+  report: Report,
+  watched: string[],
+  signal?: AbortSignal,
+) {
+  if (report.platform !== "unraid" && report.platform !== "docker")
+    throw new HttpError(400, "Only Docker and Unraid report Docker images.");
+  const releases = new Map<string, Promise<Release>>();
+  const results = await Promise.all(
+    report.targets.map(async (target) => {
+      const name = target.name;
+      const image = target.image;
+      const repository = image?.replace(/^(?:index\.)?docker\.io\//, "").split(/[:@]/)[0];
+      const profile = repository
+        ? profiles.find((p) => p.repository === repository || p.aliases?.includes(repository))
+        : undefined;
+      if (!profile || !image)
+        return {
+          name,
+          comparison: "unknown",
+          reason: image ? "No matching publisher profile" : "Image unavailable",
+        };
+      const tag = installedVersion(profile, image);
+      const label =
+        target.imageVersion && parseVersion(profile, target.imageVersion)
+          ? target.imageVersion
+          : undefined;
+      const conflict = !!tag && !!label && compareVersions(tag, label) !== "same";
+      const installed = conflict ? undefined : (tag ?? label);
+      const request = releases.get(profile.id) ?? release(web, profile, undefined, signal);
+      releases.set(profile.id, request);
+      const latest = await request;
+      return {
+        name,
+        app: profile.id,
+        installed,
+        basis: conflict ? "conflict" : tag ? "tag" : label ? "OCI label" : undefined,
+        latest: latest.version,
+        comparison:
+          installed && latest.version ? compareVersions(installed, latest.version) : "unknown",
+        reason: conflict
+          ? "Reported tag and OCI version disagree"
+          : !latest.version
+            ? "Unverified release"
+            : !installed
+              ? "No explicit numeric tag"
+              : undefined,
+        reviewMigration: latest.risk,
+        url: latest.source.url,
+      };
+    }),
+  );
+  signal?.throwIfAborted();
+  const reported = new Set(report.targets.map((t) => t.name));
+  return {
+    results,
+    monitorOnly: watched.filter((n) => !reported.has(n)),
+    scope:
+      "Read-only comparison of reported numeric tags or OCI version hints against stable publisher releases. Newer means the publisher version is higher. Tags can move. Monitor-only rows have no reported image. Verify the running build and use a separate app review before any change.",
+  };
+}
+
 export async function researchSoftware(
   web: WebService,
   report: Report,
@@ -418,6 +556,26 @@ export async function researchSoftware(
         "Unraid container settings",
         "https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/",
         ["template", "appdata", "Bridge"],
+        signal,
+      ),
+    );
+  if (p.id === "grafana")
+    checks.push(
+      guide(
+        web,
+        "Grafana upgrade guide",
+        "https://grafana.com/docs/grafana/latest/upgrade-guide/",
+        ["Grafana", "upgrade"],
+        signal,
+      ),
+    );
+  if (p.id === "paperless-ngx")
+    checks.push(
+      guide(
+        web,
+        "Paperless-ngx administration",
+        "https://docs.paperless-ngx.com/administration/",
+        ["Paperless-ngx", "docker compose"],
         signal,
       ),
     );

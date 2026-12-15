@@ -449,6 +449,43 @@ cat /etc/ssh/ssh_host_ed25519_key.pub
 > [!WARNING]
 > Keep SSH private on a LAN or VPN. The SSH account can control Docker. Protect the connector, all parent directories, SSH login files, backups and Shipmate secret from other users and agent workspaces. Use a private admin share on Unraid. Verify key persistence and the restricted login after reboot. Keep separate console access.
 
+### Server tasks in chat
+
+Use a one-on-one owner chat with a tool-capable agent assigned to that server. The agent receives a built-in procedure for the reported platform. No skill download is required. An **Inspect** grant covers investigation and research. **Manage with approval** and the corresponding connector permissions are required for changes. Enable **Let agents read public web pages** for release checks and live documentation checks.
+
+Try these requests with your own server and workload names.
+
+- *Discover all Docker containers on tower, including stopped ones. Show me the additions and ask for approval to monitor them.*
+- *On tower, propose adding media and photos to the connector for management. Explain what access that grants.*
+- *Check monitored apps for updates. Show the installed build, current stable release, source, migration risks and unknowns. Make no changes.*
+- *Plan a persistent install of Grafana. Check ports, storage, backups and how to undo it. Show me what needs approval.*
+- *Find out why media is restarting. Compare health, exit status, memory and dependencies. Propose one fix and verify recovery after I approve.*
+
+#### Review container additions
+
+Enable **Automatic Docker and disk checks** for the exact managing agent. The agent discovers the current list and resolves a request for all containers before requesting approval. Review the server, mode and every new name. No existing selection is removed. An inventory or access change invalidates the plan. The combined limit is 80.
+
+- **Monitor only** saves read-only tracking in Shipmate. This works with the local 0.6.10 connector and live checks. The dashboard can also track presence over standard SSH.
+- **Add to connector** requires the local 0.6.11 or newer connector, Host terminal, approved actions and both SSH switches. It extends existing action permissions and any enabled owner log access. Protected names are excluded from bulk management. Check the next report and review agent grants under **Access** after the policy changes.
+
+#### Review a Bash script
+
+Update Shipmate first. For scripts, update the local host connector once under **Overview → Add workloads → Manual setup and connector updates → Update the host connector**. Review the command, back up any local edits and run it in the original host terminal. Wait for a fresh report. Under **Access → SSH repairs**, verify **Host terminal**, approved actions and **Request terminal commands and scripts** for the assigned agent. Read the [host access warning](#ssh-host-access).
+
+A single approval covers the displayed Bash text and exact optional input. Limits are 16,384 ASCII characters of Bash, 2,048 ASCII characters of input, and 120 seconds. Tabs and line feeds are supported. Input is shown as a quoted string with escaped line breaks. There is no live prompt or persistent shell. Never send passwords, tokens or answers that change access. Scripts run with the SSH login's permissions. Output may enter chat and reach the model. Review all lines, including the end of a long script. Approval expires within five minutes. A timeout or a failed script can leave partial changes. Verify the actual host before further action.
+
+#### Platform procedures
+
+Agents request `server_status` with an exact host and one of `inventory`, `install`, `updates` (check only), `update`, `repair`, `rollback` or `maintenance`. Check the reported version, agent scope and connector options. The [app planner](app-planner.md) checks publisher references. Each proposed change uses a new plan and a one-time owner decision. Confirm the new report, application health and data before declaring recovery.
+
+| Connection | Workflow and official references |
+| --- | --- |
+| Local Unraid | Keep [templates and appdata](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/) under their existing manager. Check [Docker problems](https://docs.unraid.net/unraid-os/troubleshooting/common-issues/docker-troubleshooting/) and storage first. Use native controls for template installation. |
+| Local Linux Docker | Use a restricted launch for a stateless test. For a persistent deployment use the verified project and [volumes](https://docs.docker.com/engine/storage/volumes/). An enabled host terminal can run reviewed [Compose](https://docs.docker.com/reference/cli/docker/compose/up/) operations. Preserve the old configuration and image before updating. |
+| Unraid API relay | Use the [API](https://docs.unraid.net/API/how-to-use-the-api/) for reported controls. The relay cannot run host scripts. Use Unraid for installs and updates. |
+| Proxmox VE | Check guest ID, node, storage, backups and native permissions in the [administration guide](https://pve.proxmox.com/pve-docs/pve-admin-guide.pdf). Shipmate can request start and graceful shutdown when reported. Connect the guest separately for Docker management. |
+| TrueNAS Apps | Use the [Apps guide](https://apps.truenas.com/managing-apps/) and the API for your installed train. Shipmate can request start, stop and redeploy. Use TrueNAS for installs, upgrades and rollback. Redeploy keeps the existing version. |
+
 ### SSH host access
 
 Use this option for a local Docker or Unraid host with working SSH. Existing pairings stay on **Standard repairs**. Choose the least access the task needs.
@@ -457,7 +494,7 @@ Use this option for a local Docker or Unraid host with working SSH. Existing pai
 | --- | --- |
 | Standard repairs | View monitored workloads and propose supported operations on permitted targets. |
 | Live checks | A status check reads Docker states, including stopped and unmonitored containers, and available disk slots. If exactly one mapped Unraid drive reports disabled or invalid, Shipmate also requests SMART counters. An agent can request readings for a listed device without an approval prompt. There is no periodic drive scan. |
-| Host terminal | Also permit a managing agent to propose a single noninteractive Bash command. The owner sees the login, host, full command and references and must approve each run. Checks and commands have separate agent switches. |
+| Host terminal | A managing agent can propose a Bash command or, after a connector update, a script with optional input. The owner sees the login, host, full text, input and references and must approve each run. Checks and terminal requests have separate agent switches. |
 
 > [!WARNING]
 > **Host terminal gives the paired Shipmate installation the privileges of the SSH account.** An approved command can access data outside the monitored list, including protected workloads and credentials. A root command can destroy data. An attacker controlling the installation or its private key could use the same privileges. Keep standard repairs if you need enforceable workload restrictions. Never put credentials into a command. Output is sent to the model and may persist in chat. Filtering cannot remove every secret. See the [Unraid command line guide](https://docs.unraid.net/unraid-os/system-administration/advanced-tools/command-line-interface/).
@@ -465,8 +502,8 @@ Use this option for a local Docker or Unraid host with working SSH. Existing pai
 1. Use **Servers → Access and notes → SSH repairs** to verify the connection. In the agent’s settings, grant **Manage** on this host only. Host terminal also requires approved workload actions on the host.
 2. Under **SSH host access**, choose **Live checks** or **Host terminal**. Select **Copy host access command**. Run it as the original installer on the host. It verifies and replaces the local connector, so back up custom changes. For terminal access, type `TERMINAL` at the warning, then `add` at the save prompt.
 3. Wait for a fresh report. Under **Choose managing agents**, enable **Automatic Docker and disk checks**, **Request terminal commands**, or both. A changed connector configuration requires new grants. A different SSH endpoint or losing Manage clears the grants.
-4. Start a one-on-one owner chat. Try *List Docker containers outside monitoring. Which Unraid slot reports a problem? Read its SMART counters and explain what remains unknown.* The server needs `lsblk` and [smartctl with JSON support](https://manpages.debian.org/trixie/smartmontools/smartctl.8.en.html) for disk checks. Standby checks may wake some devices. Unavailable readings and missing slots remain unknown. Compare with [Unraid disk health](https://docs.unraid.net/unraid-os/system-administration/monitor-performance/smart-reports-and-disk-health/). Discovery does not grant persistent management. Use **Overview → Add workloads** to select permanent targets.
-5. To test the terminal, ask *Show the hostname and uptime using an approved terminal command.* Review the exact command and decline anything unexpected. The published version and topic guide provide context. They cannot certify arbitrary Bash. The tool requires matching public documentation and a live connector. Each command starts in the login account’s home directory without a terminal session, input or persistent state. Commands are limited to 512 printable ASCII characters with a 45-second timeout. Results include the exit code and up to 12,000 bytes of filtered output. A timeout or lost connection can leave effects behind. Check on the host before trying again.
+4. Start a one-on-one owner chat. Try *List Docker containers outside monitoring. Which Unraid slot reports a problem? Read its SMART counters and explain what remains unknown.* The server needs `lsblk` and [smartctl with JSON support](https://manpages.debian.org/trixie/smartmontools/smartctl.8.en.html) for disk checks. Standby checks may wake some devices. Unavailable readings and missing slots remain unknown. Compare with [Unraid disk health](https://docs.unraid.net/unraid-os/system-administration/monitor-performance/smart-reports-and-disk-health/). Discovery leaves the selection unchanged. Use **Overview → Add workloads** or [request a reviewed addition in chat](#server-tasks-in-chat).
+5. To test the terminal, ask *Show the hostname and uptime using an approved terminal command.* Review the exact command and decline anything unexpected. The published version and topic guide provide context. They cannot certify arbitrary Bash. The tool requires matching public documentation and a live connector. Each command starts in the login account’s home directory without a terminal session, input or persistent state. Single-line commands are limited to 512 printable ASCII characters with a 45-second timeout. Longer jobs use the [script review](#server-tasks-in-chat). Results include the exit code and up to 12,000 bytes of filtered output. A timeout or lost connection can leave effects behind. Check on the host before trying again.
 6. Use **Revoke host access** to clear the agent’s extra rights. To withdraw terminal authority from the installation, choose **Standard repairs** and run the removal command. In an emergency, remove the matching `shipmate-` key line on the host and forget the SSH key in Shipmate. Revocation does not undo an already dispatched command.
 
 #### Allow one configuration edit

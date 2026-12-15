@@ -21,6 +21,8 @@ function Icon({ children, size = 18 }: { children: ReactNode; size?: number }) {
 }
 
 export type IconName =
+  | "menu"
+  | "close"
   | "bridge"
   | "watches"
   | "lists"
@@ -62,6 +64,8 @@ export type IconName =
   | "terminal";
 
 const paths: Record<IconName, ReactNode> = {
+  menu: <path d="M4 5h16M4 12h16M4 19h16" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
   // Speech bubble: talk to the crew.
   bridge: <path d="M4 5h16v11H9l-5 4V5z" />,
   // Clock for scheduled watches.

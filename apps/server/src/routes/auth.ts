@@ -3,6 +3,7 @@ import {
   freshOnboarding,
   type LoginResponse,
   type MeResponse,
+  MobileNavigation,
   parseUserPreferences,
   type SignInLook,
   ThemeMode,
@@ -137,6 +138,7 @@ export async function authRoutes(app: FastifyInstance, s: Services) {
   app.patch("/api/auth/preferences", async (req) => {
     const body = z
       .object({
+        mobileNavigation: MobileNavigation.optional(),
         themeMode: ThemeMode.optional(),
         colorTheme: ColorTheme.optional(),
         customTheme: z.string().uuid().nullable().optional(),

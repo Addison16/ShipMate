@@ -10,6 +10,7 @@ import { AppSizeSetting, ChatAppSettings, SharedChatLinks } from "../components/
 import { DeviceSettings } from "../components/DeviceSettings.js";
 import { NavIcon } from "../components/icons.js";
 import { LogsSettings } from "../components/LogsSettings.js";
+import { MobileNavigationSettings } from "../components/MobileNavigation.js";
 import { ModelSelect } from "../components/ModelSelect.js";
 import { OidcSettings } from "../components/OidcSettings.js";
 import { PetSettings } from "../components/PetSettings.js";
@@ -71,6 +72,12 @@ export function SettingsPage({ section }: { section: string }) {
           <MyAccount />
           <TwoStepSettings />
           <DeviceSettings />
+        </SettingsSectionPage>
+      );
+    case "navigation":
+      return (
+        <SettingsSectionPage title="Mobile navigation">
+          <MobileNavigationSettings />
         </SettingsSectionPage>
       );
     case "appearance":

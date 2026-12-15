@@ -84,7 +84,7 @@ type Query =
   | { kind: "addWorkloads"; policy: string; names: string[]; expires: number }
   | { kind: "check" | "discover" | "settings" | "inventory" | "disks" | "overview"; policy: string }
   | { kind: "smart"; policy: string; device: string }
-  | { kind: "change" | "terminal"; policy: string; job: object };
+  | { kind: "change" | "terminal" | "script"; policy: string; job: object };
 const failed = () =>
   new HttpError(
     409,
@@ -112,11 +112,13 @@ export function sshRequest(
       () => finish(),
       query.kind === "change"
         ? 125000
-        : query.kind === "terminal"
-          ? 75000
-          : query.kind === "overview"
-            ? 50000
-            : 25000,
+        : query.kind === "script"
+          ? 150000
+          : query.kind === "terminal"
+            ? 75000
+            : query.kind === "overview"
+              ? 50000
+              : 25000,
     );
     timer.unref();
     const { host, port, username, hostKey } = connection.endpoint;

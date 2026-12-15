@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SettingsService } from "../services/settings.js";
 import { WebService } from "../services/web.js";
 import type { Report } from "./policy.js";
-import { listSoftware, researchSoftware } from "./software.js";
+import { checkInstalled, listSoftware, researchSoftware } from "./software.js";
 
 const unraid: Report = {
   platform: "unraid",
@@ -24,6 +24,14 @@ const target = {
 const input = { app: "podinfo", target: target.name, version: "6.11.2" };
 
 const guides: Record<string, string> = {
+  "docs.paperless-ngx.com/setup/": "Paperless-ngx Docker 8000",
+  "docs.paperless-ngx.com/administration/": "Paperless-ngx docker compose",
+  "grafana.com/docs/grafana/latest/setup-grafana/installation/docker/":
+    "Docker grafana/grafana port 3000",
+  "grafana.com/docs/grafana/latest/upgrade-guide/": "Grafana upgrade",
+  "prometheus.io/docs/prometheus/latest/installation/": "prom/prometheus 9090 prometheus.yml",
+  "github.com/AdguardTeam/AdGuardHome/wiki/Docker":
+    "adguard/adguardhome /opt/adguardhome/work /opt/adguardhome/conf",
   "github.com/stefanprodan/podinfo": "docker run -dp 9898:9898 stefanprodan/podinfo",
   "github.com/louislam/uptime-kuma": "-p 3001:3001 -v uptime-kuma:/app/data louislam/uptime-kuma:2",
   "github.com/plexinc/pms-docker": "plexinc/pms-docker 32400 /config /transcode",
@@ -42,6 +50,10 @@ const guides: Record<string, string> = {
   "docs.docker.com/engine/release-notes/28/": "Release 28.0.2 Docker",
 };
 const tags: Record<string, string> = {
+  "paperless-ngx/paperless-ngx": "v2.13.1",
+  "grafana/grafana": "v12.2.0",
+  "prometheus/prometheus": "v3.5.0",
+  "AdguardTeam/AdGuardHome": "v0.107.63",
   "stefanprodan/podinfo": "6.11.2",
   "louislam/uptime-kuma": "2.1.0",
   "ollama/ollama": "v0.16.0",
@@ -91,6 +103,40 @@ function fixture(
 }
 
 describe("app installation and update research", () => {
+  it("checks one stable release per publisher without sending inventory or treating floating tags as current", async () => {
+    const { service, requests } = fixture();
+    const targets = [
+      target,
+      { ...target, name: "other", image: "docker.io/stefanprodan/podinfo:latest" },
+      { ...target, name: "private", image: "registry.local:5000/example:1.0.0" },
+      { ...target, name: "metrics", image: "prom/prometheus:v3.5.0" },
+      { ...target, name: "label", image: "prom/prometheus:latest", imageVersion: "3.4.0" },
+      { ...target, name: "mismatch", imageVersion: "4.0.0" },
+    ];
+    const result = await checkInstalled(service, { ...unraid, targets }, ["extra", target.name]);
+    expect(result.results.map((row) => row.comparison)).toEqual([
+      "newer",
+      "unknown",
+      "unknown",
+      "same",
+      "newer",
+      "unknown",
+    ]);
+    expect(result.results[4]).toMatchObject({ basis: "OCI label" });
+    expect(result.results[5]).toMatchObject({ basis: "conflict" });
+    expect(result.monitorOnly).toEqual(["extra"]);
+    expect(requests).toHaveLength(2);
+    expect(requests.join(" ")).not.toMatch(/registry.local|sm-demo|extra|private/);
+    const blocked = await checkInstalled(
+      fixture({ enabled: false }).service,
+      { ...unraid, targets: [target] },
+      [],
+    );
+    expect(blocked.results[0]).toMatchObject({
+      comparison: "unknown",
+      reason: "Unverified release",
+    });
+  });
   it("creates app-specific loopback templates only for reviewed single-container apps", async () => {
     const { service } = fixture();
     for (const profile of listSoftware()) {

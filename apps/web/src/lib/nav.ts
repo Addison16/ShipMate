@@ -161,6 +161,16 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ["theme", "dark mode", "light mode", "color", "colour", "look"],
   },
   {
+    id: "navigation",
+    path: "/settings/navigation",
+    group: "You",
+    label: "Mobile navigation",
+    hint: "Choose bottom bar shortcuts and swipe to open the menu",
+    icon: "menu",
+    access: "all",
+    keywords: ["phone", "tabs", "gestures", "icons", "drawer", "iphone"],
+  },
+  {
     id: "notifications",
     path: "/settings/notifications",
     group: "You",

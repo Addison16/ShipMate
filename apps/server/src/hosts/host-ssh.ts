@@ -6,9 +6,37 @@ const device = z
   .string()
   .regex(/^((sd|vd|xvd)[a-z]+|nvme[0-9]+n[0-9]+)$/)
   .max(32);
+const plainText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .regex(/^[\t\n -~]*$/, "Use plain ASCII, tabs and line feeds.");
 const host = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 export const HostSshRequest = z.discriminatedUnion("operation", [
   z.object({ host, operation: z.literal("inventory") }).strict(),
+  z
+    .object({
+      host,
+      operation: z.literal("workloads"),
+      mode: z.enum(["monitor", "manage"]),
+      names: z
+        .array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/))
+        .min(1)
+        .max(80)
+        .refine((names) => new Set(names).size === names.length)
+        .optional(),
+      all: z.literal(true).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      host,
+      operation: z.literal("script"),
+      script: plainText(16384).refine((s) => !!s.trim()),
+      stdin: plainText(2048).optional(),
+      topic: z.enum(["system", "docker", "smart"]),
+    })
+    .strict(),
   z.object({ host, operation: z.literal("disks") }).strict(),
   z.object({ host, operation: z.literal("smart"), device }).strict(),
   z
@@ -96,7 +124,7 @@ export function sshOverview(data: unknown, report: Report, watched: string[] = [
     inventoryTruncated: !!raw.inventory?.truncated || (extra?.length ?? 0) > 100,
     disks: raw.disks ?? "Unavailable",
     ...(reading ? { smart: reading, guide: smartGuide } : {}),
-    note: "Live SSH overview. Unknown health is not a failure. A missing or standby reading is inconclusive. Do not retry standby devices. Only the owner can add permanent monitoring.",
+    note: "Live SSH overview. Unknown health is not a failure. A missing or standby reading is inconclusive. Do not retry standby devices. Use server_ssh workloads to propose monitoring for owner approval.",
   };
 }
 
@@ -114,7 +142,7 @@ export function liveObservation(
       truncated,
       outsideReport: items.map(([n]) => n).filter((n) => !known.has(n)),
       scope:
-        "Live Docker inspection. Only the owner can save monitoring. Use Overview → Add workloads → Find containers over SSH → Save selected workloads.",
+        "Live Docker inspection. For owner approval use server_ssh workloads with mode monitor or manage, then server_apply.",
     };
   }
   if (input.operation === "disks")

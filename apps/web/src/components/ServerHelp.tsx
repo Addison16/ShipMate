@@ -344,7 +344,9 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
           <>
             Choose <strong>Updates</strong>, select a container and choose{" "}
             <strong>Review release</strong>. Verify the running version and migration steps.
-            Template apps and databases need their own update and backup procedures.
+            Template apps and databases need their own update and backup procedures. In a direct
+            chat, try “Check all monitored apps for updates. Separate verified releases from unknown
+            versions. Make no changes.”
           </>,
         ],
       ],
@@ -446,6 +448,25 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
             host access command as the original installer and review the warning. Select each
             managing agent separately after the next report. Only approve commands you understand.
             Root can change protected workloads and all server files.
+          </>,
+        ],
+        [
+          "Register containers from chat",
+          <>
+            Ask the managing agent to “Find every unmonitored Docker container and show me the list
+            for approval.” With automatic checks enabled, choose monitoring for read-only coverage.
+            Adding names to the connector also requires terminal permission and extends existing
+            access. Review the next report and agent grants.
+          </>,
+        ],
+        [
+          "Approve a longer script",
+          <>
+            Update the host connector once in{" "}
+            <strong>Overview → Add workloads → Manual setup and connector updates</strong>. In a
+            direct owner chat, review the full Bash script, login, impact and any supplied input.
+            Never include secrets. Each run needs a separate approval. If the result is uncertain,
+            check the host before trying again.
           </>,
         ],
         [

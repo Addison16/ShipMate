@@ -487,6 +487,7 @@ snapshot() {
     --argjson total "$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)" \
     '{platform,version:$v,policy:$p,targets:$t,changes,images,diagnostics,logAnalysis,autoRestart,backups:$backups,load:$load,uptimeSeconds:$uptime,availableMiB:$available,totalMiB:$total,diskUsedPercent:$used}
       + (if .sshHostMode then {sshHostMode} else {} end)
+      + (if .sshHostMode=="terminal" and .changes then {sshScripts:true} else {} end)
       + $a + $gpu + (if $cpu!=null then {cpuPercent:$cpu} else {} end)
       + (if $cpus>0 then {cpuCount:$cpus} else {} end) + (if $ports then {usedPorts:$ports} else {} end)' <<<"$policy"
 }
@@ -653,18 +654,36 @@ host_smart() {
 # This opt-in grants the paired installation the login account's privileges.
 # A normal SSH pairing never accepts shell jobs. Each invocation is independent.
 host_terminal() (
-  local cmd version result
+  local cmd version result kind
   jq -e '.sshHostMode=="terminal" and .changes==true' <<<"$policy" >/dev/null || exit 1
   exec 9<"$config" && flock -n 9 || exit 1
   version=$(detect_version) || exit 1
-  cmd=$(jq -er --arg v "$version" --arg p "$platform" '.job |
+  kind=$(jq -er --arg v "$version" --arg p "$platform" '
+    def plain($max): type=="string" and length<=$max and (test("[^ -~\n\t]")|not);
+    .kind as $kind | .job |
     select(.platform==$p and .version==$v and (.expires|type=="number" and .>now*1000 and .<=now*1000+330000)) |
-    .command | strings | select(length>0 and length<=512 and (test("[^ -~]")|not))' <<<"$1") || exit 1
+    select(if $kind=="script" then
+      (.command|plain(16384) and test("[!-~]")) and ((has("stdin")|not) or (.stdin|plain(2048)))
+    else $kind=="terminal" and (has("stdin")|not) and
+      (.command|type=="string" and length>0 and length<=512 and (test("[^ -~]")|not)) end) |
+    $kind' <<<"$1") || exit 1
+  if [[ $kind == script ]]; then
+    # Parse the full text before running any of it. No temporary files or PTY.
+    jq -jr '.job.command' <<<"$1" | env -i PATH="$PATH" /bin/bash --noprofile --norc -n 9<&- >/dev/null 2>&1 || exit 1
+  else
+    cmd=$(jq -er '.job.command' <<<"$1") || exit 1
+  fi
   [[ $(hash_text <"$config") == "$signature" ]] || exit 1
   command -v base64 >/dev/null || exit 1
   cd -- "$HOME" || exit 1
   # Drain excess bytes so a closed pipe does not interrupt the approved command.
-  result=$(timeout -k 2 45 env -i HOME="$HOME" PATH="$PATH" LC_ALL=C /bin/bash --noprofile --norc -c "$cmd" </dev/null 9<&- 2>&1 |
+  result=$(if [[ $kind == script ]]; then
+      # Keep reviewed answers on stdin separate from code, including trailing newlines.
+      timeout -k 2 120 env -i HOME="$HOME" PATH="$PATH" LC_ALL=C /bin/bash --noprofile --norc /dev/fd/3 \
+        9<&- 3< <(jq -jr '.job.command' <<<"$1") < <(jq -jr '.job.stdin // ""' <<<"$1") 2>&1
+    else
+      timeout -k 2 45 env -i HOME="$HOME" PATH="$PATH" LC_ALL=C /bin/bash --noprofile --norc -c "$cmd" </dev/null 9<&- 2>&1
+    fi |
     { head -c 12001; cat >/dev/null; } | base64 -w0
     printf ' %s' "${PIPESTATUS[0]}")
   jq -cn --arg output "${result% *}" --argjson code "${result##* }" '{output:$output,exitCode:$code}'
@@ -728,8 +747,8 @@ ssh_request() {
   local request kind job data
   [[ ${SSH_ORIGINAL_COMMAND:-} == shipmate-repair && $native_enabled == false &&
      ( $platform == docker || $platform == unraid ) ]] || return 1
-  IFS= read -r -t 12 -n 8192 request || return 1
-  ((${#request}<8192)) || return 1
+  IFS= read -r -t 12 -n 40000 request || return 1
+  ((${#request}<40000)) || return 1
   kind=$(jq -ers --arg p "$signature" 'select(length==1)|.[0]|select(.policy==$p)|.kind' <<<"$request") || return 1
   case "$kind" in
     check) data=$(jq -c .platform <<<"$policy") || return 1 ;;
@@ -740,7 +759,7 @@ ssh_request() {
       data=$(jq -ce --argjson p "$policy" --argjson can "$can" '
         .workloads={configured:($p.targets|length),canManage:$can,logs:$p.logViewer}' <<<"$data") || return 1 ;;
     addWorkloads) data=$(add_workloads "$request") || return 1 ;;
-    overview|inventory|disks|smart|terminal)
+    overview|inventory|disks|smart|terminal|script)
       jq -e '.sshHostMode=="checks" or .sshHostMode=="terminal"' <<<"$policy" >/dev/null || return 1
       case "$kind" in
         overview)
@@ -760,7 +779,7 @@ ssh_request() {
         inventory) data=$(host_inventory) || return 1 ;;
         disks) data=$(host_disks) || return 1 ;;
         smart) data=$(host_smart "$request") || return 1 ;;
-        terminal) data=$(host_terminal "$request") || return 1 ;;
+        terminal|script) data=$(host_terminal "$request") || return 1 ;;
       esac ;;
     settings) data=$(ssh_settings) || return 1 ;;
     change)

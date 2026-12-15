@@ -903,6 +903,9 @@ export interface ApprovalDto {
     urls: string[];
     expires: string;
     command?: string;
+    script?: boolean;
+    stdin?: string;
+    workloads?: { mode: "manage" | "monitor"; names: string[] };
   };
   /** The tool arguments, pretty-printed JSON, for "show details". */
   detail: string;

@@ -95,7 +95,7 @@ it.skipIf(!available)(
         command: "printf host-output",
       };
       setup();
-      for (const kind of ["terminal", "inventory", "smart", "disks", "overview"])
+      for (const kind of ["terminal", "script", "inventory", "smart", "disks", "overview"])
         expect(run(kind, { job }).status).not.toBe(0);
       setup("checks");
       expect(JSON.parse(run("report").stdout).sshHostMode).toBe("checks");
@@ -137,9 +137,36 @@ it.skipIf(!available)(
       cli("docker", "exit 1");
       expect(checked("overview")).toEqual({ inventory: null, disks: null, smart: null });
       expect(run("terminal", { job }).status).not.toBe(0);
+      expect(run("script", { job }).status).not.toBe(0);
       setup("terminal", false);
+      expect(run("script", { job }).status).not.toBe(0);
       expect(run("terminal", { job }).status).not.toBe(0);
       setup("terminal");
+      expect(JSON.parse(run("report").stdout).sshScripts).toBe(true);
+      const script = {
+        ...job,
+        command:
+          "#" +
+          "x".repeat(9200) +
+          '\nread -r first\nread -r second\nprintf "%s/%s" "$first" "$second"\n',
+        stdin: "one\ntwo\n",
+      };
+      const response = checked("script", { job: script });
+      expect(response.exitCode).toBe(0);
+      expect(Buffer.from(response.output, "base64").toString()).toBe("one/two");
+      expect(checked("script", { job: { ...job, command: "exit 8\n" } }).exitCode).toBe(8);
+      expect(run("script", { job: script, policy: "d".repeat(64) }).status).not.toBe(0);
+      for (const bad of [
+        { expires: 1 },
+        { version: "7.0.0" },
+        { command: "x".repeat(16385) },
+        { command: "echo ok\nif" },
+        { command: "echo \r" },
+        { stdin: "y".repeat(2049) },
+        { stdin: "\u0000" },
+      ]) {
+        expect(run("script", { job: { ...script, ...bad } }).status).not.toBe(0);
+      }
       for (const bad of [
         { expires: 1 },
         { version: "7.2.1" },

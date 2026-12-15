@@ -101,6 +101,7 @@ export interface ServerDetail extends Omit<HostDto, "targets" | "access" | "main
     publicKey: string;
     address?: string;
     hostMode?: "checks" | "terminal";
+    scripts?: boolean;
   };
   connectorSha?: string | undefined;
   configurationCheck?: string | undefined;

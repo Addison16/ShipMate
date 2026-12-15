@@ -66,6 +66,47 @@ export function checkSelection(
   if (total > 80) throw new HttpError(409, "Choose fewer workloads. The combined limit is 80.");
 }
 
+/** A chat request can only add to the owner's selections. Resolve "all" before approval. */
+export function prepareAdditions(
+  view: SshDiscovery,
+  report: Report,
+  protectedNames: string[],
+  request: { mode: "monitor" | "manage"; names?: string[] | undefined; all?: true | undefined },
+) {
+  const { mode, all, names } = request;
+  if (!!names === !!all) throw new Error("Choose exact names or all=true, never both.");
+  if (mode === "manage" && !view.canManage)
+    throw new Error(
+      "Managed registration needs an updated local connector with Host terminal and approved actions. Monitoring is a separate choice.",
+    );
+  const known = new Set(report.targets.map((t) => t.name));
+  if (mode === "monitor") for (const name of view.watched) known.add(name);
+  const selected = (names ?? view.containers).filter((name) => !known.has(name));
+  const blocked = selected.filter((n) => mode === "manage" && protectedNames.includes(n));
+  if (names && blocked.length) throw new Error("A requested workload is protected. No changes.");
+  const additions = selected.filter((n) => !blocked.includes(n));
+  if (!additions.length)
+    throw new Error("No new eligible workloads. Check current targets and protection.");
+  const selection = {
+    mode,
+    binding: view.binding,
+    names: mode === "manage" ? additions : [...view.watched, ...additions],
+  };
+  checkSelection(view, selection, report);
+  const impact =
+    mode === "monitor"
+      ? "Save read-only monitoring in Shipmate. Keep existing selections. No log or action access."
+      : "Append to the host connector. Existing action permissions" +
+        (view.logs ? " and owner log access" : "") +
+        " will apply. Check the next report and review agent SSH grants again.";
+  return {
+    selection,
+    additions,
+    impact:
+      impact + (blocked.length ? " Protected names excluded: " + blocked.join(", ") + "." : ""),
+  };
+}
+
 // Keep read-only samples separate from the connector report used for authorizing
 // actions, logs, file settings and automatic recovery. Never cache unselected rows.
 export class SshObservations {

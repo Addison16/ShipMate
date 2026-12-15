@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Report } from "./policy.js";
-import { checkSelection, discovery } from "./ssh-workloads.js";
+import { checkSelection, discovery, prepareAdditions } from "./ssh-workloads.js";
 
 const owner = { userId: "owner", session: "session" };
 const host = { id: "tower", revision: "first", watched: ["saved"] };
@@ -22,6 +22,24 @@ const original = discovery(owner, host, report, data);
 const selected = { mode: "manage" as const, names: ["saved", "extra"], binding: original.binding };
 
 describe("saving discovered Docker workloads", () => {
+  it("adds only new names and preserves monitoring unless explicitly promoted", () => {
+    const all = prepareAdditions(original, report, [], { mode: "monitor", all: true });
+    expect(all.additions).toEqual(["extra"]);
+    expect(all.selection.names).toEqual(["saved", "extra"]);
+    const promoted = prepareAdditions(original, report, ["extra"], { mode: "manage", all: true });
+    expect(promoted.additions).toEqual(["saved"]);
+    expect(promoted.impact).toContain("extra");
+    for (const pick of [
+      {},
+      { names: ["saved"], all: true as const },
+      { names: ["missing"] },
+      { names: ["extra"] },
+    ]) {
+      expect(() =>
+        prepareAdditions(original, report, ["extra"], { mode: "manage", ...pick }),
+      ).toThrow();
+    }
+  });
   it("rejects changed pairings, sessions and inventories but ignores discovery order", () => {
     for (const next of [
       discovery({ ...owner, session: "different" }, host, report, data),

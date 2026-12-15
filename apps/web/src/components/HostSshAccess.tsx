@@ -52,6 +52,14 @@ export function HostSshAccess({
         Standard repairs cover selected workloads. Live checks can list all Docker names and read
         drive health. Host terminal also lets you approve Bash commands directly on this machine.
       </Muted>
+      {active === "terminal" && (
+        <Muted>
+          {host.ssh?.scripts
+            ? "This connector accepts reviewed scripts with optional plain text input."
+            : "For longer scripts, update the host connector under Overview → Add workloads → Manual setup and connector updates."}{" "}
+          Each command or script needs your approval in a direct chat.
+        </Muted>
+      )}
       <SelectField
         label="1. Choose a mode to prepare a host command"
         value={mode}
@@ -155,16 +163,17 @@ export function HostSshAccess({
                     disabled={busy || !host.online || !host.changes}
                     onChange={(e) => void setScope(a.slug, !!a.hostChecks, e.target.checked)}
                   />
-                  Request terminal commands
+                  Request terminal commands{host.ssh?.scripts ? " and scripts" : ""}
                 </label>
               )}
             </div>
           ))}
           <ErrorText>{failure}</ErrorText>
           <p className="text-xs">
-            Try “List containers outside monitoring and identify the Unraid disk reporting a
-            problem. Check its SMART readings without changing anything.” Some disk controllers may
-            wake a drive.
+            To add containers, ask “Show me all unmonitored containers and request my approval to
+            monitor them.” For a disk check, try “List containers outside monitoring and identify
+            the Unraid disk reporting a problem. Check its SMART readings without changing
+            anything.” Some disk controllers may wake a drive.
           </p>
         </>
       )}

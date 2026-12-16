@@ -34,6 +34,8 @@ export function workloadCommand(
   hostMode?: "checks" | "terminal" | "off",
 ) {
   const names = workloadNames(input);
+  const terminalSetup = hostMode === "terminal";
+  const enableTogether = terminalSetup && changes;
   const { platform, name, native, id, configurationCheck } = host;
   if (!host.online || !configurationCheck)
     return { error: "Wait for a live connector report before adding workloads." };
@@ -55,11 +57,11 @@ export function workloadCommand(
       !["docker", "unraid"].includes(platform) ||
       !upgrade ||
       rule !== undefined ||
-      changes ||
+      (changes && !terminalSetup) ||
       logs ||
       names.length)
   )
-    return { error: "Update the local connector separately to change SSH host access." };
+    return { error: "Use a separate host access command without names, log access or file rules." };
   if (
     rule &&
     (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(rule.target) ||
@@ -82,6 +84,11 @@ export function workloadCommand(
       error:
         "Choose a container, a short alias, an absolute .json path without spaces and up to 10 non-sensitive field names.",
     };
+  // No automatic activation of dormant file rules, launches or unattended
+  // recovery when the owner enables workload actions alongside Host terminal.
+  const actionGrant = changes
+    ? ` | select((.images|length)==0 and .diagnostics==false and ((.autoRestart // [])|length)==0${enableTogether ? " and .changes==false and ((.sshFiles // [])|length)==0" : ""}) | .changes=true`
+    : "";
   const grant =
     hostMode === "off"
       ? " | del(.sshHostMode)"
@@ -150,7 +157,7 @@ export function workloadCommand(
   jq -es --argjson names '${JSON.stringify(names)}' '
     select(length==1) | .[0] |
     select(.platform=="${platform}" and has("unraidApi")==${native} and (.targets|type=="array")) |
-    .targets += ($names - .targets) | select((.targets|length)>=${changes || logs ? 1 : 0})${logs ? " | .logViewer=true" : ""}${changes ? " | select((.images|length)==0 and .diagnostics==false and ((.autoRestart // [])|length)==0) | .changes=true" : ""}${grant}' connector.json >"$next" || stop "Check the platform, required workloads and existing permissions. Nothing changed."
+    .targets += ($names - .targets) | select((.targets|length)>=${(changes && !terminalSetup) || logs ? 1 : 0})${logs ? " | .logViewer=true" : ""}${actionGrant}${grant}' connector.json >"$next" || stop "${enableTogether ? "Review existing image, diagnostics, automatic restart and file permissions before enabling actions." : "Check the platform, required workloads and existing permissions."} Nothing changed."
   total=$(jq -er '.targets|length' "$next")
   ((total<=80)) || stop "The combined list has $total workloads including existing entries. Remove $((total-80)) from the new selections to fit the limit of 80. Nothing changed."
   ${
@@ -166,7 +173,8 @@ export function workloadCommand(
   echo "Checking $total workloads on ${name} locally. Keep this terminal open."
   problem=$(bash "$runner" "$next" --check |
     jq -ers --slurpfile c "$next" --argjson logs ${logs} '
-      select(length==1) | .[0].targets | select(type=="array" and all(.[]; (.name|type)=="string")) |
+      select(length==1) | .[0] |${terminalSetup ? ' select(.sshHostMode=="terminal" and .changes==true) |' : ""}
+      .targets | select(type=="array" and all(.[]; (.name|type)=="string")) |
       $c[0].targets as $wanted | ($wanted - map(.name)) as $missing |
       if ($missing|length)>0 then
         "The connector did not report: " + ($missing|join(", ")) + ". Check exact names and inspection access, including existing entries."
@@ -181,7 +189,7 @@ export function workloadCommand(
     (if .changes then "Approved actions cover these workloads." else "Workload actions are off." end),
     (if .logViewer then "Owner log access covers ALL configured containers. Logs may contain secrets." else empty end)' "$next"
   ${
-    changes
+    changes && !terminalSetup
       ? `printf 'Allow approved actions for ALL configured workloads? Type allow to continue  '
   IFS= read -r answer
   [[ $answer == allow ]] || stop "Cancelled. Nothing changed."`
@@ -194,9 +202,10 @@ export function workloadCommand(
       : ""
   }
   ${
-    hostMode === "terminal"
+    terminalSetup
       ? `echo 'DANGER: This gives the paired Shipmate installation command access as your SSH login. Root can read secrets or erase this server. Trust this installation and protect its key.'
-  printf 'Type TERMINAL to authorize host commands on this server  '
+  ${enableTogether ? "echo 'This also enables approved actions for ALL configured workloads. No workloads are added.'" : ""}
+  printf 'Type TERMINAL to authorize ${enableTogether ? "host commands and approved workload actions" : "host commands"} and save  '
   IFS= read -r consent
   [[ $consent == TERMINAL ]] || stop "Cancelled. Nothing changed."`
       : hostMode === "checks"
@@ -205,9 +214,13 @@ export function workloadCommand(
           ? "echo 'Remove additional SSH checks and terminal access.'"
           : ""
   }
-  printf 'Existing agent access applies to this list. Type add to save  '
+  ${
+    terminalSetup
+      ? ""
+      : `printf 'Existing agent access applies to this list. Type add to save  '
   IFS= read -r confirm
-  [[ $confirm == add ]] || stop "Cancelled. Nothing changed."
+  [[ $confirm == add ]] || stop "Cancelled. Nothing changed."`
+  }
   chmod "$mode" "$next"
   current
   ${

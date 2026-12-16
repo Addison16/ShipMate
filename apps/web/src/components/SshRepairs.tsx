@@ -169,7 +169,7 @@ export function SshRepairs({
           <p>
             <strong>Manage with approval</strong> · {managers.join(", ") || "No agents"}
           </p>
-          {!writable && (
+          {host.online && !writable && !ssh?.enabled && (
             <p>
               Open <strong>Overview → Add workloads</strong> to select containers and enable
               changes. Protected names stay locked.
@@ -268,18 +268,14 @@ export function SshRepairs({
         )}
         {ssh?.enabled && (
           <>
-            <p className="break-all">
-              <strong>{ssh.address}</strong>
-            </p>
-            <Muted>
-              Choose Overview → Add workloads → Find containers over SSH, then Save selected
-              workloads. Use the agent settings below to grant Manage access. Keep automatic
-              restarts off if you want approval every time.
-            </Muted>
-            <HostSshAccess key={host.ssh?.hostMode ?? "off"} host={host} saved={saved} />
-            {(host.ssh?.hostMode === "terminal" || host.ssh?.proxyManager) && (
-              <ProxyManager key={host.id} host={host} saved={saved} />
+            {host.online && !host.targets.length && (
+              <Muted>
+                To monitor containers, use Overview → Add workloads → Find containers over SSH.
+              </Muted>
             )}
+            <HostSshAccess key={host.ssh?.hostMode ?? "off"} host={host} saved={saved} />
+            {((host.online && host.changes && host.ssh?.hostMode === "terminal") ||
+              host.ssh?.proxyManager) && <ProxyManager key={host.id} host={host} saved={saved} />}
             {writable && <FileAccess host={host} />}
           </>
         )}

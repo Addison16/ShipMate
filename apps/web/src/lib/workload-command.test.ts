@@ -91,6 +91,41 @@ it("keeps host terminal authority separate from standard updates and live checks
   expect(make("checks")).not.toContain("Type TERMINAL");
   expect(make("terminal")).toContain("Type TERMINAL");
   expect(make("terminal")).toContain("select(.changes==true)");
+  expect(make("terminal")).not.toContain("Type add");
+  const combined = workloadCommand(enabled, "", false, true, true, undefined, "terminal").command;
+  expect(combined).toContain(".changes=true");
+  expect(combined).toContain('.sshHostMode="terminal"');
+  expect(combined).toContain("ALL configured workloads");
+  expect(combined).not.toMatch(/Type allow|Type add/);
+  for (const mode of ["checks", "off"] as const)
+    expect(
+      workloadCommand(enabled, "", false, true, true, undefined, mode).command,
+    ).toBeUndefined();
+  for (const invalid of [
+    workloadCommand(enabled, "two", false, true, true, undefined, "terminal"),
+    workloadCommand(enabled, "", true, true, true, undefined, "terminal"),
+    workloadCommand(enabled, "", false, true, false, undefined, "terminal"),
+    workloadCommand(enabled, "", false, true, true, null, "terminal"),
+    workloadCommand(
+      { ...enabled, platform: "unraid", native: true },
+      "",
+      false,
+      true,
+      true,
+      undefined,
+      "terminal",
+    ),
+    workloadCommand(
+      { ...enabled, platform: "proxmox" },
+      "",
+      false,
+      true,
+      true,
+      undefined,
+      "terminal",
+    ),
+  ])
+    expect(invalid.command).toBeUndefined();
   expect(make("off")).toContain("del(.sshHostMode)");
   expect(workloadCommand(enabled, "media", false, false, true).command).not.toContain(
     "sshHostMode",
@@ -102,6 +137,111 @@ it("keeps host terminal authority separate from standard updates and live checks
     for (const mode of ["terminal", "checks", "off"] as const)
       expect(spawnSync("bash", ["-n"], { input: make(mode) }).status).toBe(0);
 });
+it.skipIf(!available)(
+  "sets approved actions and terminal mode after a single local confirmation, including host-only installs",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "shipmate-terminal-"));
+    const file = (name: string) => join(dir, name);
+    const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+    try {
+      const runner = readFileSync(
+        new URL("../../../../deploy/hosts/shipmate-host.sh", import.meta.url),
+        "utf8",
+      ).replaceAll("/etc/", file("etc/"));
+      writeFileSync(file("curl"), `#!/bin/bash\ncp updated "\${!#}"\n`, { mode: 0o700 });
+      writeFileSync(
+        file("docker"),
+        `#!/bin/bash
+case "$1 $2" in
+  "version --format") echo 28.0.1;;
+  "container inspect") echo "/one ${"b".repeat(64)} running healthy 0 0 false";;
+esac
+`,
+        { mode: 0o700 },
+      );
+      const run = (extra: object, answer: string, script = runner, stale = false) => {
+        const current = { ...config, ...extra };
+        const body = JSON.stringify(current);
+        writeFileSync(file("shipmate-host.sh"), "# original", { mode: 0o600 });
+        writeFileSync(file("connector.json"), body, { mode: 0o600 });
+        writeFileSync(file("updated"), script);
+        const result = workloadCommand(
+          {
+            ...host,
+            configurationCheck: bind(digest(stale ? `${body} ` : body)),
+            connectorSha: digest(script),
+          },
+          "",
+          false,
+          !current.changes,
+          true,
+          undefined,
+          "terminal",
+        );
+        const run = spawnSync("bash", ["-c", result.command ?? "exit 2"], {
+          input: `${dir}\n${answer}\n`,
+          encoding: "utf8",
+          timeout: 6000,
+          env: { HOME: dir, PATH: `${dir}:/usr/bin:/bin` },
+        });
+        expect(`${result.command}${run.stdout}${run.stderr}`).not.toContain(config.token);
+        expect(readdirSync(dir).some((name) => /^\.(targets|runner)\./.test(name))).toBe(false);
+        const actual = readFileSync(file("connector.json"), "utf8");
+        const installed = readFileSync(file("shipmate-host.sh"), "utf8");
+        if (run.status === 0) {
+          expect(JSON.parse(actual)).toEqual({
+            ...current,
+            changes: true,
+            sshHostMode: "terminal",
+          });
+          expect(installed).toBe(script);
+          expect(run.stdout.match(/Type TERMINAL/g)).toHaveLength(1);
+          expect(run.stdout).not.toMatch(/Type allow|Type add/);
+        } else {
+          expect(actual).toBe(body);
+          expect(installed).toBe("# original");
+        }
+        return run;
+      };
+      for (const input of [
+        {},
+        { sshHostMode: "terminal" },
+        { targets: [] },
+        { changes: true, sshHostMode: "checks" },
+      ]) {
+        const success = run(input, "TERMINAL");
+        expect(success.status, success.stderr).toBe(0);
+      }
+      for (const wrong of ["add", "allow", "no", ""]) {
+        const result = run({}, wrong);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("Cancelled");
+      }
+      for (const dormant of [
+        { images: ["nginx:1.27"] },
+        { autoRestart: ["one"] },
+        { diagnostics: true },
+        { sshFiles: [{ file: "cfg" }] },
+      ]) {
+        const blocked = run(dormant, "TERMINAL");
+        expect(blocked.status).toBe(1);
+        expect(blocked.stdout).not.toContain("Type TERMINAL");
+      }
+      expect(run({}, "TERMINAL", runner, true).status).toBe(1);
+      const incomplete = run(
+        {},
+        "TERMINAL",
+        `echo '{"targets":[{"name":"one"}],"changes":false,"sshHostMode":"terminal"}'`,
+      );
+      expect(incomplete.status).toBe(1);
+      expect(incomplete.stdout).not.toContain("Type TERMINAL");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  15000,
+);
+
 it.skipIf(!available)(
   "adds only checked names, preserves private settings and restarts the wizard runner once",
   () => {

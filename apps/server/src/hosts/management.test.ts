@@ -465,7 +465,22 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       expect((await api("PUT", scopes, both, admin)).statusCode).toBe(403);
       expect((await api("PUT", scopes, both)).statusCode).toBe(409);
       const advanced = { ...report, sshHostMode: "terminal" as const };
+      await poll({ ...advanced, changes: false });
+      expect(await tools()?.status({ host: "tower" })).toMatchObject([
+        {
+          sshAccess: { terminal: false },
+          sshTerminalHint: expect.stringContaining("Copy combined setup command"),
+        },
+      ]);
+      const blockedTerminal = await api("PUT", scopes, both);
+      expect(blockedTerminal.statusCode).toBe(409);
+      expect(blockedTerminal.body).toContain("Type TERMINAL once");
       await poll(advanced);
+      expect(await tools()?.status({ host: "tower" })).toMatchObject([
+        {
+          sshTerminalHint: expect.stringContaining("already allows Host terminal"),
+        },
+      ]);
       await grant("inspect");
       expect((await api("PUT", scopes, both)).statusCode).toBe(409);
       await grant("manage");
@@ -475,6 +490,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
       expect(await terminalOnly.status({ host: "tower" })).toMatchObject([
         {
           sshAccess: { checks: false, terminal: true },
+          sshTerminalHint: undefined,
           sshChecksHint: expect.stringContaining("Automatic Docker and disk checks"),
           liveChecks: undefined,
         },
@@ -749,6 +765,7 @@ describe.skipIf(!TEST_DATABASE_URL)("managed servers in a real chat", () => {
         {
           sshAccess: { checks: false, terminal: false },
           sshChecksHint: expect.stringContaining("connector configuration changed"),
+          sshTerminalHint: expect.stringContaining("connector configuration changed"),
           liveChecks: undefined,
         },
       ]);

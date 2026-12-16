@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Set up [Host terminal](docs/server-management.md#ssh-host-access) and approved workload actions together with one local confirmation. The SSH screen distinguishes missing reports, incomplete setup and active terminal access.
+
 - In an owner chat, follow a read-only investigation with a separately approved repair. Connect [Nginx Proxy Manager](docs/server-management.md#change-a-proxy-destination) for single-domain destination changes with port and SSL verification.
 
 - Customize the mobile bottom bar, keep it visible inside chats and swipe from the left to open navigation.

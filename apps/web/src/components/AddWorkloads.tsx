@@ -6,14 +6,23 @@ import { NavIcon } from "./icons.js";
 import { SshWorkloads } from "./SshWorkloads.js";
 import { Button, ErrorText, TextAreaField } from "./ui.js";
 
-export function CopyCommand({ command, label }: { command: string; label: string }) {
+export function CopyCommand({
+  command,
+  label,
+  primary = false,
+}: {
+  command: string;
+  label: string;
+  primary?: boolean;
+}) {
   const [copied, setCopied] = useState("");
   const [failed, setFailed] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
-        size="sm"
-        variant={label === "Copy update command" ? "primary" : "secondary"}
+        size={primary ? "md" : "sm"}
+        className={primary ? "min-h-11" : undefined}
+        variant={primary ? "primary" : "secondary"}
         onClick={() =>
           void copyText(command).then(
             () => {
@@ -252,7 +261,7 @@ function Editor({ host, saved }: Props) {
               !host.configurationCheck) && <ErrorText>{error}</ErrorText>}
           {command && (
             <>
-              <CopyCommand command={command} label="Copy update command" />
+              <CopyCommand primary command={command} label="Copy update command" />
               <p>
                 Paste in Bash. If the check lists missing workloads, verify their names and access
                 on the host. Review the full list and type <strong>add</strong> to save. Wizard

@@ -8,6 +8,7 @@ import { JournalRows } from "../components/ServerJournal.js";
 import { ServerMonitoring } from "../components/ServerMonitoring.js";
 import { Doctor } from "../components/ServerOverview.js";
 import { ServerScope, WorkloadSelection } from "../components/ServerScope.js";
+import { SshRepairs } from "../components/SshRepairs.js";
 import { ServersPage } from "./Servers.js";
 
 let hosts: ServerDetail[] = [];
@@ -65,6 +66,47 @@ function render(...list: ServerDetail[]) {
 }
 
 describe("Servers dashboard", () => {
+  it("distinguishes a missing report, a terminal without actions and a ready connector", () => {
+    const access = (state: Partial<ServerDetail>) =>
+      renderToStaticMarkup(
+        <SshRepairs
+          host={{
+            ...host,
+            id: "aabbaa11-1234-5678-1234-000000000000",
+            configurationCheck: "b".repeat(64),
+            connectorSha: "a".repeat(64),
+            ssh: {
+              enabled: true,
+              publicKey: "test",
+              address: "root@tower:22",
+              hostMode: "terminal",
+              scripts: true,
+            },
+            ...state,
+          }}
+          saved={() => {}}
+        />,
+      );
+    const waiting = access({ online: false, changes: false });
+    expect(waiting).toContain("Waiting for host report");
+    expect(waiting).not.toMatch(
+      /actions are off|setup incomplete|Copy combined setup|Request terminal commands|enable changes/,
+    );
+    const partial = access({ changes: false });
+    expect(partial).toContain("Terminal setup incomplete");
+    expect(partial).toContain("Copy combined setup command");
+    expect(partial).toContain("Type TERMINAL");
+    expect(partial).not.toMatch(
+      /Type add|Type allow|Request terminal commands|Nginx Proxy Manager/,
+    );
+    const ready = access({});
+    expect(ready).toContain("Host terminal enabled");
+    expect(ready).toContain("Request terminal commands");
+    expect(ready).toContain("Nginx Proxy Manager");
+    expect(ready).not.toContain("Copy combined setup command");
+    const granted = access({ agents: host.agents.map((a) => ({ ...a, hostTerminal: true })) });
+    expect(granted).toContain("Can request commands · Server specialist");
+  });
   it("shows monitoring guidance and distinguishes fresh measurements from stale data", () => {
     const renderMonitoring = (fresh: boolean) => {
       const h: ServerDetail = {

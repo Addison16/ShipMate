@@ -443,11 +443,14 @@ export function ServerInstructions({ platform = "unraid", native }: Props) {
         [
           "Live SSH checks and host commands",
           <>
-            After connecting SSH, open <strong>Access → SSH host access</strong>. Choose Live checks
-            for Docker names and disk health or Host terminal for individual Bash commands. Run the
-            host access command as the original installer and review the warning. Select each
-            managing agent separately after the next report. Only approve commands you understand.
-            Root can change protected workloads and all server files.
+            In <strong>Access → SSH repairs → SSH host access</strong>, wait for a fresh report.
+            Choose Live checks for Docker names and disk health. For Bash, choose Host terminal. If
+            workload actions are off, <strong>Copy combined setup command</strong> includes approved
+            actions for every configured workload. Review the list and the privileges on the host as
+            the original installer. Type <code>TERMINAL</code> once to save. After the next report,
+            enable requests for your agent. If Host terminal is already enabled, skip straight to
+            that agent. Root can change protected workloads and all server files. Review each
+            request before approving.
           </>,
         ],
         [

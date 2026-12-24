@@ -18,7 +18,7 @@ describe("format", () => {
     expect(dollarsToCents("abc")).toBeUndefined();
     expect(dollarsToCents("-1")).toBeUndefined();
   });
-  it("uses the UTC month", () => {
-    expect(currentMonth(new Date("2026-01-31T23:30:00-05:00"))).toBe("2026-02");
+  it("uses the month on this device", () => {
+    expect(currentMonth(new Date(2026, 0, 31, 23, 30))).toBe("2026-01");
   });
 });

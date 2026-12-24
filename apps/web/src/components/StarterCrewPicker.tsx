@@ -15,7 +15,7 @@ import { Badge, Button, cx, ErrorText, Loading, Muted } from "./ui.js";
  */
 export function StarterCrewPicker({
   onDone,
-  doneLabel = "Add to the crew",
+  doneLabel = "Add them",
   skipLabel,
   onSkip,
   use,
@@ -84,7 +84,7 @@ export function StarterCrewPicker({
     <div className="space-y-4">
       <ErrorText>{starters.error}</ErrorText>
       {starters.loading && !starters.data && <Loading />}
-      {starters.data && list.length === 0 && <Muted>No starter crew in this install.</Muted>}
+      {starters.data && list.length === 0 && <Muted>No starters in this install.</Muted>}
       <ul className="space-y-2">{suggested.map(row)}</ul>
       {others.length > 0 && (
         <div>
@@ -115,11 +115,7 @@ export function StarterCrewPicker({
           disabled={busy || picked.size === 0}
           onClick={() => void install()}
         >
-          {busy
-            ? "Bringing them aboard…"
-            : picked.size
-              ? `${doneLabel} (${picked.size})`
-              : doneLabel}
+          {busy ? "Adding them…" : picked.size ? `${doneLabel} (${picked.size})` : doneLabel}
         </Button>
         {onSkip && (
           <Button variant="ghost" disabled={busy} onClick={onSkip}>
@@ -168,7 +164,7 @@ function StarterRow({
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-semibold">{starter.name}</span>
-            {starter.installed && <Badge tone="ok">aboard</Badge>}
+            {starter.installed && <Badge tone="ok">added</Badge>}
           </span>
           <span className="mt-0.5 block text-sm text-slate-600 dark:text-slate-300">
             {starter.blurb}

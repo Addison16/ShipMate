@@ -432,4 +432,51 @@ describe.skipIf(!db)("Shipmate phase 4: cost ceilings and the cost page", () => 
     }>;
     expect(back.map((c) => c.slug)).toContain("rigger");
   });
+
+  it("counts months and days in the household's time zone", async () => {
+    // Late evening in Chicago is already the next day, and here the next month, in UTC.
+    const calls = {
+      "2025-03-01T04:00:00Z": 1, // Feb 28, 10 PM
+      "2025-03-09T05:30:00Z": 2, // Mar 8, 11:30 PM
+      "2025-03-10T04:30:00Z": 4, // Mar 9, 11:30 PM: the clocks had moved ahead
+      "2025-04-01T04:59:00Z": 8, // Mar 31, 11:59 PM
+    };
+    for (const [at, costMicroUsd] of Object.entries(calls)) {
+      await spend({ userId: memberId, costMicroUsd, at: new Date(at) });
+    }
+    const spent = async (month: string) => {
+      const u = (await api("GET", `/api/usage?month=${month}`, undefined, memberCookie)).json();
+      return {
+        zone: u.timeZone,
+        days: u.daily.length,
+        on: Object.fromEntries(
+          u.daily
+            .filter((d: { calls: number }) => d.calls)
+            .map((d: { date: string; costMicroUsd: number }) => [d.date, d.costMicroUsd]),
+        ),
+      };
+    };
+    expect((await spent("2025-03")).on).toEqual({
+      "2025-03-01": 1,
+      "2025-03-09": 2,
+      "2025-03-10": 4,
+    });
+    // The owner's own zone stands in for the household's.
+    await api("PUT", "/api/profile", { timezone: "America/Chicago" });
+    expect(await spent("2025-02")).toEqual({
+      zone: "America/Chicago",
+      days: 28,
+      on: { "2025-02-28": 1 },
+    });
+    expect(await spent("2025-03")).toEqual({
+      zone: "America/Chicago",
+      days: 31,
+      on: { "2025-03-08": 2, "2025-03-09": 4, "2025-03-31": 8 },
+    });
+    // Caps start over with the same month.
+    const usage = t.app.services.usage;
+    expect(await usage.monthSpend(memberId, new Date("2025-04-01T04:30:00Z"))).toBe(14);
+    expect(await usage.monthSpend(memberId, new Date("2025-04-01T05:30:00Z"))).toBe(0);
+    await api("PUT", "/api/profile", { timezone: "" });
+  });
 });

@@ -154,7 +154,7 @@ export function PushSettings({ heading = true }: { heading?: boolean }) {
     <Card>
       {heading && <h2 className="mb-1 font-semibold">Notifications</h2>}
       <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
-        Get a ping on your phone or desktop when the crew needs you, even with Shipmate closed.
+        Get a ping on your phone or desktop when something needs you, even with Shipmate closed.
       </p>
       <ErrorText>{status.error}</ErrorText>
 

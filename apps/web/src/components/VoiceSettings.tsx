@@ -6,6 +6,7 @@ import type {
 } from "@shipmate/core";
 import { type FormEvent, useEffect, useState } from "react";
 import { errorMessage } from "../api.js";
+import { useThemeText } from "../appearance.js";
 import { useUser } from "../auth.js";
 import { useResource } from "../lib/useResource.js";
 import { voiceApi } from "../lib/voice.js";
@@ -54,7 +55,7 @@ export function VoiceSettings() {
         <h2 className="mb-1 font-semibold">Voice</h2>
         <Muted>
           {status?.stt === "off"
-            ? "Talking to the crew is not set up on this instance yet; the owner can turn it on here."
+            ? "Voice is not set up on this instance yet; the owner can turn it on here."
             : "Tap the mic next to the message box to talk, and the speaker on a reply to hear it. Hands-free mode reads replies aloud as they arrive."}
         </Muted>
       </Card>
@@ -64,6 +65,7 @@ export function VoiceSettings() {
 }
 
 function VoiceSettingsForm() {
+  const t = useThemeText();
   const settings = useResource(() => voiceApi.settings());
   const providers = useResource(() => voiceApi.providers().then((r) => r.providers));
   const [stt, setStt] = useState<Side<SpeechToTextSource> | null>(null);
@@ -120,7 +122,11 @@ function VoiceSettingsForm() {
   function tryVoice() {
     speaker.unlock();
     const mode = settings.data?.tts.source === "browser" ? "browser" : "server";
-    void speaker.speak("voice-test", "Ahoy! This is how the crew sounds on this device.", mode);
+    void speaker.speak(
+      "voice-test",
+      t("Hello! This is how crew members sound on this device."),
+      mode,
+    );
   }
 
   const options = providers.data ?? [];
@@ -129,8 +135,8 @@ function VoiceSettingsForm() {
     <Card>
       <h2 className="mb-1 font-semibold">Voice</h2>
       <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
-        Talk to the crew with the mic next to the message box and hear replies read aloud. Use a
-        provider you already set up, or a speech server of your own (see the optional{" "}
+        {t("Talk to crew members with the mic")} next to the message box and hear replies read
+        aloud. Use a provider you already set up, or a speech server of your own (see the optional{" "}
         <code>voice</code> service in docker-compose). Save, then try it.
       </p>
       <ErrorText>{settings.error ?? providers.error}</ErrorText>
@@ -176,7 +182,7 @@ function VoiceSettingsForm() {
 
           <fieldset className="space-y-3">
             <legend className="mb-1 text-sm font-semibold">
-              Text to speech (the crew's voice)
+              Text to speech (the voice you hear)
             </legend>
             <SelectField
               label="Speak with"

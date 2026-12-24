@@ -1,7 +1,12 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { useThemeText } from "../appearance.js";
 import { useUser } from "../auth.js";
-import { SETTINGS_GROUPS, visibleSections } from "../lib/nav.js";
+import {
+  SETTINGS_GROUPS,
+  type SettingsSection,
+  settingsEntries,
+  settingsTabs,
+} from "../lib/nav.js";
 import { href } from "../router.js";
 import { NavIcon } from "./icons.js";
 import { cx, focusRing } from "./ui.js";
@@ -21,7 +26,8 @@ export function SettingsLayout({
 }) {
   const user = useUser();
   const t = useThemeText();
-  const sections = visibleSections(user);
+  const entries = settingsEntries(user);
+  const tabs = settingsTabs(user, current);
   return (
     <div className="flex min-h-full">
       <nav
@@ -39,7 +45,7 @@ export function SettingsLayout({
         </a>
         <div className="space-y-4">
           {SETTINGS_GROUPS.map((group) => {
-            const items = sections.filter((s) => s.group === group);
+            const items = entries.filter((s) => s.group === group);
             if (items.length === 0) return null;
             return (
               <div key={group}>
@@ -48,7 +54,7 @@ export function SettingsLayout({
                 </p>
                 <ul className="space-y-0.5">
                   {items.map((s) => {
-                    const active = s.id === current;
+                    const active = s.sections.includes(current);
                     return (
                       <li key={s.id}>
                         <a
@@ -72,7 +78,7 @@ export function SettingsLayout({
                             <NavIcon name={s.icon} size={16} />
                           </span>
                           {t(s.label)}
-                          {s.id === "health" && updateAvailable && (
+                          {s.sections.includes("health") && updateAvailable && (
                             <span className="ml-auto rounded-full bg-accent-100 px-2 py-0.5 text-xs font-medium text-accent-800 dark:bg-accent-500/20 dark:text-accent-200">
                               New
                             </span>
@@ -100,10 +106,45 @@ export function SettingsLayout({
             Settings
           </a>
         </div>
+        {tabs.length > 0 && <SettingsTabs tabs={tabs} current={current} />}
         <div key={current} className="animate-page-in">
           {children}
         </div>
       </div>
     </div>
+  );
+}
+
+/** The neighbours under the same Settings entry; the row scrolls sideways on a phone. */
+function SettingsTabs({ tabs, current }: { tabs: SettingsSection[]; current: string }) {
+  const t = useThemeText();
+  const active = useRef<HTMLAnchorElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: bring the tab in view when it changes
+  useEffect(() => {
+    active.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [current]);
+  return (
+    <nav
+      aria-label="Related settings"
+      className="mt-3 -mb-1 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:mb-0 sm:px-6"
+    >
+      {tabs.map((s) => (
+        <a
+          key={s.id}
+          ref={s.id === current ? active : undefined}
+          href={href(s.path)}
+          aria-current={s.id === current ? "page" : undefined}
+          className={cx(
+            "inline-flex min-h-9 shrink-0 items-center rounded-full border px-3.5 text-sm font-medium",
+            focusRing,
+            s.id === current
+              ? "border-accent-600 bg-accent-50 text-accent-800 dark:border-accent-500 dark:bg-accent-500/15 dark:text-accent-100"
+              : "border-slate-200 bg-white text-slate-700 hover:border-accent-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
+          )}
+        >
+          {t(s.label)}
+        </a>
+      ))}
+    </nav>
   );
 }

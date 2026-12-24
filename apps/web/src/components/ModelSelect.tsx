@@ -216,7 +216,7 @@ export function CrewModelSelect({
             ? "Runs on your Claude subscription through Claude Code."
             : running !== "pi"
               ? `Runs on ${engineName(running)}. Not available in Shipyard projects.`
-              : "Crew default follows the model picked in Settings → General. Pick a provider and model to give this crew member its own.",
+              : "Crew default follows the model picked in Settings → Models and cost. Pick a provider and model to give this crew member its own.",
         )}
       />
       <ErrorText>{error}</ErrorText>

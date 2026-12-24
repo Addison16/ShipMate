@@ -5,7 +5,6 @@ import { z } from "zod";
 import { HttpError, requireRole } from "../auth.js";
 import { MAX_APP_SIZE_MB } from "../services/published-apps.js";
 import { MAX_TASKS_AT_ONCE } from "../services/tasks.js";
-import { currentMonth } from "../services/usage.js";
 import type { Services } from "../services.js";
 
 const UsageQuery = z.object({
@@ -18,17 +17,17 @@ const UsageQuery = z.object({
 
 export async function usageRoutes(app: FastifyInstance, s: Services) {
   /** Members see their own usage; scope=all (everyone's) needs admin or owner. */
-  const parse = (req: FastifyRequest) => {
+  const parse = async (req: FastifyRequest) => {
     const q = UsageQuery.parse(req.query);
     if (q.scope === "all") requireRole(req.user, "admin");
     return {
-      month: q.month ?? currentMonth(),
+      month: q.month ?? (await s.usage.currentMonth()),
       userId: q.scope === "me" ? req.user.id : undefined,
     };
   };
 
   app.get("/api/usage", async (req) => {
-    const { month, userId } = parse(req);
+    const { month, userId } = await parse(req);
     return s.usage.summary(month, {
       ...(userId ? { userId } : {}),
       crewCapUsd: (slug) => {
@@ -42,7 +41,7 @@ export async function usageRoutes(app: FastifyInstance, s: Services) {
   });
 
   app.get("/api/usage/export", async (req, reply) => {
-    const { month, userId } = parse(req);
+    const { month, userId } = await parse(req);
     const csv = await s.usage.exportCsv(month, userId);
     return reply
       .header("content-type", "text/csv; charset=utf-8")

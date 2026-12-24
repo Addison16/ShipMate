@@ -66,7 +66,7 @@ You can skip the model step in the wizard and return to it under **Settings → 
    example `http://host.docker.internal:1234/v1`. Replace the port with the one your server uses.
 2. For a custom provider, enter an API key if required and select **Add provider**.
    Use **Probe models** or enter the exact model IDs, one per line, then **Save models**.
-3. In **Settings → General**, choose the default model and save. An agent with its own
+3. In **Settings → Models and cost → Default and local models**, choose the default model and save. An agent with its own
    explicit model keeps using that choice. Change it on the agent's **Settings** tab.
 4. Try a short text reply, then ask it to create a list. If the first works and the second
    fails, check tool support and the agent's permissions.

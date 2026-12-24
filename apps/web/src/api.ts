@@ -363,11 +363,18 @@ export const api = {
       decision,
       ...(answer !== undefined ? { answer } : {}),
     }),
-  audit: (q: { crew?: string; user?: string; before?: string; limit?: number }) => {
+  audit: (q: {
+    crew?: string;
+    user?: string;
+    before?: string;
+    lookups?: "show" | "hide";
+    limit?: number;
+  }) => {
     const params = new URLSearchParams();
     if (q.crew) params.set("crew", q.crew);
     if (q.user) params.set("user", q.user);
     if (q.before) params.set("before", q.before);
+    if (q.lookups) params.set("lookups", q.lookups);
     if (q.limit) params.set("limit", String(q.limit));
     const qs = params.toString();
     return request<{ events: AuditEventDto[] }>("GET", `/api/audit${qs ? `?${qs}` : ""}`);

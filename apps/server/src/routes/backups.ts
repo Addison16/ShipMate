@@ -1,10 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { HttpError, requireRole } from "../auth.js";
+import { isTimeZone } from "../services/starters.js";
 import type { Services } from "../services.js";
 
 const Settings = z.object({
-  hourUtc: z.number().int().min(0).max(23).nullable().optional(),
+  hour: z.number().int().min(0).max(23).nullable().optional(),
+  timezone: z.string().max(64).refine(isTimeZone, "not a known time zone").optional(),
   keep: z.number().int().min(1).max(365).optional(),
 });
 

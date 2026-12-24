@@ -19,7 +19,37 @@ export interface Destination {
 
 export interface SettingsSection extends Destination {
   group: SettingsGroup;
+  /** The entry it is listed under; sections sharing one are tabs of each other. */
+  under?: SettingsHub;
 }
+
+export type SettingsHub = "look" | "chat" | "connections" | "models" | "people" | "care";
+
+/** What the Settings list shows for sections that belong together. */
+export const SETTINGS_HUBS: Record<SettingsHub, Pick<Destination, "label" | "hint" | "icon">> = {
+  look: { label: "Appearance", hint: "Colors, theme and the phone's bottom bar", icon: "palette" },
+  chat: { label: "Chat", hint: "Tool calls, saved prompts and shared apps", icon: "bridge" },
+  connections: {
+    label: "Connected apps",
+    hint: "Discord, Telegram, Slack, shortcuts and imported chats",
+    icon: "bridges",
+  },
+  models: {
+    label: "Models and cost",
+    hint: "Providers, the default model, spending and limits",
+    icon: "providers",
+  },
+  people: {
+    label: "People and sign-in",
+    hint: "Invites, roles, caps, single sign-on",
+    icon: "users",
+  },
+  care: {
+    label: "Health and logs",
+    hint: "Updates, status, history and the server's terminal",
+    icon: "health",
+  },
+};
 
 export type SettingsGroup = "You" | "Crew and tools" | "AI and cost" | "This Shipmate";
 
@@ -163,6 +193,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "appearance",
     path: "/settings/appearance",
     group: "You",
+    under: "look",
     label: "Appearance",
     hint: "Light or dark mode and color theme",
     icon: "palette",
@@ -173,6 +204,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "navigation",
     path: "/settings/navigation",
     group: "You",
+    under: "look",
     label: "Mobile navigation",
     hint: "Choose bottom bar shortcuts and swipe to open the menu",
     icon: "menu",
@@ -193,6 +225,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "chat",
     path: "/settings/chat",
     group: "You",
+    under: "chat",
     label: "Chat and apps",
     hint: "Tool calls, background apps and shared links",
     icon: "bridge",
@@ -214,6 +247,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "prompts",
     path: "/prompts",
     group: "You",
+    under: "chat",
     label: "Saved prompts",
     hint: "Messages you send often, one tap away",
     icon: "sparkle",
@@ -224,6 +258,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "shared-apps",
     path: "/shared-apps",
     group: "You",
+    under: "chat",
     label: "Shared apps",
     hint: "Apps from your chats with their own link",
     icon: "share",
@@ -231,31 +266,11 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ["app", "game", "host", "publish", "link", "website", "share", "deploy"],
   },
   {
-    id: "import",
-    path: "/import",
-    group: "You",
-    label: "Import chats",
-    hint: "Bring your chats over from ChatGPT or Claude",
-    icon: "download",
-    access: "all",
-    keywords: ["chatgpt", "claude", "export", "history", "move", "migrate", "transfer"],
-  },
-  {
-    id: "keys",
-    path: "/keys",
-    group: "You",
-    label: "Other apps",
-    hint: "Keys for Siri Shortcuts, Home Assistant and scripts",
-    icon: "key",
-    access: "all",
-    keywords: ["token", "siri", "shortcut", "home assistant", "script", "curl", "webhook"],
-  },
-  {
     id: "skills",
     path: "/skills",
     group: "Crew and tools",
     label: "Skills",
-    hint: "Know-how the crew can pick up",
+    hint: "Know-how crew members can pick up",
     icon: "skills",
     access: "all",
     keywords: ["instructions", "playbook", "abilities"],
@@ -275,7 +290,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     path: "/mcp",
     group: "Crew and tools",
     label: "MCP servers",
-    hint: "Extra tools the crew can use",
+    hint: "Extra tools crew members can use",
     icon: "mcp",
     access: "all",
     keywords: ["tools", "integrations", "plugins", "catalog", "connectors"],
@@ -284,6 +299,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "bridges",
     path: "/bridges",
     group: "Crew and tools",
+    under: "connections",
     label: "Chat apps",
     hint: "Discord, Telegram and Slack",
     icon: "bridges",
@@ -291,9 +307,32 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ["discord", "telegram", "slack", "chat bridges", "webhook", "bot token"],
   },
   {
+    id: "keys",
+    path: "/keys",
+    group: "Crew and tools",
+    under: "connections",
+    label: "Other apps",
+    hint: "Keys for Siri Shortcuts, Home Assistant and scripts",
+    icon: "key",
+    access: "all",
+    keywords: ["token", "siri", "shortcut", "home assistant", "script", "curl", "webhook"],
+  },
+  {
+    id: "import",
+    path: "/import",
+    group: "Crew and tools",
+    under: "connections",
+    label: "Import chats",
+    hint: "Bring your chats over from ChatGPT or Claude",
+    icon: "download",
+    access: "all",
+    keywords: ["chatgpt", "claude", "export", "history", "move", "migrate", "transfer"],
+  },
+  {
     id: "providers",
     path: "/providers",
     group: "AI and cost",
+    under: "models",
     label: "Models and providers",
     hint: "API keys, subscriptions and local models",
     icon: "providers",
@@ -312,9 +351,21 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: "models",
+    path: "/settings/models",
+    group: "AI and cost",
+    under: "models",
+    label: "Default and local models",
+    hint: "The model agents start with, backups and local reasoning",
+    icon: "providers",
+    access: "all",
+    keywords: ["default model", "backup model", "fallback", "reasoning", "reviewer", "instance"],
+  },
+  {
     id: "openrouter",
     path: "/openrouter",
     group: "AI and cost",
+    under: "models",
     label: "OpenRouter",
     hint: "Balance, spending limit and models",
     icon: "cost",
@@ -325,6 +376,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "usage",
     path: "/usage",
     group: "AI and cost",
+    under: "models",
     label: "Cost and usage",
     hint: "Spending and tokens by person and bot",
     icon: "cost",
@@ -336,7 +388,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     path: "/settings/general",
     group: "This Shipmate",
     label: "General",
-    hint: "Captain name, default model, web search and setup guide",
+    hint: "Coordinator name, web search and setup guide",
     icon: "general",
     access: "all",
     keywords: [
@@ -380,7 +432,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     path: "/settings/sandbox",
     group: "This Shipmate",
     label: "Shipyard sandbox",
-    hint: "Where the crew's code runs",
+    hint: "Where crew members' code runs",
     icon: "sandbox",
     access: "owner",
     keywords: [
@@ -399,6 +451,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "users",
     path: "/users",
     group: "This Shipmate",
+    under: "people",
     label: "Users",
     hint: "Invite people, roles and spending caps",
     icon: "users",
@@ -409,6 +462,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "sign-in",
     path: "/settings/sign-in",
     group: "This Shipmate",
+    under: "people",
     label: "Single sign-on",
     hint: "Sign in with an OpenID Connect provider",
     icon: "key",
@@ -426,19 +480,21 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ["backup", "restore", "export", "nightly", "download"],
   },
   {
-    id: "terminal",
-    path: "/settings/terminal",
+    id: "health",
+    path: "/health",
     group: "This Shipmate",
-    label: "Terminal",
-    hint: "Run commands on the server",
-    icon: "terminal",
-    access: "owner",
-    keywords: ["shell", "console", "command", "docker exec", "bash", "ssh", "login"],
+    under: "care",
+    label: "Health and updates",
+    hint: "Status checks and one-click updates",
+    icon: "health",
+    access: "admin",
+    keywords: ["status", "update", "upgrade", "version", "diagnostics", "web address"],
   },
   {
     id: "logs",
     path: "/settings/logs",
     group: "This Shipmate",
+    under: "care",
     label: "Logs",
     hint: "Restarts, errors and the server log",
     icon: "terminal",
@@ -449,6 +505,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "audit",
     path: "/audit",
     group: "This Shipmate",
+    under: "care",
     label: "Audit log",
     hint: "Who did what, and when",
     icon: "audit",
@@ -456,14 +513,15 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ["history", "activity", "log", "events"],
   },
   {
-    id: "health",
-    path: "/health",
+    id: "terminal",
+    path: "/settings/terminal",
     group: "This Shipmate",
-    label: "Health and updates",
-    hint: "Status checks and one-click updates",
-    icon: "health",
-    access: "admin",
-    keywords: ["status", "update", "upgrade", "version", "diagnostics", "web address"],
+    under: "care",
+    label: "Terminal",
+    hint: "Run commands on the server",
+    icon: "terminal",
+    access: "owner",
+    keywords: ["shell", "console", "command", "docker exec", "bash", "ssh", "login"],
   },
 ];
 
@@ -482,6 +540,33 @@ export function canSee(user: Pick<UserDto, "role">, access: Access): boolean {
 
 export function visibleSections(user: Pick<UserDto, "role">): SettingsSection[] {
   return SETTINGS_SECTIONS.filter((s) => canSee(user, s.access));
+}
+
+/** One line of the Settings list: a section, or several behind one entry. */
+export interface SettingsEntry extends SettingsSection {
+  sections: string[];
+}
+
+/** What this person's Settings list shows, with related sections folded into one entry. */
+export function settingsEntries(user: Pick<UserDto, "role">): SettingsEntry[] {
+  const entries: SettingsEntry[] = [];
+  const all = visibleSections(user);
+  for (const section of all) {
+    const together = section.under ? all.filter((s) => s.under === section.under) : [section];
+    if (together[0] !== section) continue;
+    // Someone who can open only one of them sees it under its own name.
+    const hub = section.under && together.length > 1 ? SETTINGS_HUBS[section.under] : {};
+    entries.push({ ...section, ...hub, sections: together.map((s) => s.id) });
+  }
+  return entries;
+}
+
+/** The tabs a settings screen shows: itself and the sections it shares an entry with. */
+export function settingsTabs(user: Pick<UserDto, "role">, id: string): SettingsSection[] {
+  const all = visibleSections(user);
+  const hub = all.find((s) => s.id === id)?.under;
+  const tabs = hub ? all.filter((s) => s.under === hub) : [];
+  return tabs.length > 1 ? tabs : [];
 }
 
 /** Older top-level paths that now live under Settings, and the section each one belongs to. */

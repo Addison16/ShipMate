@@ -88,20 +88,27 @@ describe.skipIf(!db)("Shipmate phase 4: backups", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       backups: [],
-      settings: { hourUtc: 3, keep: 7, dir: join(dataDir, "backups") },
+      settings: { hour: 3, timezone: "UTC", keep: 7, dir: join(dataDir, "backups") },
     });
     expect(t.app.services.backups.nextRun()?.getUTCHours()).toBe(3);
   });
 
   it("updates the schedule and validates it", async () => {
-    const res = await api("PUT", "/api/backups/settings", { hourUtc: 5, keep: 2 });
-    expect(res.json().settings).toMatchObject({ hourUtc: 5, keep: 2 });
-    expect(t.app.services.backups.nextRun()?.getUTCHours()).toBe(5);
-    expect((await api("PUT", "/api/backups/settings", { hourUtc: 24 })).statusCode).toBe(400);
+    const res = await api("PUT", "/api/backups/settings", {
+      hour: 5,
+      timezone: "America/Chicago",
+      keep: 2,
+    });
+    expect(res.json().settings).toMatchObject({ hour: 5, timezone: "America/Chicago", keep: 2 });
+    expect(t.app.services.backups.nextRun()?.getUTCHours()).toBeOneOf([10, 11]);
+    expect((await api("PUT", "/api/backups/settings", { hour: 24 })).statusCode).toBe(400);
     expect((await api("PUT", "/api/backups/settings", { keep: 0 })).statusCode).toBe(400);
-    await api("PUT", "/api/backups/settings", { hourUtc: null });
+    expect(
+      (await api("PUT", "/api/backups/settings", { timezone: "Mars/Olympus" })).statusCode,
+    ).toBe(400);
+    await api("PUT", "/api/backups/settings", { hour: null });
     expect(t.app.services.backups.nextRun()).toBeNull();
-    expect((await api("GET", "/api/backups")).json().settings.hourUtc).toBeNull();
+    expect((await api("GET", "/api/backups")).json().settings.hour).toBeNull();
   });
 
   it("backs up now, downloads, deletes, and rejects unsafe names", async () => {

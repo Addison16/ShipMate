@@ -28,6 +28,7 @@ function blocked(id: PetImageSource, d: PetSettingsDto): string | null {
 
 /** Settings → Photos and voice: where pet pictures and `make_picture` pictures come from. */
 export function PetSettings() {
+  const t = useThemeText();
   const owner = useUser().role === "owner";
   const words = useThemeWords();
   if (!owner) {
@@ -35,8 +36,8 @@ export function PetSettings() {
       <Card>
         <h2 className="mb-1 font-semibold">Pictures and pets</h2>
         <Muted>
-          Ask {words.captain} for a pet, or ask anyone on the crew for a picture. The owner picks
-          where pictures come from here.
+          Ask {words.captain} for a pet, or ask {t("any crew member")} for a picture. The owner
+          picks where pictures come from here.
         </Muted>
       </Card>
     );
@@ -93,8 +94,7 @@ function PetSettingsForm({ captain }: { captain: string }) {
     <Card>
       <h2 className="mb-1 font-semibold">Pictures and pets</h2>
       <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
-        Makes pets and any picture you ask the crew for. If a pet picture fails, {captain} draws it
-        instead.
+        Makes pets and any picture you ask for. If a pet picture fails, {captain} draws it instead.
       </p>
       <ErrorText>{settings.error}</ErrorText>
       {d && (

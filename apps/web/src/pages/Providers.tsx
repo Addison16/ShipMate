@@ -8,6 +8,7 @@ import type {
 } from "@shipmate/core";
 import { type FormEvent, useCallback, useState } from "react";
 import { api, errorMessage } from "../api.js";
+import { useThemeText } from "../appearance.js";
 import { isAdmin, useUser } from "../auth.js";
 import { ChatGptCard } from "../components/ChatGptCard.js";
 import { ClaudeCliCard } from "../components/ClaudeCliCard.js";
@@ -55,6 +56,7 @@ function parseModels(text: string): string[] {
 }
 
 export function ProvidersPage() {
+  const t = useThemeText();
   const user = useUser();
   const owner = user.role === "owner";
   const providers = useResource(() => api.listProviders());
@@ -137,7 +139,7 @@ export function ProvidersPage() {
       </div>
 
       <h2 className="mt-10 mb-1 text-lg font-semibold">Models</h2>
-      <Muted>Models the crew can use with the providers and sign-ins above.</Muted>
+      <Muted>{t("Models crew members can use with the providers and sign-ins above.")}</Muted>
       <ErrorText>{models.error}</ErrorText>
       {usable && usable.length === 0 && (
         <div className="mt-3">

@@ -31,7 +31,7 @@ export function DiscordPage() {
         icon="bridges"
         title="Discord"
         description={t(
-          "Talk to the crew from Discord: each crew member gets its own channel and posts under its own name.",
+          "Talk to your crew members from Discord: each one gets its own channel and posts under its own name.",
         )}
       />
       <DiscordPanel />
@@ -147,7 +147,8 @@ function SetupSteps() {
       </li>
       <li>Reset and copy the bot token, paste it below and save.</li>
       <li>
-        Use “Add the bot to your server” to invite it. Added it before? Invite it again, so the crew
+        Use “Add the bot to your server” to invite it. Added it before? Invite it again, so{" "}
+        {t("crew members")}
         can post pictures.
       </li>
       <li>

@@ -5,7 +5,9 @@ import {
   MAIN_NAV,
   SETTINGS_SECTIONS,
   searchDestinations,
+  settingsEntries,
   settingsSectionFor,
+  settingsTabs,
   visibleSections,
 } from "./nav.js";
 
@@ -50,6 +52,36 @@ describe("visibleSections", () => {
     expect(admin).toContain("users");
     expect(admin).not.toContain("backups");
     expect(ids(visibleSections({ role: "owner" }))).toEqual(ids(SETTINGS_SECTIONS));
+  });
+});
+
+describe("settingsEntries", () => {
+  it("folds related sections into one entry and loses none", () => {
+    for (const role of ["owner", "admin", "member"] as const) {
+      const entries = settingsEntries({ role });
+      expect(entries.flatMap((e) => e.sections).sort()).toEqual(
+        ids(visibleSections({ role })).sort(),
+      );
+    }
+    expect(settingsEntries({ role: "owner" })).toHaveLength(15);
+    const models = settingsEntries({ role: "owner" }).find((e) => e.label === "Models and cost");
+    expect(models).toMatchObject({
+      path: "/providers",
+      sections: ["providers", "models", "openrouter", "usage"],
+    });
+  });
+
+  it("names an entry after its section when a person can open only that one", () => {
+    const audit = settingsEntries({ role: "member" }).find((e) => e.sections.includes("audit"));
+    expect(audit).toMatchObject({ label: "Audit log", path: "/audit" });
+    expect(settingsTabs({ role: "member" }, "audit")).toEqual([]);
+    expect(ids(settingsTabs({ role: "owner" }, "audit"))).toEqual([
+      "health",
+      "logs",
+      "audit",
+      "terminal",
+    ]);
+    expect(settingsTabs({ role: "owner" }, "backups")).toEqual([]);
   });
 });
 

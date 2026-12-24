@@ -1,7 +1,7 @@
 import type { CustomThemeDto } from "@shipmate/core";
 import { type ChangeEvent, useState } from "react";
 import { api, errorMessage } from "../api.js";
-import { useThemeList, useThemeWords, useUpdateAppearance } from "../appearance.js";
+import { useThemeList, useThemeText, useThemeWords, useUpdateAppearance } from "../appearance.js";
 import { useUser } from "../auth.js";
 import { COLOR_THEMES, THEME_MODES } from "../lib/theme.js";
 import { SiteIconEditor } from "./IconEditor.js";
@@ -178,6 +178,7 @@ function CustomThemes({
   onPick: (id: string) => void;
   onBack: () => void;
 }) {
+  const t = useThemeText();
   const { themes, error: listError, reload } = useThemeList();
   const words = useThemeWords();
   const [starting, setStarting] = useState(false);
@@ -314,7 +315,9 @@ function CustomThemes({
       {details && (
         <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-600 dark:text-slate-400">
           <li>Everyone here can use the themes anyone makes; each person picks their own.</li>
-          <li>The crew uses the theme's words and voice only with the person using it.</li>
+          <li>
+            {t("Crew members use the theme's words and voice only with the person using it.")}
+          </li>
           <li>Logos are always original art, never copied from a brand or franchise.</li>
           <li>
             Files work with other AIs too: the build guide is in the docs (custom themes). Saved

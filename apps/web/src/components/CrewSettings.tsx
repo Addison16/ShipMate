@@ -251,7 +251,7 @@ export function CrewSettings({
       {dirty && !check.ok && !switchError && <ErrorText>{check.error}</ErrorText>}
       <ErrorText>{error}</ErrorText>
       {readOnly ? (
-        <Muted>Only owners and admins can change crew settings.</Muted>
+        <Muted>Only owners and admins can change these settings.</Muted>
       ) : (
         <div className="flex items-center gap-3">
           <Button type="submit" variant="primary" disabled={!dirty || !check.ok || busy}>
@@ -439,7 +439,7 @@ function ManifestFields({
             value={form.visibility}
             onChange={(e) => patch({ visibility: e.target.value as ManifestForm["visibility"] })}
           >
-            <option value="shared">Everyone aboard</option>
+            <option value="shared">Everyone</option>
             <option value="private">Private (admins and whoever recruited it)</option>
           </SelectField>
         </div>

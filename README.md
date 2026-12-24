@@ -50,7 +50,7 @@ In **Connect an AI model**, pick one way to start. You can add more later in
 | An OpenAI, Anthropic, Google, or xAI key | **API key** → your provider. Check [usage and spending caps](docs/usage-and-costs.md) before sharing access. |
 | A subscription or CLI login | **ChatGPT plan** or **Claude subscription** during setup. See [supported sign-ins](docs/models-and-engines.md#signing-in-to-a-plan) for Codex, Cursor, and Gemini CLI. |
 
-Select a default model in **Settings → General**. Pick one with tool support if you want
+Select a default model in **Settings → Models and cost → Default and local models**. Pick one with tool support if you want
 the Assistant to search, read files, update lists, or hand off work.
 
 **Check permissions before adding integrations.** The Assistant starts with

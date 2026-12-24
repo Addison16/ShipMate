@@ -32,6 +32,8 @@ const CHECK_REUSE_MS = 60_000;
 
 export interface MeterDeps {
   db: Db;
+  /** The household's time zone, which decides when a month starts. */
+  zone?: () => Promise<string>;
   providers: Pick<ProviderService, "records" | "available" | "chatgpt">;
   /** Where plan figures are kept (in a private folder). */
   file: string;
@@ -165,7 +167,8 @@ export class MeterService {
     everyone = false,
   ): Promise<LimitsResponse> {
     const now = this.#now();
-    const { start, end } = monthRange(currentMonth(now));
+    const zone = (await this.deps.zone?.()) ?? "UTC";
+    const { start, end } = monthRange(currentMonth(now, zone), zone);
     const [records, rows, mine] = await Promise.all([
       this.deps.providers.records(),
       this.deps.db

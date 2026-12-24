@@ -551,7 +551,7 @@ async function backups(d: HealthDeps): Promise<Check[]> {
   const { list, settings } = await d.backups();
   const now = (d.now?.() ?? new Date()).getTime();
   const newest = list[0];
-  const scheduled = settings.hourUtc !== null;
+  const scheduled = settings.hour !== null;
   if (!newest) {
     return [
       check(
@@ -560,7 +560,7 @@ async function backups(d: HealthDeps): Promise<Check[]> {
         "Backups",
         "warn",
         scheduled
-          ? `None yet; the nightly backup runs at ${String(settings.hourUtc).padStart(2, "0")}:00 UTC`
+          ? `None yet; the nightly backup runs at ${String(settings.hour).padStart(2, "0")}:00 (${settings.timezone})`
           : "None, and the nightly schedule is off",
         "Back up now from Settings → Backups.",
       ),

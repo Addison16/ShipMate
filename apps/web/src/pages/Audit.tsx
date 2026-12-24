@@ -58,6 +58,7 @@ export function AuditPage() {
   );
   const [crewFilter, setCrewFilter] = useState("");
   const [userFilter, setUserFilter] = useState("");
+  const [lookups, setLookups] = useState(false);
   const [events, setEvents] = useState<AuditEventDto[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -74,6 +75,7 @@ export function AuditPage() {
         crew: crewFilter || undefined,
         user: admin ? userFilter || undefined : undefined,
         before,
+        lookups: lookups ? "show" : "hide",
         limit: PAGE,
       });
       if (mine !== seq.current) return;
@@ -90,7 +92,7 @@ export function AuditPage() {
   useEffect(() => {
     setEvents([]);
     void load();
-  }, [crewFilter, userFilter]);
+  }, [crewFilter, userFilter, lookups]);
 
   const last = events[events.length - 1];
 
@@ -133,6 +135,15 @@ export function AuditPage() {
           </SelectField>
         )}
       </div>
+      <label className="mb-4 flex min-h-9 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={lookups}
+          onChange={(e) => setLookups(e.target.checked)}
+          className="size-4"
+        />
+        {t("Show crew members checking their own memory")}
+      </label>
       <ErrorText>{error}</ErrorText>
       {!loading && events.length === 0 && !error && <Muted>Nothing logged yet.</Muted>}
       {events.length > 0 && (

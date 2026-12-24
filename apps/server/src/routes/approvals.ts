@@ -22,13 +22,20 @@ export async function approvalRoutes(app: FastifyInstance, s: Services) {
         crew: z.string().optional(),
         user: z.string().uuid().optional(),
         before: z.coerce.date().optional(),
+        lookups: z.enum(["show", "hide"]).default("show"),
         limit: z.coerce.number().int().min(1).max(200).default(50),
       })
       .parse(req.query);
     // Members see only what was done for them.
     const userId = atLeast(req.user.role, "admin") ? q.user : req.user.id;
     return {
-      events: await s.audit.list({ userId, crewSlug: q.crew, before: q.before, limit: q.limit }),
+      events: await s.audit.list({
+        userId,
+        crewSlug: q.crew,
+        before: q.before,
+        limit: q.limit,
+        hideLookups: q.lookups === "hide",
+      }),
     };
   });
 }

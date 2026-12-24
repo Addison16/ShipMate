@@ -105,6 +105,21 @@ describe.skipIf(!db)("Shipmate phase 2: approvals, skills, watches, MCP, audit",
       .filter((e: { action: string }) => e.action === "bash")
       .map((e: { decision: string }) => e.decision);
     expect(bash).toEqual(["auto", "always", "denied", "approved"]);
+    // The page leaves out agents checking their own memory, unless asked to show it.
+    const { audit: log } = t.app.services;
+    const entry = { userId: null, crewMemberId: null, summary: "scope: user" };
+    await log.record({ ...entry, action: "recall", decision: "auto" });
+    await log.record({ ...entry, action: "recall", decision: "denied" });
+    await log.record({ ...entry, action: "backup", decision: null });
+    const actions = async (q: string) =>
+      (await api("GET", `/api/audit?limit=3${q}`))
+        .json()
+        .events.map(
+          (e: { action: string; decision: string | null }) => `${e.action}:${e.decision}`,
+        );
+    expect(await actions("")).toEqual(["backup:null", "recall:denied", "recall:auto"]);
+    expect((await actions("&lookups=hide")).slice(0, 2)).toEqual(["backup:null", "recall:denied"]);
+    expect(await actions("&lookups=hide")).not.toContain("recall:auto");
     // Members see only their own events.
     expect((await api("GET", "/api/audit", undefined, memberCookie)).json().events).toEqual([]);
   });

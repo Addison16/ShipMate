@@ -1,6 +1,6 @@
 import type { AuditEventDto } from "@shipmate/core";
 import { auditEvents, crewMembers, type Db, users } from "@shipmate/db";
-import { and, desc, eq, lt, type SQL } from "drizzle-orm";
+import { and, desc, eq, lt, type SQL, sql } from "drizzle-orm";
 
 /** Audit log of every tool call and Shipmate action, viewable per crew and per user (§13). */
 export class AuditService {
@@ -29,11 +29,18 @@ export class AuditService {
     crewSlug?: string | undefined;
     before?: Date | undefined;
     limit: number;
+    /** Leave out agents looking in their own memory, which nobody was asked about. */
+    hideLookups?: boolean;
   }): Promise<AuditEventDto[]> {
     const filters: SQL[] = [];
     if (q.userId) filters.push(eq(auditEvents.userId, q.userId));
     if (q.crewSlug) filters.push(eq(crewMembers.slug, q.crewSlug));
     if (q.before) filters.push(lt(auditEvents.createdAt, q.before));
+    if (q.hideLookups) {
+      filters.push(
+        sql`not (${auditEvents.action} = 'recall' and ${auditEvents.decision} is not distinct from 'auto')`,
+      );
+    }
     const rows = await this.db
       .select({
         e: auditEvents,

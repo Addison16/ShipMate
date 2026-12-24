@@ -1,7 +1,8 @@
 import type { UsageResponse, UsageTotals } from "@shipmate/core";
+import { singular } from "@shipmate/core";
 import { type ReactNode, useState } from "react";
 import { api } from "../api.js";
-import { useCrewName, useThemeText } from "../appearance.js";
+import { useCrewName, useThemeText, useThemeWords } from "../appearance.js";
 import { isAdmin, useUser } from "../auth.js";
 import { UsageLimits } from "../components/UsageLimits.js";
 import {
@@ -19,6 +20,7 @@ import {
   td,
   th,
 } from "../components/ui.js";
+import { deviceZone } from "../lib/backups.js";
 import { currentMonth, formatCents, formatCost, formatTokens } from "../lib/format.js";
 import {
   type ChartMetric,
@@ -169,14 +171,14 @@ function CapHead() {
 }
 
 const METRICS: Array<{ id: ChartMetric; label: string; caption: string }> = [
-  { id: "cost", label: "API cost", caption: "API spend per day (UTC)." },
+  { id: "cost", label: "API cost", caption: "API spend per day." },
   {
     id: "saved",
     label: "Saved",
-    caption: "Subscription calls at API prices, per day (UTC). An estimate, not spend.",
+    caption: "Subscription calls at API prices, per day. An estimate, not spend.",
   },
-  { id: "tokens", label: "Tokens", caption: "Input and output tokens per day (UTC)." },
-  { id: "time", label: "Time", caption: "Average response time per day (UTC)." },
+  { id: "tokens", label: "Tokens", caption: "Input and output tokens per day." },
+  { id: "time", label: "Time", caption: "Average response time per day." },
 ];
 
 /** One day's numbers in every metric, for the hover title and the screen-reader table. */
@@ -188,7 +190,7 @@ const dayCells = (d: UsageResponse["daily"][number]) => ({
   calls: formatTokens(d.calls),
 });
 
-/** One metric per UTC day as plain CSS bars, with a screen-reader table of the same numbers. */
+/** One metric per day as plain CSS bars, with a screen-reader table of the same numbers. */
 function DailyChart({ daily, metric }: { daily: UsageResponse["daily"]; metric: ChartMetric }) {
   if (daily.length === 0) return <Muted>Nothing to chart for this month yet.</Muted>;
   const { max, bars } = dailyBars(daily, metric);
@@ -352,6 +354,7 @@ const usd = (dollars: number | null) => (dollars === null ? "No cap" : `$${dolla
 export function UsagePage() {
   const user = useUser();
   const t = useThemeText();
+  const words = useThemeWords();
   const crewName = useCrewName();
   const admin = isAdmin(user);
   const [month, setMonth] = useState(currentMonth());
@@ -376,7 +379,19 @@ export function UsagePage() {
       <PageHeader
         icon="cost"
         title="Usage and cost"
-        description="Spend, tokens and response times by month (UTC)."
+        description={
+          user.role === "owner" && data?.timeZone === "UTC" && deviceZone() !== "UTC" ? (
+            <>
+              Spend, tokens and response times by month. Days start at midnight UTC until you{" "}
+              <a className="underline" href={href("/settings/profile")}>
+                set your time zone
+              </a>
+              .
+            </>
+          ) : (
+            "Spend, tokens and response times by month."
+          )
+        }
         actions={
           /^\d{4}-\d{2}$/.test(month) && (
             <a
@@ -555,11 +570,14 @@ export function UsagePage() {
             )}
           </Section>
 
-          <Section title="By watch" empty={data.byWatch.length === 0}>
+          <Section
+            title={`By ${singular(words.watches).toLowerCase()}`}
+            empty={data.byWatch.length === 0}
+          >
             <Table>
               <thead>
                 <tr>
-                  <th className={nameTh}>Watch</th>
+                  <th className={nameTh}>Name</th>
                   <TotalsHead subs={subs} />
                   <CapHead />
                 </tr>

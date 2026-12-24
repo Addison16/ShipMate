@@ -265,7 +265,7 @@ export function TaskResult({ task, text }: { task: TaskRef; text: string }) {
 }
 
 /** One row of the Tasks list. */
-function TaskRow({ task, onOpen }: { task: TaskDto; onOpen: () => void }) {
+export function TaskRow({ task, onOpen }: { task: TaskDto; onOpen?: () => void }) {
   const crewName = useCrewName();
   const line = useTaskLine(task);
   const who = crewName(task.crew.name);
@@ -278,7 +278,7 @@ function TaskRow({ task, onOpen }: { task: TaskDto; onOpen: () => void }) {
       >
         <Avatar name={who} size="sm" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{task.title}</span>
+          <span className="line-clamp-2 text-sm font-medium break-words">{task.title}</span>
           <span className="block truncate text-xs text-slate-600 dark:text-slate-300">
             Task {task.number} · {who}
           </span>

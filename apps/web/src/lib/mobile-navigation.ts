@@ -37,7 +37,10 @@ export function shortcutOptions(user: Viewer, words?: ThemeWordMap): Shortcut[] 
   ];
 }
 
-/** Filter stored choices again on every render so a role change never leaves a dead tab. */
+/**
+ * Filter stored choices again on every render so a role change never leaves a dead tab. The bar
+ * holds six, so by default Servers is reached from Today, which shows its alerts, or the menu.
+ */
 export function visibleShortcuts(
   items: Shortcut[],
   saved: MobileNavigation["shortcuts"],
@@ -45,7 +48,7 @@ export function visibleShortcuts(
   const selected = saved?.flatMap((id) => items.filter((item) => item.id === id));
   return selected?.length
     ? selected
-    : items.filter((item) => MAIN_NAV.some((d) => d.id === item.id));
+    : items.filter((item) => item.id !== "servers" && MAIN_NAV.some((d) => d.id === item.id));
 }
 
 /** Picking an occupied shortcut swaps the two slots. */

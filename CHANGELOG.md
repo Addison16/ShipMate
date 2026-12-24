@@ -6,6 +6,7 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Today.** One screen for what needs you: approvals and questions to answer, server alerts, what is running, and what finished in the last day, each with its next step. It is first in the menu and the phone bar. Servers moves from the default bar to Today and the menu; a bar you arranged yourself stays as it is, and Today can be added under **Settings → Mobile navigation**.
 - **More room on a phone.** The message box has one + button for photos and files, page titles are smaller, and Copy, Edit and Try again show on the newest messages only. Tap an older message to see its buttons. An agent's page now opens on its settings, with its persona in the last tab.
 - **Less memory and quicker chats.** Tool servers that keep nothing between requests (Fetch, Time, Web search, Memory, Weather, Filesystem and Git) run once and are shared, instead of starting again for every open chat. Long chats open with the newest 30 messages, and screens with a model picker load only the models you can use. Keys for tool servers are now used exactly as saved, even with a `$` or `!` in them.
 - **Faster, smoother app.** Shipmate opens with about a sixth of the download it needed before, and each page loads on its own. Typing in a long chat no longer lags. Agents get ready while you type, so the first reply in a chat starts sooner.

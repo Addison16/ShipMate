@@ -45,11 +45,12 @@ const panel =
 const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 type ServerList = { hosts: ServerDetail[] };
 
-export function ServersPage() {
+/** `hostId` (from an alert on Today) opens that server on its open issues. */
+export function ServersPage({ hostId = null }: { hostId?: string | null }) {
   const list = useResource(() => request<ServerList>("GET", "/api/servers"), [], 15_000);
   const [connecting, setConnecting] = useState(false);
-  const [selected, setSelected] = useState("");
-  const [section, setSection] = useState<Section>("Overview");
+  const [selected, setSelected] = useState(hostId ?? "");
+  const [section, setSection] = useState<Section>(hostId ? "History" : "Overview");
   const waiting = useApprovals().pending.filter((a) => a.serverChange);
   const hosts = list.data?.hosts ?? [];
   const host = hosts.find((h) => h.id === selected) ?? hosts[0];

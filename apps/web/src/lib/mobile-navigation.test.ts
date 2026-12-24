@@ -5,15 +5,15 @@ import { replaceShortcut, shortcutOptions, visibleShortcuts } from "./mobile-nav
 describe("mobile shortcuts", () => {
   const owner = shortcutOptions({ role: "owner" });
   const member = shortcutOptions({ role: "member" });
-  it("has a destination for every shortcut and keeps the original defaults", () => {
+  it("has a destination for every shortcut and fills the six slots by default", () => {
     expect(owner.map((d) => d.id).sort()).toEqual([...MobileShortcut.options].sort());
     expect(visibleShortcuts(owner, null).map((d) => d.id)).toEqual([
+      "today",
       "bridge",
       "lists",
       "watches",
       "shipyard",
       "crew",
-      "servers",
     ]);
     expect(
       parseUserPreferences({ mobileNavigation: { shortcuts: ["broken"] } }).mobileNavigation,

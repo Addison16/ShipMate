@@ -26,6 +26,15 @@ export type SettingsGroup = "You" | "Crew and tools" | "AI and cost" | "This Shi
 /** The everyday places: the whole sidebar besides Settings. */
 export const MAIN_NAV: Destination[] = [
   {
+    id: "today",
+    path: "/today",
+    label: "Today",
+    hint: "What needs you now",
+    icon: "today",
+    access: "all",
+    keywords: ["approvals", "waiting", "results", "running", "overview", "dashboard", "alerts"],
+  },
+  {
     id: "bridge",
     path: "/bridge",
     label: "Bridge",

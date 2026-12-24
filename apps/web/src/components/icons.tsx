@@ -24,6 +24,7 @@ export type IconName =
   | "menu"
   | "close"
   | "bridge"
+  | "today"
   | "watches"
   | "lists"
   | "shipyard"
@@ -196,6 +197,8 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M7.5 11.5h.01M10 7.5h.01M14.5 7.5h.01" />
     </>
   ),
+  // The sun coming up; a whole one is the light look.
+  today: <path d="M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0M12 5.5v3M4 10.5l2 1.8M20 10.5l-2 1.8" />,
   bell: (
     <>
       <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z" />

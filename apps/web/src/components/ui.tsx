@@ -308,24 +308,26 @@ export function PageHeader({
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
-  /** A sidebar icon shown in a tile beside the title, so each place is recognisable at a glance. */
+  /** A sidebar icon shown in a tile beside the title, except on phones, where room matters more. */
   icon?: IconName;
 }) {
   return (
-    <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <header className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-6">
       <div className="flex min-w-0 items-start gap-3.5">
         {icon && (
           <span
             aria-hidden="true"
-            className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent-500 to-accent-700 text-white shadow-md shadow-accent-900/20 ring-1 ring-white/20 ring-inset"
+            className="mt-0.5 hidden size-10 shrink-0 place-items-center rounded-xl sm:grid bg-gradient-to-br from-accent-500 to-accent-700 text-white shadow-md shadow-accent-900/20 ring-1 ring-white/20 ring-inset"
           >
             <NavIcon name={icon} size={20} />
           </span>
         )}
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
           {description && (
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{description}</p>
+            <p className="mt-0.5 text-sm text-slate-500 sm:mt-1 dark:text-slate-400">
+              {description}
+            </p>
           )}
         </div>
       </div>
@@ -340,7 +342,7 @@ export function Page({ children, wide }: { children: ReactNode; wide?: boolean }
     // indicator once the page is scrolled to its end.
     <div
       className={cx(
-        "mx-auto w-full px-4 py-6 sm:px-6 md:pb-[calc(1.5rem+var(--safe-bottom))]",
+        "mx-auto w-full px-4 pt-4 pb-6 sm:px-6 sm:pt-6 md:pb-[calc(1.5rem+var(--safe-bottom))]",
         wide ? "max-w-6xl" : "max-w-4xl",
       )}
     >

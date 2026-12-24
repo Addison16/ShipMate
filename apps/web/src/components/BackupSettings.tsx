@@ -125,18 +125,17 @@ function BackupSettingsCard() {
   const backups = res.data?.backups ?? [];
   return (
     <Card>
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Backups</h2>
-        <Button variant="primary" size="sm" disabled={running} onClick={() => void backUpNow()}>
-          {running ? "Backing up…" : "Back up now"}
-        </Button>
-      </div>
-      <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
+      <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
         The database and the data folder (crew, skills, settings; workspaces are left out) in one
         .tar.gz{res.data ? ` in ${res.data.settings.dir}` : ""}. Stored keys stay encrypted, so keep
         SHIPMATE_SECRET (or the .secret file, which is included) safe. Restore puts everything back
         to how it was in a backup.
       </p>
+      <div className="mb-4">
+        <Button variant="primary" disabled={running} onClick={() => void backUpNow()}>
+          {running ? "Backing up…" : "Back up now"}
+        </Button>
+      </div>
       <ErrorText>{res.error}</ErrorText>
       <ErrorText>{error}</ErrorText>
       {restoring && (

@@ -1,5 +1,5 @@
 import type { AttachmentDto, MessageDto, OpenRouterReplyDto } from "@shipmate/core";
-import { memo, type ReactNode, useEffect, useState } from "react";
+import { type MouseEvent, memo, type ReactNode, useEffect, useState } from "react";
 import { useCrewName, useThemeText } from "../appearance.js";
 import { useUser } from "../auth.js";
 import { publishedApp, publishedApps } from "../lib/chat-apps.js";
@@ -114,6 +114,7 @@ function Bubble({
   route,
   files = [],
   actions,
+  newest = false,
 }: {
   name: string;
   mine: boolean;
@@ -126,12 +127,24 @@ function Bubble({
   files?: AttachmentDto[];
   /** Small buttons next to the name (e.g. read aloud). */
   actions?: ReactNode;
+  /** The newest message on each side keeps its buttons in view. */
+  newest?: boolean;
 }) {
+  const [shown, setShown] = useState(false);
   const display = useUser().preferences.toolCallDisplay;
+  // A tap on an older message shows its buttons; taps on links and buttons do their own thing.
+  const onTap = (e: MouseEvent<HTMLDivElement>) => {
+    if ((e.target as Element).closest("a,button,summary,input,pre,img")) return;
+    if (!window.getSelection()?.isCollapsed) return;
+    setShown((was) => !was);
+  };
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: only reveals buttons that a keyboard or screen reader reaches anyway
+    // biome-ignore lint/a11y/useKeyWithClickEvents: focusing the buttons shows them
     <div
+      onClick={actions && !newest ? onTap : undefined}
       className={cx(
-        "flex flex-col",
+        "group/msg flex flex-col",
         mine ? "animate-msg-in-mine items-end" : "animate-msg-in items-start",
       )}
     >
@@ -139,7 +152,19 @@ function Bubble({
         {!mine && <Avatar name={name} size="sm" />}
         <span className="font-medium text-slate-700 dark:text-slate-200">{name}</span>
         {time && <time>{time}</time>}
-        {actions}
+        {actions && (
+          <span
+            className={cx(
+              "inline-flex items-center gap-1 transition-opacity duration-150",
+              mine && "order-first",
+              !newest &&
+                !shown &&
+                "pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100",
+            )}
+          >
+            {actions}
+          </span>
+        )}
       </div>
       {route && (
         <div className="mb-1.5 max-w-[85%] px-1 text-xs [overflow-wrap:anywhere] text-slate-500 dark:text-slate-400">
@@ -198,6 +223,7 @@ const MessageView = memo(function MessageView({
   item,
   selfId,
   extra,
+  newest,
   onRetry,
   onContinue,
 }: {
@@ -205,6 +231,8 @@ const MessageView = memo(function MessageView({
   selfId: string;
   /** Buttons only the newest messages get (Try again, Edit). */
   extra?: ReactNode;
+  /** The latest message from this side of the chat. */
+  newest?: boolean;
   /** Set on a "stopped before finishing" note that can be tried again. */
   onRetry?: (() => void) | undefined;
   /** Set on the newest "hit its length limit" note: asks for the rest of the reply. */
@@ -334,6 +362,7 @@ const MessageView = memo(function MessageView({
           )
         }
         files={files}
+        newest={!!newest}
       >
         {about?.kind === "result" ? (
           <TaskResult task={about.task} text={message.content} />
@@ -429,6 +458,13 @@ export function TimelineView({
 }) {
   const own = lastOwnMessage(items, selfId);
   const last = items[items.length - 1];
+  const lastReply = items.findLast(
+    (it) => it.kind === "message" && it.message.author.kind === "crew",
+  );
+  const lastMine = items.findLast(
+    (it) =>
+      it.kind === "message" && it.message.author.kind === "user" && it.message.author.id === selfId,
+  );
   // Try again sits on the newest thing in the chat, when that is a reply (or a note that the
   // reply failed) to your last message.
   const ownAt = own
@@ -458,6 +494,7 @@ export function TimelineView({
               key={it.key}
               item={it}
               selfId={selfId}
+              newest={it === lastReply || it === lastMine}
               extra={
                 retry && !failed && it.message.author.kind === "crew" ? (
                   <ActionButton onClick={retry}>Try again</ActionButton>

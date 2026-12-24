@@ -25,7 +25,7 @@ async function registration(): Promise<ServiceWorkerRegistration | null> {
 }
 
 /** Settings → Notifications: push on this device, what to get, other devices, a test. */
-export function PushSettings() {
+export function PushSettings({ heading = true }: { heading?: boolean }) {
   const support = currentPushSupport();
   const status = useResource(() => pushApi.status());
   const [endpoint, setEndpoint] = useState<string | null>(null);
@@ -152,7 +152,7 @@ export function PushSettings() {
 
   return (
     <Card>
-      <h2 className="mb-1 font-semibold">Notifications</h2>
+      {heading && <h2 className="mb-1 font-semibold">Notifications</h2>}
       <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
         Get a ping on your phone or desktop when the crew needs you, even with Shipmate closed.
       </p>

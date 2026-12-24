@@ -20,6 +20,7 @@ export const ColorTheme = z.enum([
 export type ColorTheme = z.infer<typeof ColorTheme>;
 
 export const MobileShortcut = z.enum([
+  "today",
   "bridge",
   "lists",
   "watches",

@@ -56,6 +56,7 @@ const SharedAppsPage = lazyPage(
 );
 const ShipyardPage = lazyPage(async () => (await import("../pages/Shipyard.js")).ShipyardPage);
 const SkillsPage = lazyPage(async () => (await import("../pages/Skills.js")).SkillsPage);
+const TodayPage = lazyPage(async () => (await import("../pages/Today.js")).TodayPage);
 const UsagePage = lazyPage(async () => (await import("../pages/Usage.js")).UsagePage);
 const UsersPage = lazyPage(async () => (await import("../pages/Users.js")).UsersPage);
 const WatchesPage = lazyPage(async () => (await import("../pages/Watches.js")).WatchesPage);
@@ -261,7 +262,8 @@ export function Shell() {
 
   // The everyday places are ready before they are opened, and work offline once visited.
   useEffect(
-    () => preloadWhenIdle([ListsPage, WatchesPage, CrewPage, ShipyardPage, SettingsPage]),
+    () =>
+      preloadWhenIdle([TodayPage, ListsPage, WatchesPage, CrewPage, ShipyardPage, SettingsPage]),
     [],
   );
 
@@ -279,11 +281,14 @@ export function Shell() {
     case "bridge":
       page = <BridgePage conversationId={route[1] ?? null} />;
       break;
+    case "today":
+      page = <TodayPage />;
+      break;
     case "crew":
       page = <CrewPage slug={route[1] ?? null} />;
       break;
     case "servers":
-      page = user.role === "owner" ? <ServersPage /> : <NotFound />;
+      page = user.role === "owner" ? <ServersPage hostId={route[1] ?? null} /> : <NotFound />;
       break;
     case "lists":
       page = <ListsPage listId={route[1] ?? null} />;

@@ -357,15 +357,20 @@ export function UsagePage() {
   const words = useThemeWords();
   const crewName = useCrewName();
   const admin = isAdmin(user);
-  const [month, setMonth] = useState(currentMonth());
+  // null: the current month, which the server knows best (it goes by the household's time zone).
+  const [chosenMonth, setMonth] = useState<string | null>(null);
   const [scope, setScope] = useState<"me" | "all">("me");
   // null: pick for the data (tokens when everything was free, as with local models).
   const [chosenMetric, setMetric] = useState<ChartMetric | null>(null);
   const usage = useResource(
-    () => (/^\d{4}-\d{2}$/.test(month) ? api.usage(month, scope) : Promise.resolve(null)),
-    [month, scope],
+    () =>
+      chosenMonth === null || /^\d{4}-\d{2}$/.test(chosenMonth)
+        ? api.usage(chosenMonth, scope)
+        : Promise.resolve(null),
+    [chosenMonth, scope],
   );
   const data = usage.data;
+  const month = chosenMonth ?? data?.month ?? "";
   const subs = data !== null && data.totals.subscriptionCalls > 0;
   // "Subscription value" is only offered for months with subscription calls; elsewhere fall back.
   const chosen = chosenMetric === "saved" && !subs ? null : chosenMetric;
@@ -416,8 +421,8 @@ export function UsagePage() {
           label="Month"
           type="month"
           value={month}
-          max={currentMonth()}
-          onChange={(e) => setMonth(e.target.value || currentMonth())}
+          max={currentMonth(data?.timeZone ?? "UTC")}
+          onChange={(e) => setMonth(e.target.value || null)}
           className="min-w-0 sm:w-48 [&_input]:h-10"
         />
         {admin && (

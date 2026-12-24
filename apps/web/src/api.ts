@@ -304,8 +304,12 @@ export const api = {
     request<{ household: HouseholdDto }>("PUT", "/api/household", body),
 
   // usage
-  usage: (month: string, scope: "me" | "all") =>
-    request<UsageResponse>("GET", `/api/usage?month=${enc(month)}&scope=${scope}`),
+  /** Without a month: the current one in the household's time zone. */
+  usage: (month: string | null, scope: "me" | "all") =>
+    request<UsageResponse>(
+      "GET",
+      `/api/usage?scope=${scope}${month ? `&month=${enc(month)}` : ""}`,
+    ),
 
   // health and updates
   releaseStatus: () => request<ReleaseStatusDto>("GET", "/api/health/release"),

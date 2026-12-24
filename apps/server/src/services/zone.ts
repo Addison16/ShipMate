@@ -3,6 +3,8 @@
  * without a zone set they follow UTC.
  */
 
+const DAY_MS = 24 * 60 * 60_000;
+
 /** YYYY-MM-DD in `zone` at this moment. */
 export function localDate(at: Date, zone = "UTC"): string {
   const parts = Object.fromEntries(
@@ -38,10 +40,16 @@ function offset(at: number, zone: string): number {
   return local - Math.floor(at / 1000) * 1000;
 }
 
-/** The moment a calendar day begins in `zone`; days past the end of a month roll over. */
+/**
+ * The moment a calendar day begins in `zone`; days past the end of a month roll over. Some zones
+ * change their clocks at midnight, so the day can begin at 1 AM or have two midnights.
+ */
 export function dayStart(year: number, month: number, day: number, zone = "UTC"): Date {
   const midnight = Date.UTC(year, month, day);
-  // The offset can differ on either side of a clock change, so correct the first guess once.
-  const guess = midnight - offset(midnight, zone);
-  return new Date(midnight - offset(guess, zone));
+  const date = new Date(midnight).toISOString().slice(0, 10);
+  // Midnight by the clock before and after any change nearby; the first one on that date is it.
+  const [first = midnight, last = midnight] = [midnight - DAY_MS, midnight + DAY_MS]
+    .map((near) => midnight - offset(near, zone))
+    .sort((a, b) => a - b);
+  return new Date(localDate(new Date(first), zone) === date ? first : last);
 }

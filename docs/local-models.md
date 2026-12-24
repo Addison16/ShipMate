@@ -63,8 +63,10 @@ question starts with document and web lookups. The model can call `expand_tools`
 see the other tools available to that crew member for the rest of the turn. The same
 approval rules apply. The provider can report tool support and thinking capability
 during model discovery. Shipmate hides tools when the server reports no tool support
-and reserves extra output space for reasoning models. Unknown models keep the normal
-defaults. Older tool output is shortened in the request sent to the model.
+and reserves extra output space for reasoning models. When the server omits the
+thinking flag, planning and review on the answering model also allow room for
+reasoning. The owner's output limit still applies. Older tool output is shortened
+in the request sent to the model.
 
 For local chats, Shipmate checks how much room the model has to reply after
 adding tools. If the definitions would crowd out the answer, it keeps a smaller
@@ -94,6 +96,11 @@ a simple question. Shipmate blocks identical failed calls and limits repeated re
 After three blocked repeats or 32 lookups it asks the model to finish with the available
 evidence. It never retries a write or command automatically. Extra model calls run
 sequentially, each with a 60-second timeout, and count toward usage.
+
+If a step fails, expand **Tool calls** and select **Plan** or **Review**. New replies
+show the reason alongside the model name, including timeouts, output limits and
+invalid responses. A failed plan lets the agent continue. If review cannot finish,
+Shipmate keeps the original answer and explains why it could not check it.
 
 ### Building an app or game
 
@@ -218,7 +225,9 @@ For research, Shipmate can open a cited search result or try another returned re
 when evidence is missing or conflicting. Recovery is limited to two reads from existing
 search hits. It honors the tool policy and network checks. The reviewer cannot trigger
 a new search or supply an arbitrary URL. Cited excerpts take priority over recent tool
-output when space is limited.
+output when space is limited. Shipmate sizes excerpts after encoding them for the
+request, including quotes, line breaks and non-English text. It keeps the full
+question and draft. If those alone leave too little room, it skips the review.
 
 Shipmate checks explicit two-operand equations, some success claims, source IDs and
 supported BACnet point readings against citations. For example, `AV7 is 99 volts` can

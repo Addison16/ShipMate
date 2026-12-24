@@ -5,6 +5,7 @@ import {
   type AssistantMessage,
   type Context,
   fauxProvider,
+  fauxThinking,
   fauxToolCall,
   fauxAssistantMessage as reply,
 } from "@earendil-works/pi-ai";
@@ -35,6 +36,7 @@ function setup(request: string, responses: AssistantMessage[] = [], thorough = f
   const reviewer = vi.fn(async () => model);
   const checkCap = vi.fn(async () => {});
   const calls: Context[] = [];
+  const budgets: (number | undefined)[] = [];
   const progress = vi.fn();
   const turn = new LocalTurn(request, effortFor(thorough ? "thorough" : "auto", request), {
     model,
@@ -44,26 +46,36 @@ function setup(request: string, responses: AssistantMessage[] = [], thorough = f
     signal: controller.signal,
     record: vi.fn(),
     runtime: {
-      completeSimple: async (_model, ctx) => {
+      complete: async () => {
+        throw new Error("Unexpected compatible model call");
+      },
+      completeSimple: async (_model, ctx, options) => {
         calls.push(ctx);
+        budgets.push(options?.maxTokens);
         return responses.shift() ?? reply("Unexpected call", { stopReason: "error" });
       },
     },
   });
-  return { turn, reviewer, calls, controller, checkCap, progress };
+  return { turn, reviewer, calls, controller, checkCap, progress, budgets, model };
 }
 
 afterEach(() => vi.unstubAllEnvs());
 
 describe("local planning", () => {
+  const request = "Read the notes then summarize";
+  const one = { task: "Read the notes", check: "All pages opened" };
+  const two = { task: "Summarize", check: "Each page covered" };
+  const valid = JSON.stringify({ steps: [one, two] });
+
   it("describes the validated shape without copyable values and drops failed guidance", async () => {
-    const request = "Read the notes then summarize";
     const { turn, calls, progress } = setup(request, [reply("invalid")]);
     expect(turn.guide(await turn.plan())).toBe("");
     expect(turn.work.steps).toHaveLength(0);
     const prompt = calls[0]?.systemPrompt ?? "";
     expect(prompt).toContain("2 to 5");
     expect(prompt).toContain('"steps"');
+    expect(prompt).toContain("120 characters");
+    expect(prompt).toContain("100 characters");
     expect(prompt).not.toMatch(/"short action"|"observable result"|\{/);
     expect(progress).toHaveBeenLastCalledWith(
       "local_plan",
@@ -71,11 +83,10 @@ describe("local planning", () => {
       "end",
       false,
       undefined,
+      "Invalid plan JSON.",
     );
   });
   it("accepts valid JSON while rejecting duplicates and placeholders", () => {
-    const one = { task: "Read the notes", check: "All pages opened" };
-    const two = { task: "Summarize", check: "Each page covered" };
     const plan = (other: typeof one) => block(JSON.stringify({ steps: [one, other] }), "json");
     expect(parsePlan(plan(two)).steps).toEqual([one, two]);
     expect(parsePlan(JSON.stringify([one, two])).steps).toEqual([one, two]);
@@ -84,6 +95,132 @@ describe("local planning", () => {
     expect(() => parsePlan(plan({ ...two, task: "READ the notes." }))).toThrow();
     expect(() => parsePlan(plan({ ...two, check: "Observable result!" }))).toThrow();
     expect(() => parsePlan(plan({ ...two, task: "short action" }))).toThrow();
+  });
+
+  it("uses only a complete final checklist after inline reasoning, even at the output limit", async () => {
+    const hidden = JSON.stringify([one, { ...two, task: "Private draft" }]);
+    const text = `<think>\n${hidden}\n</think>\n${block(valid, "json")}`;
+    const { turn, calls, progress, budgets } = setup(request, [
+      reply(text, { stopReason: "length" }),
+    ]);
+    expect(turn.guide(await turn.plan())).toContain(two.task);
+    expect(turn.work.persist()).toEqual([one, two].map((s) => ({ ...s, state: "pending" })));
+    expect(calls).toHaveLength(1);
+    expect(budgets).toEqual([1536]);
+    expect(progress.mock.lastCall?.[3]).toBe(true);
+    expect(JSON.stringify(progress.mock.calls)).not.toMatch(/Private draft|output limit/);
+    expect(() => parsePlan(`<think>${hidden}`)).toThrow();
+    expect(() => parsePlan(`<think>${hidden}</think>`)).toThrow();
+    expect(() => parsePlan(`${hidden}\n${valid}`)).toThrow();
+    expect(() => parsePlan(`Here is my answer: ${valid}`)).toThrow();
+  });
+
+  it("respects the owner's output cap and reduces the plan budget before skipping a long request", async () => {
+    const capped = setup(request, [reply(valid)]);
+    capped.model.maxTokens = 256;
+    await capped.turn.plan();
+    expect(capped.budgets).toEqual([256]);
+    const long = setup(request + "x".repeat(3000), [reply(valid)]);
+    long.model.contextWindow = 4096;
+    await long.turn.plan();
+    const ctx = long.calls[0];
+    const bytes = Buffer.byteLength(String(ctx?.systemPrompt) + String(ctx?.messages[0]?.content));
+    expect(long.budgets).toEqual([4096 - bytes - 256]);
+    const full = setup(request + "x".repeat(4096));
+    full.model.contextWindow = 4096;
+    expect(await full.turn.plan()).toBe("");
+    expect(full.calls).toHaveLength(0);
+  });
+
+  it.each([
+    [reply(valid.slice(0, -1), { stopReason: "length" }), "output limit"],
+    [reply(fauxThinking("private")), "No final text"],
+    [reply(JSON.stringify([one, { ...two, check: "x".repeat(101) }])), "check exceeded 100"],
+    [reply(JSON.stringify([one, one])), "duplicate tasks"],
+    [reply(fauxToolCall("bash", { command: "private" })), "requested a tool"],
+    [reply(valid, { stopReason: "error", errorMessage: "private" }), "model request failed"],
+  ] as const)("reports failure %# without exposing provider text", async (response, reason) => {
+    const { turn, progress, calls } = setup(request, [response]);
+    expect(await turn.plan()).toBe("");
+    expect(turn.work.steps).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(progress.mock.lastCall?.[3]).toBe(false);
+    expect(progress.mock.lastCall?.[5]).toContain(reason);
+    expect(JSON.stringify(progress.mock.calls)).not.toContain("private");
+  });
+
+  it("distinguishes a planner timeout from a provider rejection and discards late results", async () => {
+    const timeout = new AbortController();
+    const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+    try {
+      const { turn, progress } = setup(request, [reply(valid)]);
+      const planning = turn.plan();
+      timeout.abort();
+      expect(await planning).toBe("");
+      expect(timer).toHaveBeenCalledWith(60_000);
+      expect(progress.mock.lastCall?.[5]).toContain("timed out");
+    } finally {
+      timer.mockRestore();
+    }
+  });
+});
+
+describe("local search review", () => {
+  const request = "Research the maker guide online";
+  const url = "https://example.com/guide.pdf#page=3";
+
+  it.each(['"caption"\n\t', "温度の測定"])(
+    "fits escaped search evidence into a small window (%#)",
+    async (source) => {
+      const { turn, calls, model, budgets } = setup(request, [reply("**YES**")]);
+      model.contextWindow = 4096;
+      const answer = `${"A".repeat(1400)} See ${url}`;
+      turn.evidence.record("search_web", false, "", { urls: [url] });
+      turn.evidence.record(
+        "read_web_page",
+        false,
+        `<web-page url="${url}">${source.repeat(600)}</web-page>`,
+      );
+      turn.evidence.record(
+        "read_web_page",
+        false,
+        '<web-page url="https://example.com/other">Later page</web-page>',
+      );
+      const original = JSON.stringify(turn.evidence.forReview(answer, false));
+      expect(await turn.review(answer)).toBeUndefined();
+      expect(calls).toHaveLength(1);
+      const ctx = calls[0];
+      const content = String(ctx?.messages[0]?.content);
+      const payload = JSON.parse(content);
+      expect(payload).toMatchObject({ request, answer });
+      expect(payload.results[0].excerpt).toContain(url);
+      expect(payload.results[0].excerpt).toContain(source);
+      expect(JSON.stringify(turn.evidence.forReview(answer, false))).toBe(original);
+      expect(
+        Buffer.byteLength(ctx?.systemPrompt + content) + Number(budgets[0]) + 256,
+      ).toBeLessThanOrEqual(4096);
+      expect(budgets[0]).toBeGreaterThan(256);
+    },
+  );
+
+  it("keeps the draft intact when there is no room for a review", async () => {
+    const { turn, calls, model } = setup(request, [reply("YES")]);
+    model.contextWindow = 4096;
+    const draft = "Full answer ".repeat(350);
+    const result = await turn.review(draft);
+    expect(result).toContain(draft);
+    expect(result).toContain("Not enough context");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects a cut-off approval and never retries the search", async () => {
+    const { turn, calls, progress } = setup(request, [reply("YES", { stopReason: "length" })]);
+    turn.evidence.record("read_web_page", false, `<web-page url="${url}">Guide</web-page>`);
+    const recover = vi.fn();
+    expect(await turn.review(`See ${url}`, recover)).toContain("output limit");
+    expect(progress.mock.lastCall?.[3]).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(recover).not.toHaveBeenCalled();
   });
 });
 

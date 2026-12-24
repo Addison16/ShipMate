@@ -6,13 +6,18 @@ import { identifiers } from "./identifiers.js";
 import { researchFor } from "./research.js";
 import { sensitive } from "./solutions.js";
 
+export const planLimits = { min: 2, max: 5, task: 120, check: 100 } as const;
 const step = z.object({
-  task: z.string().trim().min(1).max(120),
-  check: z.string().trim().min(1).max(100),
+  task: z.string().trim().min(1).max(planLimits.task),
+  check: z.string().trim().min(1).max(planLimits.check),
 });
-export const planSchema = z.object({ steps: z.array(step).min(2).max(5) });
+export const planSchema = z.object({
+  steps: z.array(step).min(planLimits.min).max(planLimits.max),
+});
 type Step = z.infer<typeof step>;
-const progress = z.array(step.extend({ state: z.enum(["pending", "observed", "failed"]) })).max(5);
+const progress = z
+  .array(step.extend({ state: z.enum(["pending", "observed", "failed"]) }))
+  .max(planLimits.max);
 export type Progress = z.infer<typeof progress>;
 export interface LocalCase {
   facts: string[];
@@ -178,7 +183,7 @@ export class WorkPlan {
     this.steps = [
       ...(this.prior ?? []),
       ...steps.map((s) => ({ ...s, state: "pending" as const })),
-    ].slice(0, 5);
+    ].slice(0, planLimits.max);
   }
   observe(name: string, failed: boolean) {
     if (!failed && /^(?:bash|.*(?:run_tests|execute_command|run_command))$/.test(name))

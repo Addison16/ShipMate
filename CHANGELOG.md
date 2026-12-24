@@ -6,6 +6,10 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Faster, smoother app.** Shipmate opens with about a sixth of the download it needed before, and each page loads on its own. Typing in a long chat no longer lags. Agents get ready while you type, so the first reply in a chat starts sooner.
+- A page that fails to open now says so and keeps the menu working, instead of leaving a blank screen. A tab left open across an update reloads itself when it needs a page from the new version.
+- A new chat offers your saved prompts and a few ideas to start with. Routines show their schedule in words, Audit fits a phone, small buttons are easier to tap, and a model's error shows its sentence with the raw text under **More details**.
+
 - Tap the summary above a chat reply to expand or collapse every tool call. Choose the default view or hide summaries under **Settings → Chat and apps**. New replies keep failed calls marked after reopening the chat.
 
 - Set up [Host terminal](docs/server-management.md#ssh-host-access) and approved workload actions together with one local confirmation. The SSH screen distinguishes missing reports, incomplete setup and active terminal access.

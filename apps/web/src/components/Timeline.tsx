@@ -1,5 +1,5 @@
 import type { AttachmentDto, MessageDto, OpenRouterReplyDto } from "@shipmate/core";
-import { type ReactNode, useEffect, useState } from "react";
+import { memo, type ReactNode, useEffect, useState } from "react";
 import { useCrewName, useThemeText } from "../appearance.js";
 import { useUser } from "../auth.js";
 import { publishedApp, publishedApps } from "../lib/chat-apps.js";
@@ -190,7 +190,11 @@ function ActionButton({ onClick, children }: { onClick: () => void; children: Re
   );
 }
 
-function MessageView({
+/**
+ * One message. Memoized: a keystroke or a piece of a streaming reply redraws the chat, and only
+ * the messages that changed should be formatted again.
+ */
+const MessageView = memo(function MessageView({
   item,
   selfId,
   extra,
@@ -346,7 +350,7 @@ function MessageView({
       </Bubble>
     </>
   );
-}
+});
 
 /** "Fresh start. Captain won't remember…" with the name as this person sees it. */
 function resetNote(content: string, crewName: (name: string) => string, t: (s: string) => string) {

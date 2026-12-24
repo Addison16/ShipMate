@@ -88,11 +88,11 @@ export function SettingsLayout({
         </div>
       </nav>
       <div className="min-w-0 flex-1">
-        <div className="px-4 pt-4 sm:px-6 lg:hidden">
+        <div className="px-4 pt-3 sm:px-6 lg:hidden">
           <a
             href={href("/settings")}
             className={cx(
-              "inline-flex items-center gap-1 rounded-md py-1 pr-2 text-sm font-medium text-accent-700 dark:text-accent-300",
+              "inline-flex items-center gap-1 rounded-md py-2 pr-3 text-sm font-medium text-accent-700 dark:text-accent-300",
               focusRing,
             )}
           >

@@ -5,6 +5,7 @@ import type {
   WatchRunDto,
   WatchTrigger,
 } from "@shipmate/core";
+import { describeSchedule } from "./starters.js";
 
 /** GitHub events a watch can run on, in plain words (every event the server accepts). */
 export const GITHUB_EVENT_LABELS: Record<GitHubWatchEvent, string> = {
@@ -47,7 +48,7 @@ export function describeTrigger(
     case "cron": {
       const preset = CRON_PRESETS.find((p) => p.expression === trigger.expression.trim());
       const tz = trigger.timezone ? ` (${trigger.timezone})` : "";
-      return preset ? `${preset.label}${tz}` : `Cron ${trigger.expression}${tz}`;
+      return `${preset?.label ?? describeSchedule(trigger.expression)}${tz}`;
     }
     case "interval":
       return describeInterval(trigger.everyMinutes);

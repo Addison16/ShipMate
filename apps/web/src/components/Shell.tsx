@@ -1,7 +1,8 @@
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
+import { type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 import { useThemeText, useThemeWords, useUpdateAppearance } from "../appearance.js";
 import { ApprovalsProvider } from "../approvals.js";
 import { isAdmin, useAuth, useUser } from "../auth.js";
+import { lazyPage, preloadWhenIdle } from "../lib/lazy-page.js";
 import {
   activeNavId,
   canSee,
@@ -11,27 +12,7 @@ import {
   withWords,
 } from "../lib/nav.js";
 import { THEME_MODES } from "../lib/theme.js";
-import { ApiKeysPage } from "../pages/ApiKeys.js";
-import { AuditPage } from "../pages/Audit.js";
 import { BridgePage } from "../pages/Bridge.js";
-import { ChatBridgesPage } from "../pages/ChatBridges.js";
-import { CrewPage } from "../pages/Crew.js";
-import { DiscordPage } from "../pages/Discord.js";
-import { DocumentsPage } from "../pages/Documents.js";
-import { HealthPage } from "../pages/Health.js";
-import { ImportChatsPage } from "../pages/ImportChats.js";
-import { ListsPage } from "../pages/Lists.js";
-import { McpPage } from "../pages/Mcp.js";
-import { OpenRouterPage } from "../pages/OpenRouter.js";
-import { PromptsPage } from "../pages/Prompts.js";
-import { ProvidersPage } from "../pages/Providers.js";
-import { SettingsPage } from "../pages/Settings.js";
-import { SharedAppsPage } from "../pages/SharedApps.js";
-import { ShipyardPage } from "../pages/Shipyard.js";
-import { SkillsPage } from "../pages/Skills.js";
-import { UsagePage } from "../pages/Usage.js";
-import { UsersPage } from "../pages/Users.js";
-import { WatchesPage } from "../pages/Watches.js";
 import { href, navigate, useRoute } from "../router.js";
 import { TasksProvider } from "../tasks.js";
 import { socket, useSocketState } from "../ws.js";
@@ -39,6 +20,7 @@ import { ApprovalTray } from "./ApprovalTray.js";
 import { NavIcon } from "./icons.js";
 import { BrandLogo } from "./Logo.js";
 import { TabBar } from "./MobileNavigation.js";
+import { PageError } from "./PageError.js";
 import { QuickJump, QuickJumpButton, useQuickJumpShortcut } from "./QuickJump.js";
 import { RunningAppsProvider } from "./RunningApps.js";
 import { SettingsLayout } from "./SettingsLayout.js";
@@ -48,9 +30,36 @@ import { UpdateNotice, useUpdateNotice } from "./UpdateNotice.js";
 import { cx, focusRing, Loading, Page } from "./ui.js";
 import { useMenuSwipe } from "./useMenuSwipe.js";
 
-const ServersPage = lazy(async () => ({
-  default: (await import("../pages/Servers.js")).ServersPage,
-}));
+// Chat opens with the app; every other page is its own download.
+const ApiKeysPage = lazyPage(async () => (await import("../pages/ApiKeys.js")).ApiKeysPage);
+const AuditPage = lazyPage(async () => (await import("../pages/Audit.js")).AuditPage);
+const ChatBridgesPage = lazyPage(
+  async () => (await import("../pages/ChatBridges.js")).ChatBridgesPage,
+);
+const CrewPage = lazyPage(async () => (await import("../pages/Crew.js")).CrewPage);
+const DiscordPage = lazyPage(async () => (await import("../pages/Discord.js")).DiscordPage);
+const DocumentsPage = lazyPage(async () => (await import("../pages/Documents.js")).DocumentsPage);
+const HealthPage = lazyPage(async () => (await import("../pages/Health.js")).HealthPage);
+const ImportChatsPage = lazyPage(
+  async () => (await import("../pages/ImportChats.js")).ImportChatsPage,
+);
+const ListsPage = lazyPage(async () => (await import("../pages/Lists.js")).ListsPage);
+const McpPage = lazyPage(async () => (await import("../pages/Mcp.js")).McpPage);
+const OpenRouterPage = lazyPage(
+  async () => (await import("../pages/OpenRouter.js")).OpenRouterPage,
+);
+const PromptsPage = lazyPage(async () => (await import("../pages/Prompts.js")).PromptsPage);
+const ProvidersPage = lazyPage(async () => (await import("../pages/Providers.js")).ProvidersPage);
+const SettingsPage = lazyPage(async () => (await import("../pages/Settings.js")).SettingsPage);
+const SharedAppsPage = lazyPage(
+  async () => (await import("../pages/SharedApps.js")).SharedAppsPage,
+);
+const ShipyardPage = lazyPage(async () => (await import("../pages/Shipyard.js")).ShipyardPage);
+const SkillsPage = lazyPage(async () => (await import("../pages/Skills.js")).SkillsPage);
+const UsagePage = lazyPage(async () => (await import("../pages/Usage.js")).UsagePage);
+const UsersPage = lazyPage(async () => (await import("../pages/Users.js")).UsersPage);
+const WatchesPage = lazyPage(async () => (await import("../pages/Watches.js")).WatchesPage);
+const ServersPage = lazyPage(async () => (await import("../pages/Servers.js")).ServersPage);
 
 function SocketDot() {
   const state = useSocketState();
@@ -250,6 +259,12 @@ export function Shell() {
     if (!section) navigate("/bridge");
   }, [section]);
 
+  // The everyday places are ready before they are opened, and work offline once visited.
+  useEffect(
+    () => preloadWhenIdle([ListsPage, WatchesPage, CrewPage, ShipyardPage, SettingsPage]),
+    [],
+  );
+
   const navigation = user.preferences.mobileNavigation;
   const menu = useMenuSwipe(drawer, setDrawer, navigation?.swipe ?? true);
   useEffect(() => {
@@ -268,20 +283,7 @@ export function Shell() {
       page = <CrewPage slug={route[1] ?? null} />;
       break;
     case "servers":
-      page =
-        user.role === "owner" ? (
-          <Suspense
-            fallback={
-              <Page wide>
-                <Loading label="Loading servers…" />
-              </Page>
-            }
-          >
-            <ServersPage />
-          </Suspense>
-        ) : (
-          <NotFound />
-        );
+      page = user.role === "owner" ? <ServersPage /> : <NotFound />;
       break;
     case "lists":
       page = <ListsPage listId={route[1] ?? null} />;
@@ -349,6 +351,19 @@ export function Shell() {
     default:
       page = <NotFound />;
   }
+  page = (
+    <PageError key={section}>
+      <Suspense
+        fallback={
+          <Page wide>
+            <Loading />
+          </Page>
+        }
+      >
+        {page}
+      </Suspense>
+    </PageError>
+  );
   // Settings screens other than the overview get the grouped settings list beside them.
   if (settingsSection)
     page = (

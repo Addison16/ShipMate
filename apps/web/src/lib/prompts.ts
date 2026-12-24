@@ -34,3 +34,17 @@ export function matchPrompts<T extends { title: string }>(prompts: T[], query: s
     .sort((a, b) => Number(b.first) - Number(a.first) || a.index - b.index)
     .map((x) => x.p);
 }
+
+const IDEAS = [
+  { label: "Plan dinners", text: "Plan dinners for this week and add what we need to a list." },
+  { label: "Remind me", text: "Remind me tomorrow at 9:00 to " },
+  { label: "Look something up", text: "Look up the latest on " },
+  { label: "Build a small app", text: "Build me a small app that " },
+];
+
+/** What an empty chat offers to start with: the person's saved prompts, then a few ideas. */
+export function chatStarters(prompts: Pick<SavedPromptDto, "title" | "body">[]) {
+  const own = prompts.slice(0, 3).map((p) => ({ label: p.title, text: p.body }));
+  const have = new Set(own.map((s) => s.label));
+  return [...own, ...IDEAS.filter((s) => !have.has(s.label))].slice(0, 4);
+}

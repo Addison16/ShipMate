@@ -23,6 +23,7 @@ import { childEnv } from "./claude-cli.js";
 import type { CrewFolder } from "./folder.js";
 import { guardExtension } from "./guard.js";
 import { fitLocalTools } from "./local-budget.js";
+import { mcpPool } from "./mcp-pool.js";
 
 export interface CreateCrewSessionOptions {
   crew: CrewFolder;
@@ -291,6 +292,7 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
           autoEnableCodemode: false,
           errors: [],
         }),
+        createTransport: mcpPool.transports(agentDir),
         logPath: join(agentDir, "mcp.log"),
         startupWaitMs: 5000,
       }),

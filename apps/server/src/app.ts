@@ -8,6 +8,7 @@ import cookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
 import { type ClientEvent, type ServerEvent, SHIPMATE_VERSION } from "@shipmate/core";
+import { mcpPool } from "@shipmate/crew";
 import { createDb } from "@shipmate/db";
 import { coreServers } from "@shipmate/mcp-catalog";
 import { sql } from "drizzle-orm";
@@ -226,6 +227,7 @@ export async function buildApp(
     await services.telegram.stop();
     await services.slack.stop();
     await services.bridge.close();
+    await mcpPool.close();
     await close();
   });
 

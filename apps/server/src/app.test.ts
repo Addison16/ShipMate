@@ -241,6 +241,10 @@ describe.skipIf(!db)("Shipmate server", () => {
     expect(
       models.find((m: { ref: string }) => m.ref === "anthropic/claude-sonnet-5-5")?.available,
     ).toBe(true);
+    // Pickers ask for the usable ones only.
+    const usable = (await api("GET", "/api/models?usable=1")).json().models;
+    expect(usable).toEqual(models.filter((m: { available: boolean }) => m.available));
+    expect(usable.length).toBeLessThan(models.length);
     expect(
       (
         await api("PATCH", `/api/providers/${res.json().provider.id}`, {

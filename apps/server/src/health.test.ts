@@ -598,7 +598,7 @@ describe.skipIf(!db)("the Health page", () => {
     expect(byId(h, "disk")?.detail).toMatch(/free of/);
     expect(byId(h, "backups")).toMatchObject({
       status: "warn",
-      detail: "None yet; the nightly backup runs at 03:00 UTC",
+      detail: "None yet; the nightly backup runs at 03:00 (UTC)",
     });
     // Unconfigured bridges are left out rather than shown as problems.
     expect(h.checks.some((c) => c.id.startsWith("bridge:"))).toBe(false);

@@ -693,8 +693,10 @@ export interface UsageTotals {
 }
 
 export interface UsageResponse {
-  /** YYYY-MM, UTC. */
+  /** YYYY-MM, in `timeZone`. */
   month: string;
+  /** The household's time zone, which months and days follow; "UTC" until it is set. */
+  timeZone: string;
   totals: UsageTotals;
   byUser: Array<
     UsageTotals & {
@@ -710,7 +712,7 @@ export interface UsageResponse {
   byModel: Array<UsageTotals & { model: string }>;
   /** Spend per watch (routine) this month (phase 4). */
   byWatch: Array<UsageTotals & { watchId: string; name: string; capCents: number | null }>;
-  /** One entry per UTC day of the month up to today, zeros included (phase 4). */
+  /** One entry per day of the month up to today, zeros included (phase 4). */
   daily: Array<{
     date: string;
     costMicroUsd: number;
@@ -1486,8 +1488,9 @@ export interface BackupDto {
   trigger: string;
 }
 export interface BackupSettingsDto {
-  /** Nightly backups at this UTC hour (0-23); null = off. */
-  hourUtc: number | null;
+  /** Nightly backups at this hour (0-23) in `timezone`; null = off. */
+  hour: number | null;
+  timezone: string;
   /**
    * Keep this many most recent scheduled backups; older scheduled ones are deleted. Manual
    * and CLI backups stay until someone deletes them.
@@ -1507,7 +1510,7 @@ export interface BackupSettingsDto {
  * DELETE /api/backups/:name (owner) → { ok: true }
  * POST /api/backups/:name/restore (owner) { confirm: "RESTORE" } → { ok, restarting, safety }
  *   backs up the current state first (`safety`), replaces everything, then Shipmate restarts
- * PUT /api/backups/settings (owner) Partial<{ hourUtc, keep }> → { settings }
+ * PUT /api/backups/settings (owner) Partial<{ hour, timezone, keep }> → { settings }
  * CLI: `shipmate backup [--out file]`, `shipmate restore <file> --yes`, `shipmate doctor`
  */
 

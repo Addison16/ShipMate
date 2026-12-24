@@ -6,6 +6,7 @@ import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import type { UsageResponse, UsageTotals } from "@shipmate/core";
 import { crewMembers, type Db, usageEvents, users, watches } from "@shipmate/db";
 import { and, asc, eq, gte, isNotNull, lt, type SQL, sql } from "drizzle-orm";
+import { dayStart, localDate } from "./zone.js";
 
 export interface UsageContext {
   userId: string | null;
@@ -14,16 +15,16 @@ export interface UsageContext {
   routineId?: string | null;
 }
 
-/** Start (inclusive) and end (exclusive) of a UTC month given as YYYY-MM. */
-export function monthRange(month: string): { start: Date; end: Date } {
+/** Start (inclusive) and end (exclusive) of a month given as YYYY-MM, in the given time zone. */
+export function monthRange(month: string, zone = "UTC"): { start: Date; end: Date } {
   const m = /^(\d{4})-(\d{2})$/.exec(month);
   if (!m) throw new Error("month must be YYYY-MM");
   const y = Number(m[1]);
   const mo = Number(m[2]) - 1;
-  return { start: new Date(Date.UTC(y, mo, 1)), end: new Date(Date.UTC(y, mo + 1, 1)) };
+  return { start: dayStart(y, mo, 1, zone), end: dayStart(y, mo + 1, 1, zone) };
 }
 
-export const currentMonth = (now = new Date()) => now.toISOString().slice(0, 7);
+export const currentMonth = (now = new Date(), zone = "UTC") => localDate(now, zone).slice(0, 7);
 
 /** Cost in micro-USD. pi prices known models itself; fall back to the model's table. */
 export function costMicroUsd(model: Model<Api>, usage: Usage): number {
@@ -109,7 +110,15 @@ export function callCost(
 
 /** One row per model call so cost is attributable per user, crew and routine (Q3, Q4). */
 export class UsageService {
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    /** The household's time zone, which decides when a month (and a cap) starts over. */
+    readonly zone: () => Promise<string> = async () => "UTC",
+  ) {}
+
+  async currentMonth(now = new Date()): Promise<string> {
+    return currentMonth(now, await this.zone());
+  }
 
   /**
    * Store one model call. `durationMs` is how long the model took to answer (request to last
@@ -161,7 +170,8 @@ export class UsageService {
   }
 
   async #spend(filter: SQL, now: Date, countPlans = false): Promise<number> {
-    const { start, end } = monthRange(currentMonth(now));
+    const zone = await this.zone();
+    const { start, end } = monthRange(currentMonth(now, zone), zone);
     const cost = countPlans
       ? sql<string>`coalesce(sum(${usageEvents.costMicroUsd} + ${usageEvents.apiEquivalentMicroUsd}), 0)`
       : sql<string>`coalesce(sum(${usageEvents.costMicroUsd}), 0)`;
@@ -172,15 +182,16 @@ export class UsageService {
     return Number(row?.cost ?? 0);
   }
 
-  #where(month: string, onlyUserId?: string) {
-    const { start, end } = monthRange(month);
+  #where(month: string, zone: string, onlyUserId?: string) {
+    const { start, end } = monthRange(month, zone);
     const filters: SQL[] = [gte(usageEvents.createdAt, start), lt(usageEvents.createdAt, end)];
     if (onlyUserId) filters.push(eq(usageEvents.userId, onlyUserId));
     return { start, end, where: and(...filters) };
   }
 
   async summary(month: string, options: SummaryOptions = {}): Promise<UsageResponse> {
-    const { start, end, where } = this.#where(month, options.userId);
+    const zone = await this.zone();
+    const { start, where } = this.#where(month, zone, options.userId);
     const totals = {
       calls: sql<string>`count(*)`,
       inputTokens: sql<string>`coalesce(sum(${usageEvents.inputTokens}), 0)`,
@@ -247,7 +258,18 @@ export class UsageService {
       .leftJoin(watches, eq(watches.id, usageEvents.routineId))
       .where(and(where, isNotNull(usageEvents.routineId)))
       .groupBy(usageEvents.routineId, watches.name, watches.monthlyCapCents);
-    const day = sql<string>`to_char(${usageEvents.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+    // The moments this month's days begin, so far. Postgres sorts calls into them: it need not
+    // know the time zone, and a day with a clock change is as long as it was.
+    const now = options.now ?? new Date();
+    const [year = 0, monthNumber = 1] = month.split("-").map(Number);
+    const days: Date[] = [];
+    for (let d = 1; d <= new Date(Date.UTC(year, monthNumber, 0)).getUTCDate(); d++) {
+      const begins = dayStart(year, monthNumber - 1, d, zone);
+      if (begins < now) days.push(begins);
+    }
+    const starts = (days.length ? days : [start]).map((d) => `'${d.toISOString()}'`).join(",");
+    // Raw, as the same expression has to stand in both the select and the group by.
+    const day = sql<number>`width_bucket(${usageEvents.createdAt}, ${sql.raw(`array[${starts}]::timestamptz[]`)})`;
     const perDay = await this.db
       .select({
         date: day,
@@ -261,22 +283,18 @@ export class UsageService {
       .where(where)
       .groupBy(day);
 
-    const byDate = new Map(perDay.map((d) => [d.date, d]));
-    const now = options.now ?? new Date();
-    const last = Math.min(end.getTime(), now.getTime());
-    const daily: UsageResponse["daily"] = [];
-    for (let t = start.getTime(); t < last; t += 86_400_000) {
-      const date = new Date(t).toISOString().slice(0, 10);
-      const d = byDate.get(date);
-      daily.push({
-        date,
+    const byDate = new Map(perDay.map((d) => [Number(d.date), d]));
+    const daily: UsageResponse["daily"] = days.map((_, i) => {
+      const d = byDate.get(i + 1);
+      return {
+        date: `${month}-${String(i + 1).padStart(2, "0")}`,
         calls: Number(d?.calls ?? 0),
         costMicroUsd: Number(d?.costMicroUsd ?? 0),
         apiEquivalentMicroUsd: Number(d?.apiEquivalentMicroUsd ?? 0),
         tokens: Number(d?.tokens ?? 0),
         avgResponseMs: ms(d?.avgResponseMs),
-      });
-    }
+      };
+    });
 
     // Most spend first, then most subscription value; free (local) usage falls back to tokens.
     const byCost = <T extends UsageTotals>(a: T, b: T) =>
@@ -285,6 +303,7 @@ export class UsageService {
       b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens);
     return {
       month,
+      timeZone: zone,
       totals: all ? num(all) : num({} as never),
       byUser: byUser
         .map((r) => ({
@@ -318,7 +337,7 @@ export class UsageService {
 
   /** One CSV row per model call in the month, oldest first (GET /api/usage/export). */
   async exportCsv(month: string, onlyUserId?: string): Promise<string> {
-    const { where } = this.#where(month, onlyUserId);
+    const { where } = this.#where(month, await this.zone(), onlyUserId);
     const rows = await this.db
       .select({
         e: usageEvents,

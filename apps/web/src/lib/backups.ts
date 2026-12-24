@@ -1,7 +1,11 @@
 import type { BackupDto, BackupSettingsDto } from "@shipmate/core";
 import { request } from "../api.js";
 
-export type BackupSettingsUpdate = Partial<{ hourUtc: number | null; keep: number }>;
+export type BackupSettingsUpdate = Partial<{
+  hour: number | null;
+  timezone: string;
+  keep: number;
+}>;
 
 const enc = encodeURIComponent;
 
@@ -43,10 +47,35 @@ export const TRIGGER_LABEL: Record<string, string> = {
   cli: "CLI",
 };
 
-/** "03:00 UTC (05:00 your time)" for an hour 0-23. */
-export function describeHour(hourUtc: number, now = new Date()): string {
-  const utc = `${String(hourUtc).padStart(2, "0")}:00 UTC`;
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hourUtc));
-  const local = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  return d.getTimezoneOffset() === 0 ? utc : `${utc} (${local} your time)`;
+/** This device's IANA time zone. */
+export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+/** "3:00 AM" for an hour 0-23, the way this device writes times. */
+export function hourLabel(hour: number, minute = 0): string {
+  return new Date(2026, 0, 1, hour, minute).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** A saved nightly time as it reads on a clock in `zone` (this device's) today. */
+export function nightlyHere(
+  saved: { hour: number; timezone: string },
+  zone = deviceZone(),
+  now = new Date(),
+): { hour: number; minute: number } {
+  const clock = (timeZone: string) => {
+    const [h = 0, m = 0] = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+      .format(now)
+      .split(":")
+      .map(Number);
+    return h * 60 + m;
+  };
+  const day = 24 * 60;
+  const at = (((saved.hour * 60 + clock(zone) - clock(saved.timezone)) % day) + day) % day;
+  return { hour: Math.floor(at / 60), minute: at % 60 };
 }

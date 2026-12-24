@@ -112,7 +112,7 @@ or uses a fallback. Background checks send no chat prompts and do not renew the 
 token. If it expired while idle, the next chat or an owner's manual refresh renews it and
 checks again. Update the installed Codex CLI if it is too old for a new model.
 
-- **The default model** (Settings → General) is what new agents and starters use. An agent set
+- **The default model** (Settings → Models and cost → Default and local models) is what new agents and starters use. An agent set
   to `model: default` follows it when it changes, and **Put everyone on the crew default** moves
   existing agents over.
 - **One agent's model**: the picker on the agent's page. Pickers are two steps: where it runs
@@ -131,7 +131,7 @@ When a model reaches a usage limit, the next backup model answers instead. That 
 or ChatGPT plan's 5-hour or weekly limit, an API key's quota or rate limit, and credits that
 have run out. A note in the chat says which model took over.
 
-- **For everyone:** Settings → General → **Backup models**, under the default model. Pick up to
+- **For everyone:** Settings → Models and cost → Default and local models → **Backup models**, under the default model. Pick up to
   three, in order.
 - **For one agent:** its Settings tab → **Backup models**. If an agent has its own backups, it
   uses those instead of the ones in Settings.
@@ -148,7 +148,7 @@ have run out. A note in the chat says which model took over.
 
 To try the [Free Models Router](https://openrouter.ai/docs/guides/routing/routers/free-router),
 add a key under **Settings → OpenRouter**. If you have limited the list of models, include
-`openrouter/free`. Choose it as your default under **Settings → General** or for one agent
+`openrouter/free`. Choose it as your default under **Settings → Models and cost → Default and local models** or for one agent
 on that agent's **Settings** tab. Choose a specific `:free` variant if you prefer a fixed model.
 
 **Which model answered?** Under the agent's name, a line such as

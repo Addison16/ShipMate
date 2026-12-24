@@ -5,8 +5,10 @@ import { useUser } from "../auth.js";
 import {
   backupDownloadUrl,
   backupsApi,
-  describeHour,
+  deviceZone,
   formatBytes,
+  hourLabel,
+  nightlyHere,
   TRIGGER_LABEL,
 } from "../lib/backups.js";
 import { useResource } from "../lib/useResource.js";
@@ -38,6 +40,7 @@ export function BackupSettings() {
 function BackupSettingsCard() {
   const res = useResource(() => backupsApi.list());
   const [hour, setHour] = useState("off");
+  const [kept, setKept] = useState<string | null>(null);
   const [keep, setKeep] = useState("7");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -48,7 +51,13 @@ function BackupSettingsCard() {
   useEffect(() => {
     const s = res.data?.settings;
     if (!s) return;
-    setHour(s.hourUtc === null ? "off" : String(s.hourUtc));
+    if (s.hour === null) setHour("off");
+    else {
+      const here = nightlyHere({ hour: s.hour, timezone: s.timezone });
+      // Between two hours here (a half-hour zone away): kept as it is until another is picked.
+      setHour(here.minute ? "keep" : String(here.hour));
+      setKept(here.minute ? hourLabel(here.hour, here.minute) : null);
+    }
     setKeep(String(s.keep));
   }, [res.data?.settings]);
 
@@ -110,7 +119,11 @@ function BackupSettingsCard() {
     setSaved(false);
     try {
       const { settings } = await backupsApi.updateSettings({
-        hourUtc: hour === "off" ? null : Number(hour),
+        ...(hour === "keep"
+          ? {}
+          : hour === "off"
+            ? { hour: null }
+            : { hour: Number(hour), timezone: deviceZone() }),
         keep: keepN,
       });
       if (res.data) res.setData({ ...res.data, settings });
@@ -126,7 +139,7 @@ function BackupSettingsCard() {
   return (
     <Card>
       <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
-        The database and the data folder (crew, skills, settings; workspaces are left out) in one
+        The database and the data folder (agents, skills, settings; workspaces are left out) in one
         .tar.gz{res.data ? ` in ${res.data.settings.dir}` : ""}. Stored keys stay encrypted, so keep
         SHIPMATE_SECRET (or the .secret file, which is included) safe. Restore puts everything back
         to how it was in a backup.
@@ -193,13 +206,15 @@ function BackupSettingsCard() {
           <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
             <SelectField
               label="Nightly backup"
+              hint={`Your time (${deviceZone().replaceAll("_", " ")}).`}
               value={hour}
               onChange={(e) => setHour(e.target.value)}
             >
               <option value="off">Off</option>
+              {kept && <option value="keep">{kept}</option>}
               {HOURS.map((h) => (
                 <option key={h} value={String(h)}>
-                  {describeHour(h)}
+                  {hourLabel(h)}
                 </option>
               ))}
             </SelectField>

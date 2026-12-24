@@ -139,7 +139,7 @@ export function ImportCrewPage() {
       </a>
       <PageHeader
         title={t("Import a crew member")}
-        description="From a .shipmate-crew.json file someone shared, or a link to one. You see everything before it comes aboard, and it waits for review before first use."
+        description="From a .shipmate-crew.json file someone shared, or a link to one. You see everything before it is added, and it waits for review before first use."
       />
       <Card>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -284,7 +284,7 @@ export function ImportCrewPage() {
               label="Slug"
               required
               pattern="[a-z0-9][a-z0-9\-]{0,39}"
-              hint="The folder name here. Change it if you want both versions aboard."
+              hint="The folder name here. Change it if you want to keep both versions."
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
             />

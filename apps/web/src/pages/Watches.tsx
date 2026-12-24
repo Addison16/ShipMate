@@ -832,7 +832,7 @@ function WatchForm({
         inputMode="decimal"
         placeholder="No cap"
         hint={t(
-          "Runs stop and are marked failed once this watch has spent this much in the month (UTC).",
+          "Runs stop and are marked failed once this watch has spent this much in the month.",
         )}
         value={f.cap}
         onChange={(e) => set("cap", e.target.value)}
@@ -871,7 +871,7 @@ function NewWatch() {
       >
         ← {t("Watches")}
       </a>
-      <PageHeader title="New watch" />
+      <PageHeader title={`New ${singular(useThemeWords().watches).toLowerCase()}`} />
       <Card>
         {crew.length === 0 ? (
           <Muted>{t("Loading Crew…")}</Muted>
@@ -1094,6 +1094,7 @@ function RunHistory({
 }
 
 function RunTranscript({ watchId, runId }: { watchId: string; runId: string }) {
+  const t = useThemeText();
   const user = useUser();
   const data = useResource(async () => {
     const [{ watches }, { runs }] = await Promise.all([
@@ -1119,7 +1120,7 @@ function RunTranscript({ watchId, runId }: { watchId: string; runId: string }) {
         href={href(`/watches/${watchId}`)}
         className="text-sm text-accent-700 hover:underline dark:text-accent-300"
       >
-        ← {data.data?.watch?.name ?? "Watch"}
+        ← {data.data?.watch?.name ?? t("Watches")}
       </a>
       <PageHeader
         title="Run transcript"

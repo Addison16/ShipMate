@@ -92,6 +92,21 @@ export class ProfileService {
     return { ...parseHouseholdFacts(stored), updatedAt: stored?.updatedAt ?? null };
   }
 
+  /** The household's time zone, else the one in the owner's profile; UTC until one is set. */
+  async homeZone(): Promise<string> {
+    const home = (await this.household()).timezone.trim();
+    if (home && isTimeZone(home)) return home;
+    const [owner] = await this.db
+      .select({ p: userProfiles.profile })
+      .from(userProfiles)
+      .innerJoin(users, eq(users.id, userProfiles.userId))
+      .where(eq(users.role, "owner"))
+      .orderBy(users.createdAt)
+      .limit(1);
+    const own = parsePersonProfile(owner?.p).timezone.trim();
+    return own && isTimeZone(own) ? own : "UTC";
+  }
+
   async setHousehold(patch: z.infer<typeof UpdateHouseholdSchema>): Promise<HouseholdDto> {
     const current = await this.household();
     const { updatedAt: _, ...facts } = current;

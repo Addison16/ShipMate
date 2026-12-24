@@ -304,8 +304,12 @@ export const api = {
     request<{ household: HouseholdDto }>("PUT", "/api/household", body),
 
   // usage
-  usage: (month: string, scope: "me" | "all") =>
-    request<UsageResponse>("GET", `/api/usage?month=${enc(month)}&scope=${scope}`),
+  /** Without a month: the current one in the household's time zone. */
+  usage: (month: string | null, scope: "me" | "all") =>
+    request<UsageResponse>(
+      "GET",
+      `/api/usage?scope=${scope}${month ? `&month=${enc(month)}` : ""}`,
+    ),
 
   // health and updates
   releaseStatus: () => request<ReleaseStatusDto>("GET", "/api/health/release"),
@@ -363,11 +367,18 @@ export const api = {
       decision,
       ...(answer !== undefined ? { answer } : {}),
     }),
-  audit: (q: { crew?: string; user?: string; before?: string; limit?: number }) => {
+  audit: (q: {
+    crew?: string;
+    user?: string;
+    before?: string;
+    lookups?: "show" | "hide";
+    limit?: number;
+  }) => {
     const params = new URLSearchParams();
     if (q.crew) params.set("crew", q.crew);
     if (q.user) params.set("user", q.user);
     if (q.before) params.set("before", q.before);
+    if (q.lookups) params.set("lookups", q.lookups);
     if (q.limit) params.set("limit", String(q.limit));
     const qs = params.toString();
     return request<{ events: AuditEventDto[] }>("GET", `/api/audit${qs ? `?${qs}` : ""}`);

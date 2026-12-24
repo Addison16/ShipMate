@@ -171,7 +171,7 @@ export async function createServices(
     fetch: options.googleFetch,
   });
   const mcp = new McpService(db, vault, crew, config.SHIPMATE_MCP === "on", google);
-  const usage = new UsageService(db);
+  const usage = new UsageService(db, () => profiles.homeZone());
   const audit = new AuditService(db);
   const skills = new SkillService(config.dirs.root, crew);
   // Approvals reach people through the Bridge's sockets, which exist once the Bridge does.
@@ -193,6 +193,7 @@ export async function createServices(
     db,
     providers,
     file: join(config.dirs.pi, "plan-limits.json"),
+    zone: usage.zone,
   });
   const openrouter = new OpenRouterService({
     db,

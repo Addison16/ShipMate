@@ -221,7 +221,9 @@ function ProjectList() {
       <PageHeader
         icon="shipyard"
         title={words.shipyard}
-        description="Software projects your crew works on: pull requests, issues, and a sandbox to run code in."
+        description={t(
+          "Software projects your crew members work on: pull requests, issues, and a sandbox to run code in.",
+        )}
         actions={
           admin && !adding ? (
             <Button variant="primary" onClick={() => setAdding(true)}>
@@ -683,9 +685,9 @@ function PlanFeature({ projectId }: { projectId: string }) {
         className="space-y-3"
       >
         <TextAreaField
-          label="What should the crew plan?"
+          label="What should be planned?"
           rows={4}
-          placeholder="Describe the feature, constraints and anything the crew should know."
+          placeholder="Describe the feature, constraints and anything else to know."
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
         />
@@ -1280,6 +1282,7 @@ function TokenCard({
   project: ProjectDto;
   onChange: (p: ProjectDto) => void;
 }) {
+  const t = useThemeText();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1327,7 +1330,7 @@ function TokenCard({
               variant="danger"
               disabled={busy}
               onClick={() => {
-                if (window.confirm("Clear the stored token? The crew loses GitHub access."))
+                if (window.confirm(t("Clear the stored token? Crew members lose GitHub access.")))
                   void save("");
               }}
             >
@@ -1400,7 +1403,7 @@ function JobSettingsCard({
             onChange={(e) => set("reviewerSlug", e.target.value)}
             hint="Reviews each pull request once CI is green and posts the review on GitHub; blocking findings go back to be fixed before it is marked ready."
           >
-            <option value="">No crew review</option>
+            <option value="">No review</option>
             {reviewers.map((c) => (
               <option key={c.slug} value={c.slug}>
                 {crewName(c.name)} ({t(c.role)})
@@ -1488,9 +1491,9 @@ function WebhookCard({
         )}
       </div>
       <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
-        Lets the crew react as things happen: new and labelled issues start jobs, failed CI goes
-        back to be fixed, and comments and reviews reach the conversation that opened the pull
-        request. {t("Watches can run on these events too.")} Without a webhook, Shipmate checks
+        {t("Lets crew members react as things happen:")} new and labelled issues start jobs, failed
+        CI goes back to be fixed, and comments and reviews reach the conversation that opened the
+        pull request. {t("Watches can run on these events too.")} Without a webhook, Shipmate checks
         GitHub every minute for jobs and their CI instead.
       </p>
       {project.webhookUrl ? (

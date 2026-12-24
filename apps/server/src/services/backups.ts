@@ -19,11 +19,11 @@ import type { AuditService } from "./audit.js";
 import type { SettingsService } from "./settings.js";
 
 const SETTINGS_KEY = "backups";
-export const DEFAULT_BACKUP_SETTINGS = { hourUtc: 3 as number | null, keep: 7 };
+export const DEFAULT_BACKUP_SETTINGS = { hour: 3 as number | null, timezone: "UTC", keep: 7 };
 
 /**
  * Backups of the database and the data folder, written to the backups folder (inside the data
- * volume by default). A nightly job runs at `hourUtc`; only scheduled backups are pruned to the
+ * volume by default). A nightly job runs at `hour`; only scheduled backups are pruned to the
  * newest `keep`, so manual and CLI backups stay until someone deletes them.
  */
 export class BackupService {
@@ -49,25 +49,32 @@ export class BackupService {
   ) {}
 
   async getSettings(): Promise<BackupSettingsDto> {
-    const stored = await this.settings.getJson<Partial<BackupSettingsDto>>(SETTINGS_KEY);
+    // Schedules saved before time zones were kept hold only an hour in UTC.
+    const stored = await this.settings.getJson<
+      Partial<BackupSettingsDto> & { hourUtc?: number | null }
+    >(SETTINGS_KEY);
+    const hour = stored?.hour === undefined ? stored?.hourUtc : stored.hour;
     return {
-      hourUtc: stored?.hourUtc === undefined ? DEFAULT_BACKUP_SETTINGS.hourUtc : stored.hourUtc,
+      hour: hour === undefined ? DEFAULT_BACKUP_SETTINGS.hour : hour,
+      timezone: stored?.timezone ?? DEFAULT_BACKUP_SETTINGS.timezone,
       keep: stored?.keep ?? DEFAULT_BACKUP_SETTINGS.keep,
       dir: this.dir,
     };
   }
 
   async updateSettings(patch: {
-    hourUtc?: number | null | undefined;
+    hour?: number | null | undefined;
+    timezone?: string | undefined;
     keep?: number | undefined;
   }): Promise<BackupSettingsDto> {
     const current = await this.getSettings();
     const next = {
-      hourUtc: patch.hourUtc === undefined ? current.hourUtc : patch.hourUtc,
+      hour: patch.hour === undefined ? current.hour : patch.hour,
+      timezone: patch.timezone ?? current.timezone,
       keep: patch.keep ?? current.keep,
     };
     await this.settings.setJson(SETTINGS_KEY, next);
-    if (this.#started) this.#schedule(next.hourUtc);
+    if (this.#started) this.#schedule(next);
     return { ...next, dir: this.dir };
   }
 
@@ -234,7 +241,7 @@ export class BackupService {
 
   async start(): Promise<void> {
     this.#started = true;
-    this.#schedule((await this.getSettings()).hourUtc);
+    this.#schedule(await this.getSettings());
   }
 
   async stop(): Promise<void> {
@@ -249,11 +256,11 @@ export class BackupService {
     return this.#job?.nextRun() ?? null;
   }
 
-  #schedule(hourUtc: number | null) {
+  #schedule({ hour, timezone }: { hour: number | null; timezone: string }) {
     this.#job?.stop();
     this.#job = null;
-    if (hourUtc === null) return;
-    this.#job = new Cron(`0 ${hourUtc} * * *`, { timezone: "UTC", protect: true }, () => {
+    if (hour === null) return;
+    this.#job = new Cron(`0 ${hour} * * *`, { timezone, protect: true }, () => {
       void this.run("scheduled").catch(() => {});
     });
   }

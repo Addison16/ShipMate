@@ -105,7 +105,7 @@ function MyProfile({ initial }: { initial: ProfileDto }) {
                 Use this device's timezone ({tz})
               </button>
             ) : (
-              "An IANA name; crew use it for times and reminders."
+              t("An IANA name; crew members use it for times and reminders.")
             )
           }
           value={p.timezone}
@@ -135,8 +135,8 @@ function MyProfile({ initial }: { initial: ProfileDto }) {
             className="mt-0.5 size-4 accent-accent-700"
           />
           <span>
-            Share with the household: crew working for others may read it too (say, the Galley
-            planning dinner for everyone).
+            {t("Share with the household: crew members working for others may read it too")} (say,
+            the Galley planning dinner for everyone).
           </span>
         </label>
         <ErrorText>{error}</ErrorText>
@@ -196,7 +196,7 @@ function Household({ initial }: { initial: HouseholdDto }) {
         <SelectField
           label="Shipmate is for"
           className="max-w-sm"
-          hint="Tells the crew what kind of help to expect."
+          hint={t("Tells crew members what kind of help to expect.")}
           disabled={!canEdit}
           value={h.use}
           onChange={(e) => set("use", e.target.value as HouseholdDto["use"])}

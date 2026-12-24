@@ -56,6 +56,7 @@ import {
   SETTINGS_GROUPS,
   type SettingsSection,
   searchDestinations,
+  settingsEntries,
   visibleSections,
 } from "../lib/nav.js";
 import { useModelResource, useResource } from "../lib/useResource.js";
@@ -109,9 +110,15 @@ export function SettingsPage({ section }: { section: string }) {
     case "general":
       return (
         <SettingsSectionPage title="General">
-          <InstanceSettings />
+          <InstanceSettings part="general" />
           <WebSearchSettings />
           <SetupGuide />
+        </SettingsSectionPage>
+      );
+    case "models":
+      return (
+        <SettingsSectionPage title="Default and local models">
+          <InstanceSettings part="models" />
         </SettingsSectionPage>
       );
     case "media":
@@ -188,7 +195,10 @@ function SettingsOverview() {
   const user = useUser();
   const t = useThemeText();
   const [query, setQuery] = useState("");
-  const sections = searchDestinations(visibleSections(user), query);
+  // Searching finds every section by its own name; browsing shows the short list.
+  const sections = query.trim()
+    ? searchDestinations(visibleSections(user), query)
+    : settingsEntries(user);
   const grouped = query.trim() ? [{ group: null, items: sections }] : groupSections(sections);
   return (
     <Page>
@@ -259,7 +269,11 @@ function groupSections(sections: SettingsSection[]) {
   })).filter((g) => g.items.length > 0);
 }
 
-function InstanceSettings() {
+/**
+ * Settings everyone on this Shipmate shares: General (the coordinator and how much runs at once)
+ * or everything about models, which sits with the providers.
+ */
+function InstanceSettings({ part }: { part: "general" | "models" }) {
   const user = useUser();
   const owner = user.role === "owner";
   const t = useThemeText();
@@ -339,208 +353,228 @@ function InstanceSettings() {
 
   return (
     <Card>
-      <h2 className="mb-1 font-semibold">Instance</h2>
+      <h2 className="mb-1 font-semibold">
+        {part === "general" ? "For everyone" : "Models for everyone"}
+      </h2>
       <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
         {owner ? "Shared by everyone on this instance." : "Only the owner can change these."}
       </p>
       <ErrorText>{settings.error}</ErrorText>
       {settings.data && (
         <form onSubmit={save} className="space-y-4">
-          <TextField
-            label="Coordinator name"
-            hint={t(`The coordinator crew member (${settings.data.captainSlug}) runs the Bridge.`)}
-            required
-            disabled={!owner}
-            value={captainName}
-            onChange={(e) => setCaptainName(e.target.value)}
-          />
-          <ModelSelect
-            label={t("Crew default model")}
-            hint={t(
-              "Every crew member set to Crew default uses this, and follows it when you change it. A crew member can still get its own model on its page.",
-            )}
-            value={defaultModel}
-            onChange={setDefaultModel}
-            models={models.data}
-            disabled={!owner}
-            claudeCode={claudeSignedIn || providerOf(defaultModel) === CLAUDE_CODE_PROVIDER}
-            codexModels={codexModels}
-            cursorModels={cursorModels}
-            geminiModels={geminiModels}
-          />
-          {models.data && !cli.loading && !codex.loading && !cursor.loading && !gemini.loading && (
-            <DefaultModelNotice
-              status={defaultModelStatus(
-                defaultModel,
-                models.data,
-                claudeSignedIn,
-                codexModels.length > 0,
-                cursorModels.length > 0,
-                geminiModels.length > 0,
-              )}
-              claudeSignedIn={claudeSignedIn}
-              saved={defaultModel === settings.data.defaultModel}
-            />
-          )}
-          <BackupModels
-            value={backupModels}
-            onChange={setBackupModels}
-            models={models.data}
-            disabled={!owner}
-            claudeCode={claudeSignedIn}
-            codexModels={codexModels}
-            cursorModels={cursorModels}
-            geminiModels={geminiModels}
-            hint={t(
-              "When an agent's model reaches a usage limit, the next one here answers instead. Agents can have their own on their Settings tab.",
-            )}
-            emptyNote={owner ? undefined : "None."}
-          />
-          {owner && ownModel.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="text-slate-600 dark:text-slate-400">
-                {ownModel.length === 1
-                  ? `${crewName(ownModel[0]?.name ?? "")} has its own model.`
-                  : t(`${ownModel.length} crew members have their own model.`)}
-              </span>
-              <Button
-                type="button"
-                disabled={moving}
-                onClick={async () => {
-                  setMoving(true);
-                  setError(null);
-                  try {
-                    await api.moveCrewToDefaultModel();
-                    await crew.reload();
-                  } catch (err) {
-                    setError(errorMessage(err));
-                  } finally {
-                    setMoving(false);
-                  }
-                }}
+          {part === "general" && (
+            <>
+              <TextField
+                label="Coordinator name"
+                hint={t(
+                  `The coordinator crew member (${settings.data.captainSlug}) answers in the Bridge and hands work to the others.`,
+                )}
+                required
+                disabled={!owner}
+                value={captainName}
+                onChange={(e) => setCaptainName(e.target.value)}
+              />
+              <SelectField
+                label="Tasks at once"
+                hint="How many handed-over jobs run at the same time. Pick fewer if your model or computer is slow."
+                disabled={!owner}
+                value={String(tasksAtOnce)}
+                onChange={(e) => setTasksAtOnce(Number(e.target.value))}
               >
-                {moving ? "Switching…" : "Put everyone on the crew default"}
-              </Button>
-            </div>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </SelectField>
+              <div className="flex items-center gap-2 text-sm">
+                <span className="font-medium">Core MCP servers:</span>
+                {settings.data.mcpEnabled ? (
+                  <Badge tone="ok">enabled</Badge>
+                ) : (
+                  <Badge>disabled</Badge>
+                )}
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  (set in the server config)
+                </span>
+              </div>
+            </>
           )}
-          <SelectField
-            label="Local reasoning"
-            hint="For chats on Ollama and OpenAI-compatible servers. Auto narrows the tool list, plans multi-step work and reviews research, attachments and failed lookups. Extra calls take time and may cost money on hosted endpoints."
-            disabled={!owner}
-            value={localReasoning}
-            onChange={(e) => setLocalReasoning(e.target.value as LocalReasoning)}
-          >
-            <option value="auto">Auto</option>
-            <option value="thorough">Thorough · plan and review every eligible request</option>
-            <option value="off">Off · no extra calls</option>
-          </SelectField>
-          {(
-            [
-              ["Simple questions", localSimpleModel, setLocalSimpleModel],
-              ["Complex questions and research", localComplexModel, setLocalComplexModel],
-            ] as const
-          ).map(([label, value, setValue]) => (
-            <SelectField
-              key={label}
-              label={label}
-              hint={
-                label === "Simple questions"
-                  ? "Optional for local chats. The chosen server receives the chat history and can run tools. Private chats keep their assigned model."
-                  : "Use a stronger model for diagnostics and research. Multi-step tasks in between keep the assigned model."
-              }
-              disabled={!owner || localReasoning === "off"}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-            >
-              <option value="">Assigned model</option>
-              {value && !local.some((m) => m.ref === value) && (
-                <option value={value}>{value} (unavailable)</option>
+          {part === "models" && (
+            <>
+              <ModelSelect
+                label="Default model"
+                hint={t(
+                  "Every crew member set to the default uses this, and follows it when you change it. A crew member can still get its own model on its page.",
+                )}
+                value={defaultModel}
+                onChange={setDefaultModel}
+                models={models.data}
+                disabled={!owner}
+                claudeCode={claudeSignedIn || providerOf(defaultModel) === CLAUDE_CODE_PROVIDER}
+                codexModels={codexModels}
+                cursorModels={cursorModels}
+                geminiModels={geminiModels}
+              />
+              {models.data &&
+                !cli.loading &&
+                !codex.loading &&
+                !cursor.loading &&
+                !gemini.loading && (
+                  <DefaultModelNotice
+                    status={defaultModelStatus(
+                      defaultModel,
+                      models.data,
+                      claudeSignedIn,
+                      codexModels.length > 0,
+                      cursorModels.length > 0,
+                      geminiModels.length > 0,
+                    )}
+                    claudeSignedIn={claudeSignedIn}
+                    saved={defaultModel === settings.data.defaultModel}
+                  />
+                )}
+              <BackupModels
+                value={backupModels}
+                onChange={setBackupModels}
+                models={models.data}
+                disabled={!owner}
+                claudeCode={claudeSignedIn}
+                codexModels={codexModels}
+                cursorModels={cursorModels}
+                geminiModels={geminiModels}
+                hint={t(
+                  "When an agent's model reaches a usage limit, the next one here answers instead. Agents can have their own on their Settings tab.",
+                )}
+                emptyNote={owner ? undefined : "None."}
+              />
+              {owner && ownModel.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    {ownModel.length === 1
+                      ? `${crewName(ownModel[0]?.name ?? "")} has its own model.`
+                      : t(`${ownModel.length} crew members have their own model.`)}
+                  </span>
+                  <Button
+                    type="button"
+                    disabled={moving}
+                    onClick={async () => {
+                      setMoving(true);
+                      setError(null);
+                      try {
+                        await api.moveCrewToDefaultModel();
+                        await crew.reload();
+                      } catch (err) {
+                        setError(errorMessage(err));
+                      } finally {
+                        setMoving(false);
+                      }
+                    }}
+                  >
+                    {moving ? "Switching…" : "Put everyone on the default"}
+                  </Button>
+                </div>
               )}
-              {local.map((m) => (
-                <option key={m.ref} value={m.ref}>
-                  {m.ref}
-                </option>
+              <SelectField
+                label="Local reasoning"
+                hint="For chats on Ollama and OpenAI-compatible servers. Auto narrows the tool list, plans multi-step work and reviews research, attachments and failed lookups. Extra calls take time and may cost money on hosted endpoints."
+                disabled={!owner}
+                value={localReasoning}
+                onChange={(e) => setLocalReasoning(e.target.value as LocalReasoning)}
+              >
+                <option value="auto">Auto</option>
+                <option value="thorough">Thorough · plan and review every eligible request</option>
+                <option value="off">Off · no extra calls</option>
+              </SelectField>
+              {(
+                [
+                  ["Simple questions", localSimpleModel, setLocalSimpleModel],
+                  ["Complex questions and research", localComplexModel, setLocalComplexModel],
+                ] as const
+              ).map(([label, value, setValue]) => (
+                <SelectField
+                  key={label}
+                  label={label}
+                  hint={
+                    label === "Simple questions"
+                      ? "Optional for local chats. The chosen server receives the chat history and can run tools. Private chats keep their assigned model."
+                      : "Use a stronger model for diagnostics and research. Multi-step tasks in between keep the assigned model."
+                  }
+                  disabled={!owner || localReasoning === "off"}
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                >
+                  <option value="">Assigned model</option>
+                  {value && !local.some((m) => m.ref === value) && (
+                    <option value={value}>{value} (unavailable)</option>
+                  )}
+                  {local.map((m) => (
+                    <option key={m.ref} value={m.ref}>
+                      {m.ref}
+                    </option>
+                  ))}
+                </SelectField>
               ))}
-            </SelectField>
-          ))}
-          <SelectField
-            label="Learn confirmed solutions"
-            hint="After a person replies “that worked” in a one-on-one local chat, save the question and fix in their crew member’s personal Memory. For multiple suggestions, say “That worked, I…” and name the fix. They can edit or delete it there. Excludes private and group chats."
-            disabled={!owner || localReasoning === "off"}
-            value={learnSolutions ? "on" : "off"}
-            onChange={(e) => setLearnSolutions(e.target.value === "on")}
-          >
-            <option value="on">Save and suggest confirmed fixes (default)</option>
-            <option value="off">Off</option>
-          </SelectField>
-          <SelectField
-            label="Reviewer for local chats"
-            hint="A failed review can trigger one rewrite and a second check. Private chats and attachments always use the answering model for review."
-            disabled={!owner || localReasoning === "off"}
-            value={localReviewer}
-            onChange={(e) => setLocalReviewer(e.target.value)}
-          >
-            <option value="">Same model · fresh context</option>
-            {localReviewer && !reviewers.some((m) => m.ref === localReviewer) && (
-              <option value={localReviewer}>{localReviewer} (unavailable)</option>
-            )}
-            {local.length > 0 && (
-              <optgroup label="Your model servers">
-                {local.map((m) => (
-                  <option key={m.ref} value={m.ref}>
-                    {m.ref}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {free.length > 0 && (
-              <optgroup label="OpenRouter · free only">
-                {free.map((m) => (
-                  <option key={m.ref} value={m.ref}>
-                    {m.id === "openrouter/free" ? "Free Models Router (automatic)" : m.id}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </SelectField>
-          {localReviewer && localReasoning !== "off" && (
-            <p className="text-sm text-amber-800 dark:text-amber-300">
-              {localReviewer.startsWith("openrouter/")
-                ? "OpenRouter and its selected provider"
-                : "The selected server"}{" "}
-              will receive each reviewed request, answer, tool names and public web excerpts for
-              everyone on this instance. Answers can include private information.
-            </p>
+              <SelectField
+                label="Learn confirmed solutions"
+                hint="After a person replies “that worked” in a one-on-one local chat, save the question and fix in that agent’s memory for them. For multiple suggestions, say “That worked, I…” and name the fix. They can edit or delete it there. Excludes private and group chats."
+                disabled={!owner || localReasoning === "off"}
+                value={learnSolutions ? "on" : "off"}
+                onChange={(e) => setLearnSolutions(e.target.value === "on")}
+              >
+                <option value="on">Save and suggest confirmed fixes (default)</option>
+                <option value="off">Off</option>
+              </SelectField>
+              <SelectField
+                label="Reviewer for local chats"
+                hint="A failed review can trigger one rewrite and a second check. Private chats and attachments always use the answering model for review."
+                disabled={!owner || localReasoning === "off"}
+                value={localReviewer}
+                onChange={(e) => setLocalReviewer(e.target.value)}
+              >
+                <option value="">Same model · fresh context</option>
+                {localReviewer && !reviewers.some((m) => m.ref === localReviewer) && (
+                  <option value={localReviewer}>{localReviewer} (unavailable)</option>
+                )}
+                {local.length > 0 && (
+                  <optgroup label="Your model servers">
+                    {local.map((m) => (
+                      <option key={m.ref} value={m.ref}>
+                        {m.ref}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {free.length > 0 && (
+                  <optgroup label="OpenRouter · free only">
+                    {free.map((m) => (
+                      <option key={m.ref} value={m.ref}>
+                        {m.id === "openrouter/free" ? "Free Models Router (automatic)" : m.id}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </SelectField>
+              {localReviewer && localReasoning !== "off" && (
+                <p className="text-sm text-amber-800 dark:text-amber-300">
+                  {localReviewer.startsWith("openrouter/")
+                    ? "OpenRouter and its selected provider"
+                    : "The selected server"}{" "}
+                  will receive each reviewed request, answer, tool names and public web excerpts for
+                  everyone on this instance. Answers can include private information.
+                </p>
+              )}
+              {owner && !free.length && (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  To offer free cloud reviewers,{" "}
+                  <a className="underline" href={href("/openrouter")}>
+                    connect OpenRouter and allow a free model
+                  </a>
+                  .
+                </p>
+              )}
+            </>
           )}
-          {owner && !free.length && (
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              To offer free cloud reviewers,{" "}
-              <a className="underline" href={href("/openrouter")}>
-                connect OpenRouter and allow a free model
-              </a>
-              .
-            </p>
-          )}
-          <SelectField
-            label="Tasks at once"
-            hint="How many handed-over jobs run at the same time. Pick fewer if your model or computer is slow."
-            disabled={!owner}
-            value={String(tasksAtOnce)}
-            onChange={(e) => setTasksAtOnce(Number(e.target.value))}
-          >
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </SelectField>
-          <div className="flex items-center gap-2 text-sm">
-            <span className="font-medium">Core MCP servers:</span>
-            {settings.data.mcpEnabled ? <Badge tone="ok">enabled</Badge> : <Badge>disabled</Badge>}
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              (set in the server config)
-            </span>
-          </div>
           <ErrorText>{error}</ErrorText>
           {owner && (
             <div className="flex items-center gap-3">
@@ -574,7 +608,7 @@ function DefaultModelNotice({
     <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
       {saved ? "This model is not set up on this instance" : "That model is not set up yet"}
       {status.fallback && saved
-        ? `, so crew on the crew default use ${status.fallback} for now. `
+        ? `, so anyone on the default uses ${status.fallback} for now. `
         : ". "}
       {pick}
     </p>

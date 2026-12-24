@@ -677,9 +677,9 @@ function ModelStep({ nav }: { nav: StepNav }) {
 
   return (
     <>
-      <StepHeader eyebrow="Give the crew a brain" title="Connect an AI model">
+      <StepHeader eyebrow="First, a model" title="Connect an AI model">
         {t(
-          "The crew thinks with a language model. Pick how you want to run it. You can add more later on the Providers page, and each crew member can use a different one.",
+          "Crew members think with a language model. Pick how you want to run it. You can add more later on the Providers page, and each crew member can use a different one.",
         )}
       </StepHeader>
 
@@ -751,7 +751,7 @@ function ModelStep({ nav }: { nav: StepNav }) {
             </span>
             <span className="block text-slate-600 dark:text-slate-400">
               {t(
-                "Claude Code is signed in. The Captain will answer through it, and so will the starter crew members you bring aboard next. The Captain still hands your messages to the right crew member.",
+                "Claude Code is signed in. The Captain will answer through it, and so will the starter crew members you add next. The Captain still hands your messages to the right crew member.",
               )}
             </span>
           </span>
@@ -779,7 +779,7 @@ function ModelStep({ nav }: { nav: StepNav }) {
       {available.length > 0 && (
         <div className="mt-5 max-w-md">
           <ModelSelect
-            label="Default model for the crew"
+            label={t("Default model for crew members")}
             value={available.some((m) => m.ref === current) ? current : (available[0]?.ref ?? "")}
             onChange={setDefaultModel}
             models={available}
@@ -799,7 +799,7 @@ function ModelStep({ nav }: { nav: StepNav }) {
       />
       {!ready && (
         <p className="mt-2 text-right text-xs text-slate-500 dark:text-slate-400">
-          The crew cannot answer until a model is connected.
+          {t("Crew members cannot answer until a model is connected.")}
         </p>
       )}
     </>
@@ -963,6 +963,7 @@ function HouseholdForm({
   initial: Awaited<ReturnType<typeof api.getProfile>>;
   nav: StepNav;
 }) {
+  const t = useThemeText();
   const use = initial.household.use;
   const work = use === "work";
   const tz = browserTimeZone() ?? "";
@@ -1034,7 +1035,7 @@ function HouseholdForm({
         ) : more ? (
           <>
             <TextAreaField
-              label="Who's aboard"
+              label="Who lives with you"
               rows={3}
               maxLength={4000}
               placeholder="Who lives here, kids' ages, pets, shared routines, house rules"
@@ -1064,8 +1065,8 @@ function HouseholdForm({
               Add more about {use === "home" ? "your household" : "yourself"}
             </Button>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Optional: who's aboard, diets and allergies, your schedule. You can also add these
-              later in Settings.
+              Optional: who lives with you, diets and allergies, your schedule. You can also add
+              these later in Settings.
             </p>
           </div>
         )}
@@ -1084,7 +1085,9 @@ function HouseholdForm({
                     : "Add other people"}
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Everyone shares the crew; each person gets their own conversations and profile.
+                {t(
+                  "Everyone shares the same crew members; each person gets their own conversations and profile.",
+                )}
               </p>
             </div>
             {!showInvite && (
@@ -1102,6 +1105,7 @@ function HouseholdForm({
 }
 
 function InviteForm() {
+  const t = useThemeText();
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -1176,7 +1180,7 @@ function InviteForm() {
           onChange={(e) => setRole(e.target.value as "member" | "admin")}
         >
           <option value="member">Member</option>
-          <option value="admin">Admin (can manage crew and users)</option>
+          <option value="admin">{t("Admin (can manage crew members and users)")}</option>
         </SelectField>
       </div>
       <ErrorText>{error}</ErrorText>
@@ -1221,7 +1225,7 @@ function CrewStep({ nav }: { nav: StepNav }) {
       setResult(r);
       setPending(null);
     } catch (err) {
-      setError(`Could not move the new crew to Claude Code: ${errorMessage(err)}`);
+      setError(t(`Could not move the new crew members to Claude Code: ${errorMessage(err)}`));
     } finally {
       setSwitching(false);
     }
@@ -1229,7 +1233,7 @@ function CrewStep({ nav }: { nav: StepNav }) {
 
   return (
     <>
-      <StepHeader eyebrow="Fill the ship" title="Bring aboard a starter crew">
+      <StepHeader eyebrow="Ready to help" title={t("Pick your first crew members")}>
         {t(
           "Ready-made crew members, each with one job and the tools for it. The Captain delegates to them. Their scheduled routines start paused so nothing runs until you say so.",
         )}
@@ -1268,12 +1272,12 @@ function CrewStep({ nav }: { nav: StepNav }) {
           {use.data === null && !use.error ? (
             <Loading />
           ) : switching ? (
-            <Muted>Moving the new crew to Claude Code…</Muted>
+            <Muted>{t("Moving the new crew members to Claude Code…")}</Muted>
           ) : pending ? (
             <Button onClick={() => void installed(pending)}>Try again</Button>
           ) : (
             <StarterCrewPicker
-              doneLabel="Bring aboard"
+              doneLabel="Add them"
               onDone={(r) => void installed(r)}
               skipLabel="Skip for now"
               onSkip={nav.skip}
@@ -1300,7 +1304,7 @@ function ConnectStep({ nav }: { nav: StepNav }) {
   const t = useThemeText();
   return (
     <>
-      <StepHeader eyebrow="Stay in touch" title="Reach the crew from anywhere">
+      <StepHeader eyebrow="Stay in touch" title={t("Reach your crew members from anywhere")}>
         {t(
           "Get a ping when a crew member needs your approval or a routine finishes, and chat from the apps you already use. Add Shipmate to your phone's home screen for an app-like feel.",
         )}
@@ -1320,8 +1324,8 @@ function ConnectStep({ nav }: { nav: StepNav }) {
               title={b.label}
             >
               {b.id === "discord" && t("A channel per crew member on your server.")}
-              {b.id === "telegram" && "Message the crew from a Telegram bot."}
-              {b.id === "slack" && "Mention the crew in your workspace."}
+              {b.id === "telegram" && t("Message crew members from a Telegram bot.")}
+              {b.id === "slack" && t("Mention crew members in your workspace.")}
             </ChoiceCard>
           ))}
         </div>
@@ -1350,7 +1354,7 @@ function ShipyardStep({ nav }: { nav: StepNav }) {
 
   return (
     <>
-      <StepHeader eyebrow="Optional: for code" title="Put the crew to work on GitHub">
+      <StepHeader eyebrow="Optional: for code" title={t("Put your crew members to work on GitHub")}>
         {t(
           "The Shipyard lets a crew member plan features, fix issues and review pull requests on your repositories, working in a throwaway sandbox. Skip this if you only want help at home.",
         )}

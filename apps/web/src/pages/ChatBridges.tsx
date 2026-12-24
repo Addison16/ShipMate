@@ -1,3 +1,4 @@
+import { useThemeText } from "../appearance.js";
 import { cx, focusRing, Page, PageHeader } from "../components/ui.js";
 import { BRIDGE_TABS, bridgeTab } from "../lib/bridges.js";
 import { href } from "../router.js";
@@ -7,13 +8,16 @@ import { TelegramPanel } from "./Telegram.js";
 
 /** Discord, Telegram and Slack, one tab each: talk to the crew from the chat app you use. */
 export function ChatBridgesPage({ tab: tabParam }: { tab: string | null }) {
+  const t = useThemeText();
   const tab = bridgeTab(tabParam);
   return (
     <Page>
       <PageHeader
         icon="bridges"
         title="Chat bridges"
-        description="Talk to the crew from Discord, Telegram or Slack. Link your account on each one you use so messages run as you."
+        description={t(
+          "Talk to your crew members from Discord, Telegram or Slack. Link your account on each one you use so messages run as you.",
+        )}
       />
       <div
         role="tablist"

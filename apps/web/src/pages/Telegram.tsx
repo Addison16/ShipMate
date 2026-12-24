@@ -351,7 +351,7 @@ function ChatsCard({
                       variant="ghost"
                       disabled={busy !== null}
                       onClick={() => {
-                        if (window.confirm(`Disconnect “${c.title ?? c.chatId}” from the crew?`))
+                        if (window.confirm(`Disconnect “${c.title ?? c.chatId}” from Shipmate?`))
                           void map(c.chatId, null);
                       }}
                     >

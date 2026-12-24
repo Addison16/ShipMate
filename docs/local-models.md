@@ -47,7 +47,7 @@ scheduled watch) the local one by setting `model: ollama/qwen3:4b` in their crew
 
 ## Planning and checking answers
 
-An owner can change **Settings → General → Local reasoning**. This applies to messages and
+An owner can change **Settings → Models and cost → Default and local models → Local reasoning**. This applies to messages and
 attachments in Pi chats on Ollama and custom OpenAI-compatible servers. Those servers
 can include hosted endpoints that charge per request. Routines, delegated jobs, CLI engines and
 chats using built-in cloud providers keep their normal behavior.
@@ -188,7 +188,7 @@ model that can answer YES, NO or UNKNOWN is enough. It does not need tool suppor
 
 To use a free cloud reviewer, add an API key under **Settings → OpenRouter**. If you restrict
 the model list, allow **Free Models Router** (`openrouter/free`) or a specific `:free` model.
-Select it under **Settings → General** and save. The [free router](https://openrouter.ai/docs/guides/routing/routers/free-router)
+Select it under **Settings → Models and cost → Default and local models** and save. The [free router](https://openrouter.ai/docs/guides/routing/routers/free-router)
 can choose a different free model on each request. A [specific free variant](https://openrouter.ai/docs/guides/routing/model-variants/free)
 keeps the model choice fixed while available. Review calls honor Shipmate's OpenRouter limit.
 If the route is unavailable, rate-limited or removed, the reply stays visible with a notice.
@@ -244,7 +244,7 @@ local passes do not run. Attachments are excluded from automatic solution memory
 ### Learning from confirmed fixes
 
 **Learn confirmed solutions** is on by default. Owners can turn it off under
-**Settings → General**. Updates preserve a previously saved **Off** setting.
+**Settings → Models and cost → Default and local models**. Updates preserve a previously saved **Off** setting.
 
 With local reasoning enabled, reply **That worked** or **That fixed it** directly after a
 successful local answer. For multiple suggestions, specify what worked, for example

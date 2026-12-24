@@ -35,7 +35,7 @@ screen below a divider.
 - Replies show tables, checklists, colored code and links. Every message and every code block
   has **Copy**.
 - Your newest message has **Edit** (puts it back in the box). The newest reply has **Try again**.
-- Tool calls use compact, single-line rows. Tap one to read its recorded details.
+- Tap the summary above a reply to show or hide all its tool calls.
   A hand-off names the agent taking the job.
 - Questions and approvals show as cards you tap (see [agents.md](agents.md#questions-and-approvals)).
 - The ring in the header shows how full the chat is
@@ -49,10 +49,15 @@ The web app shows the current action and elapsed time in the reply. Reopen the c
 catch up, even if you closed the tab while a tool was running. **Stop** interrupts the
 reply. Actions a tool already completed can still have taken effect.
 
-The latest two calls and any calls still running stay visible. Older completed calls fold
-into a strip of dots with a count and any failures. Tap the strip to browse the earlier
-calls, then tap a row to read its details. The history scrolls inside a compact panel;
-folding it away does not discard the calls or close the details you are reading.
+Each reply starts with one collapsed summary of the work, including counts for running
+and failed calls. Tap it to see the list, then tap a row for the tool's name, status and
+available details. Tap the summary again to hide the entire list. New calls respect your
+choice while the reply is coming in.
+
+In **Settings → Chat and apps → Tool calls in chat**, choose **Show summary only**,
+**Expand by default** or **Hide tool calls and summaries**. This affects your view only.
+Questions and approvals stay visible. Live previews are temporary. When you reopen a
+chat, some calls have only a name and status.
 
 | What you see | What it means |
 | --- | --- |
@@ -64,8 +69,7 @@ folding it away does not discard the calls or close the details you are reading.
 | **Writing the reply** | Text is arriving in the conversation. You can queue a follow-up while you wait. |
 
 When OpenRouter answers, look under the agent's name for the [model and route](models-and-engines.md#openrouter).
-When OpenRouter only reviews a local answer, tap the **Review** row instead. If it has folded
-away, expand the earlier calls first.
+When OpenRouter only reviews a local answer, expand the tool summary and tap **Review**.
 
 ## Photos, files and voice
 

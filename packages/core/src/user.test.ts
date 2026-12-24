@@ -8,6 +8,7 @@ describe("parseUserPreferences", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      toolCallDisplay: "collapsed",
       appsInBackground: true,
       appsOpenThemselves: true,
     });
@@ -16,9 +17,17 @@ describe("parseUserPreferences", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      toolCallDisplay: "collapsed",
       appsInBackground: true,
       appsOpenThemselves: true,
     });
+  });
+
+  it("defaults to a summary and keeps the chosen tool call display", () => {
+    for (const toolCallDisplay of ["hidden", "collapsed", "expanded"]) {
+      expect(parseUserPreferences({ toolCallDisplay }).toolCallDisplay).toBe(toolCallDisplay);
+    }
+    expect(parseUserPreferences({ toolCallDisplay: "unknown" }).toolCallDisplay).toBe("collapsed");
   });
 
   it("keeps valid values and replaces unknown ones", () => {
@@ -27,6 +36,7 @@ describe("parseUserPreferences", () => {
       colorTheme: "admiral",
       style: "plain",
       customTheme: null,
+      toolCallDisplay: "collapsed",
       appsInBackground: true,
       appsOpenThemselves: true,
     });
@@ -37,6 +47,7 @@ describe("parseUserPreferences", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      toolCallDisplay: "collapsed",
       appsInBackground: true,
       appsOpenThemselves: true,
     });

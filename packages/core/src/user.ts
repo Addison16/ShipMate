@@ -56,12 +56,16 @@ export const MobileNavigation = z
   .strict();
 export type MobileNavigation = z.infer<typeof MobileNavigation>;
 
+export const ToolCallDisplay = z.enum(["collapsed", "expanded", "hidden"]);
+export type ToolCallDisplay = z.infer<typeof ToolCallDisplay>;
+
 /**
  * Per-user web app preferences, stored as JSON on the user row. Unknown or missing values fall
  * back to the defaults, so old rows and removed presets never break sign-in.
  */
 export const UserPreferences = z.object({
   mobileNavigation: MobileNavigation.optional().catch(undefined),
+  toolCallDisplay: ToolCallDisplay.catch("collapsed"),
   themeMode: ThemeMode.catch("auto"),
   colorTheme: ColorTheme.catch("harbor"),
   /** The app's words when no custom theme is picked: plain AI words, or nautical. */

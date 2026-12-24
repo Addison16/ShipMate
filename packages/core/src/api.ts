@@ -2135,6 +2135,8 @@ export interface LiveToolDto {
   id: string;
   name: string;
   summary: string;
+  /** Short input label retained during the turn when the result replaces it. */
+  preview?: string;
   running: boolean;
   isError: boolean;
 }

@@ -1,13 +1,20 @@
 import type { AttachmentDto, MessageDto, OpenRouterReplyDto } from "@shipmate/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { useCrewName, useThemeText } from "../appearance.js";
+import { useUser } from "../auth.js";
 import { publishedApp, publishedApps } from "../lib/chat-apps.js";
 import { messageAttachments } from "../lib/files.js";
 import { formatTime } from "../lib/format.js";
 import { petPreview } from "../lib/pets.js";
 import { replyActivity, routeLabel, savedRoute } from "../lib/reply-activity.js";
 import { taskMessage } from "../lib/tasks.js";
-import { type Handoff, messageHandoff, type TimelineItem, type ToolChip } from "../lib/timeline.js";
+import {
+  type Handoff,
+  messageHandoff,
+  metaTools,
+  type TimelineItem,
+  type ToolChip,
+} from "../lib/timeline.js";
 import { ApprovalCard } from "./ApprovalCard.js";
 import { MessageFiles } from "./Attachments.js";
 import { Avatar } from "./Avatar.js";
@@ -56,6 +63,7 @@ function Elapsed({ startedAt }: { startedAt: number }) {
 
 function ReplyActivity({ item }: { item: Extract<TimelineItem, { kind: "stream" }> }) {
   const { progress, text, tools, startedAt } = item;
+  const hideTools = useUser().preferences.toolCallDisplay === "hidden";
   const lookups = [
     progress?.memory && progress.phase !== "memory" && "Memory checked",
     progress?.documents && progress.phase !== "documents" && "Documents searched",
@@ -67,11 +75,13 @@ function ReplyActivity({ item }: { item: Extract<TimelineItem, { kind: "stream" 
       <div className="flex min-h-6 items-center gap-2 text-accent-700 dark:text-accent-300">
         <TypingDots className="shrink-0" />
         <span role="status" aria-atomic="true" className="min-w-0 break-words">
-          {replyActivity(tools, progress, text)}
+          {hideTools && (tools.some((tool) => tool.running) || progress?.phase === "preparing_tool")
+            ? "Working"
+            : replyActivity(tools, progress, text)}
         </span>
         {startedAt !== undefined && <Elapsed startedAt={startedAt} />}
       </div>
-      {lookups.length > 0 && (
+      {!hideTools && lookups.length > 0 && (
         <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{lookups.join(" · ")}</div>
       )}
     </div>
@@ -92,29 +102,6 @@ export function HandoffLine({ handoff }: { handoff: Handoff }) {
       <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
     </div>
   );
-}
-
-/** Tool summaries a persisted message may carry in `meta.tools`; read defensively. */
-function metaTools(message: MessageDto): ToolChip[] {
-  const tools = message.meta?.tools;
-  if (!Array.isArray(tools)) return [];
-  return tools.flatMap((t, i): ToolChip[] => {
-    if (typeof t === "string" && t)
-      return [{ id: String(i), name: t, summary: "", running: false, isError: false }];
-    if (!t || typeof t !== "object") return [];
-    const o = t as Record<string, unknown>;
-    const name = o.toolName ?? o.name;
-    if (typeof name !== "string") return [];
-    return [
-      {
-        id: typeof o.toolCallId === "string" ? o.toolCallId : String(i),
-        name,
-        summary: typeof o.summary === "string" ? o.summary : "",
-        running: false,
-        isError: o.isError === true,
-      },
-    ];
-  });
 }
 
 function Bubble({
@@ -140,6 +127,7 @@ function Bubble({
   /** Small buttons next to the name (e.g. read aloud). */
   actions?: ReactNode;
 }) {
+  const display = useUser().preferences.toolCallDisplay;
   return (
     <div
       className={cx(
@@ -160,7 +148,7 @@ function Bubble({
           {routeLabel(route, !!live)}
         </div>
       )}
-      <ToolCalls tools={tools} />
+      <ToolCalls tools={tools} display={display} />
       {files.length > 0 && (
         <div className="mb-1.5 max-w-[85%]">
           <MessageFiles files={files} mine={mine} />
@@ -203,13 +191,13 @@ function ActionButton({ onClick, children }: { onClick: () => void; children: Re
 }
 
 function MessageView({
-  message,
+  item,
   selfId,
   extra,
   onRetry,
   onContinue,
 }: {
-  message: MessageDto;
+  item: Extract<TimelineItem, { kind: "message" | "stream" }>;
   selfId: string;
   /** Buttons only the newest messages get (Try again, Edit). */
   extra?: ReactNode;
@@ -220,6 +208,22 @@ function MessageView({
 }) {
   const crewName = useCrewName();
   const t = useThemeText();
+  if (item.kind === "stream") {
+    return (
+      <Bubble
+        key="reply"
+        name={crewName(item.crew.name)}
+        mine={false}
+        tools={item.tools}
+        route={item.progress?.openRouter}
+        live={!item.done}
+      >
+        {item.text && <Markdown text={item.text} />}
+        {!item.done && <ReplyActivity item={item} />}
+      </Bubble>
+    );
+  }
+  const { message } = item;
   const a = message.author;
   if (message.meta?.sessionReset) {
     return (
@@ -308,10 +312,11 @@ function MessageView({
     <>
       {handoff && <HandoffLine handoff={handoff} />}
       <Bubble
+        key="reply"
         name={a.kind === "user" ? (mine ? "You" : a.name) : crewName(a.name)}
         mine={mine}
         time={formatTime(message.createdAt)}
-        tools={metaTools(message)}
+        tools={item.liveTools ?? metaTools(message)}
         route={a.kind === "crew" ? savedRoute(message.meta?.openRouter) : undefined}
         actions={
           message.content ? (
@@ -418,7 +423,6 @@ export function TimelineView({
   /** Put your last message back in the message box to change it. */
   onEdit?: ((text: string) => void) | undefined;
 }) {
-  const crewName = useCrewName();
   const own = lastOwnMessage(items, selfId);
   const last = items[items.length - 1];
   // Try again sits on the newest thing in the chat, when that is a reply (or a note that the
@@ -448,7 +452,7 @@ export function TimelineView({
           return (
             <MessageView
               key={it.key}
-              message={it.message}
+              item={it}
               selfId={selfId}
               extra={
                 retry && !failed && it.message.author.kind === "crew" ? (
@@ -464,19 +468,7 @@ export function TimelineView({
         }
         if (it.kind === "handoff") return <HandoffLine key={it.key} handoff={it} />;
         if (it.kind === "approval") return <ApprovalCard key={it.key} approval={it.approval} />;
-        return (
-          <Bubble
-            key={it.key}
-            name={crewName(it.crew.name)}
-            mine={false}
-            tools={it.tools}
-            route={it.progress?.openRouter}
-            live={!it.done}
-          >
-            {it.text && <Markdown text={it.text} />}
-            {!it.done && <ReplyActivity item={it} />}
-          </Bubble>
-        );
+        return <MessageView key={it.key} item={it} selfId={selfId} />;
       })}
     </div>
   );

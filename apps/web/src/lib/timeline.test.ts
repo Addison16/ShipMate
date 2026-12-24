@@ -2,6 +2,7 @@ import type { MessageDto, ServerEvent } from "@shipmate/core";
 import { describe, expect, it } from "vitest";
 import {
   initialTimeline,
+  metaTools,
   type TimelineAction,
   type TimelineState,
   timelineReducer,
@@ -132,7 +133,61 @@ describe("timelineReducer", () => {
     if (item?.kind !== "stream") return;
     expect(item.text).toBe("Hello");
     expect(item.tools).toEqual([
-      { id: "t1", name: "web_fetch", summary: "404", running: false, isError: true },
+      {
+        id: "t1",
+        name: "web_fetch",
+        preview: "example.com",
+        summary: "404",
+        running: false,
+        isError: true,
+      },
+    ]);
+    const message = crewMessage("saved", captain, "Hello", {
+      tools: [{ toolName: "web_fetch", isError: true }],
+    });
+    const saved = run(
+      [
+        { type: "stream_end", conversationId: CID, streamId: "s1" },
+        { type: "message", conversationId: CID, message },
+      ],
+      s,
+    );
+    const refreshed = timelineReducer(saved, {
+      type: "loaded",
+      conversationId: CID,
+      messages: [message],
+    });
+    for (const state of [saved, refreshed]) {
+      expect(state.items).toEqual([
+        { kind: "message", key: item.key, message, liveTools: item.tools },
+      ]);
+    }
+    const changed = timelineReducer(saved, {
+      type: "loaded",
+      conversationId: CID,
+      messages: [{ ...message, meta: { tools: ["read"] } }],
+    });
+    expect(changed.items[0]).not.toHaveProperty("liveTools");
+    expect(JSON.stringify(message.meta)).not.toContain("example.com");
+    expect(timelineReducer(refreshed, { type: "open", conversationId: "other" }).items).toEqual([]);
+  });
+
+  it("reads old tool names, saved failures and detailed passes without inventing previews", () => {
+    const tools = metaTools(
+      crewMessage("old", captain, "Hi", {
+        tools: [
+          "bash",
+          null,
+          { toolName: "bash", isError: true },
+          { name: "answer_review", summary: "reviewed" },
+          4,
+        ],
+      }),
+    );
+    expect(tools).toMatchObject([
+      { id: "0", name: "bash", summary: "", isError: false },
+      { id: "2", name: "bash", summary: "", isError: true },
+      { id: "3", name: "answer_review", summary: "reviewed" },
     ]);
   });
 

@@ -36,7 +36,6 @@ export const CLI_WORKDIR = "cli-workspace";
 export interface CliStream {
   id: string;
   text: string;
-  tools: string[];
 }
 
 export interface CliTurnInput {
@@ -197,7 +196,6 @@ export class ClaudeCliTurns {
         }
         case "tool_start":
           needBreak = true;
-          stream.tools.push(e.name);
           emit({
             type: "tool",
             conversationId: conv.id,

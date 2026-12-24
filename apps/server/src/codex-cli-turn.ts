@@ -212,7 +212,6 @@ export class CodexCliTurns {
           emit({ type: "delta", conversationId: conv.id, streamId: stream.id, text: e.text });
           break;
         case "tool_start":
-          stream.tools.push(e.name);
           emit({
             type: "tool",
             conversationId: conv.id,

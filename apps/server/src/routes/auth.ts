@@ -7,6 +7,7 @@ import {
   parseUserPreferences,
   type SignInLook,
   ThemeMode,
+  ToolCallDisplay,
 } from "@shipmate/core";
 import { users } from "@shipmate/db";
 import { asc, eq, sql } from "drizzle-orm";
@@ -139,6 +140,7 @@ export async function authRoutes(app: FastifyInstance, s: Services) {
     const body = z
       .object({
         mobileNavigation: MobileNavigation.optional(),
+        toolCallDisplay: ToolCallDisplay.optional(),
         themeMode: ThemeMode.optional(),
         colorTheme: ColorTheme.optional(),
         customTheme: z.string().uuid().nullable().optional(),

@@ -424,7 +424,7 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     expect(await usage(id)).toHaveLength(4);
     const messages = (await api("GET", `/api/conversations/${id}/messages`)).json().messages;
     expect(messages.at(-1).meta.tools).toEqual([
-      "read_document",
+      { toolName: "read_document", isError: true },
       { toolName: "local_plan", summary: "faux/m", isError: false },
       { toolName: "answer_review", summary: "faux/m", isError: true },
     ]);

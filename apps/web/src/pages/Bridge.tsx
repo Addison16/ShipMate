@@ -71,7 +71,7 @@ import { chatStarters, matchPrompts, promptsApi, slashQuery } from "../lib/promp
 import { splitHighlights } from "../lib/search.js";
 import { surfaceLabel } from "../lib/shipyard.js";
 import { taskInChat, tasksOf } from "../lib/tasks.js";
-import { initialTimeline, timelineReducer } from "../lib/timeline.js";
+import { initialTimeline, messageKey, timelineReducer } from "../lib/timeline.js";
 import { useModelResource, useResource } from "../lib/useResource.js";
 import { href, navigate } from "../router.js";
 import { useTasks } from "../tasks.js";
@@ -705,6 +705,9 @@ function Thread({
   const [people, setPeople] = useState(false);
   /** Whether older messages remain on the server; null until the first load. */
   const [more, setMore] = useState<boolean | null>(null);
+  /** The first message on screen; loaded ones before it wait behind "Show earlier messages". */
+  const [firstShown, setFirstShown] = useState<string | null>(null);
+  const earlierLoaded = firstShown ? state.items.findIndex((it) => it.key === firstShown) : 0;
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   /** Messages typed while a reply was still coming. They send themselves in order, one after
    *  another: each waits for the reply to the one before it. */
@@ -749,6 +752,7 @@ function Thread({
   // Whether the last load ran with the socket open; a reply saved before the socket opened
   // reaches neither that load nor the socket, so the first open loads again.
   const loadedLive = useRef(false);
+  const opened = useRef(false);
   const load = useCallback(async () => {
     loadedLive.current = socket.state === "open";
     dispatch({ type: "open", conversationId });
@@ -757,6 +761,11 @@ function Thread({
     try {
       const page = await api.listMessages(conversationId, { limit: PAGE_SIZE });
       dispatch({ type: "loaded", conversationId, messages: page.messages });
+      if (!opened.current) {
+        opened.current = true;
+        const first = page.messages.at(-FIRST_SHOWN);
+        if (first && first !== page.messages[0]) setFirstShown(messageKey(first.id));
+      }
       // Only the first load decides; a reload must not hide a "Show earlier" already in use.
       setMore((was) => was ?? page.more === true);
       // The crew may still be working (they carry on while the page is closed): catch up.
@@ -808,7 +817,7 @@ function Thread({
       return;
     }
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [state.items, restoredApprovals.length, pets.length > 0]);
+  }, [state.items, firstShown, restoredApprovals.length, pets.length > 0]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -864,6 +873,12 @@ function Thread({
   }
 
   async function showEarlier() {
+    if (earlierLoaded > 0) {
+      heightBefore.current = scroller.current?.scrollHeight ?? null;
+      stick.current = false;
+      setFirstShown(null);
+      return;
+    }
     const first = state.items.find((it) => it.kind === "message");
     if (first?.kind !== "message" || loadingEarlier) return;
     setLoadingEarlier(true);
@@ -1437,7 +1452,7 @@ function Thread({
                 ))}
               </div>
             )}
-          {more && state.items.length > 0 && (
+          {(more || earlierLoaded > 0) && state.items.length > 0 && (
             <div className="mb-4 flex justify-center">
               <Button size="sm" disabled={loadingEarlier} onClick={() => void showEarlier()}>
                 {loadingEarlier ? "Loading…" : "Show earlier messages"}
@@ -1445,7 +1460,7 @@ function Thread({
             </div>
           )}
           <TimelineView
-            items={state.items}
+            items={earlierLoaded > 0 ? state.items.slice(earlierLoaded) : state.items}
             selfId={user.id}
             onRetry={canResend ? (again) => send(undefined, again) : undefined}
             onContinue={canResend ? () => send(undefined, "Continue") : undefined}
@@ -1701,6 +1716,8 @@ function QueuedMessages({
 
 /** Messages loaded at a time; older ones come with "Show earlier messages". */
 const PAGE_SIZE = 100;
+/** How many of those are drawn when a chat opens; drawing them all makes a phone wait. */
+const FIRST_SHOWN = 30;
 
 function ListLabel({ children }: { children: ReactNode }) {
   return (

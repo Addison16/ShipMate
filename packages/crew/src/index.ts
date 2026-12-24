@@ -124,6 +124,7 @@ export {
 } from "./gemini-cli.js";
 export { type GuardOptions, guardExtension, isInside } from "./guard.js";
 export { type HostTools, hostTools } from "./hosts.js";
+export { McpPool, mcpPool } from "./mcp-pool.js";
 export { type MemoryEntry, type MemoryScope, MemoryStore } from "./memory.js";
 export { EXAMPLE_PET_SVG, type PetHost, petGuide, petTools, SVG_RULES } from "./pets.js";
 export { type PictureHost, pictureTools } from "./pictures.js";

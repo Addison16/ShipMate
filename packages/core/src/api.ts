@@ -341,7 +341,7 @@ export interface ModelOption {
   /** The model can look at images (photos in chat). */
   images: boolean;
 }
-/** GET /api/models → { models: ModelOption[] } (available ones first). */
+/** GET /api/models → { models: ModelOption[] } (available ones first; only those with ?usable=1). */
 
 // ---------- crew ----------
 

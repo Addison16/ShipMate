@@ -78,9 +78,12 @@ export const initialTimeline: TimelineState = {
   seq: 0,
 };
 
+/** The timeline key of a saved message. */
+export const messageKey = (id: string) => `m:${id}`;
+
 const msgItem = (message: MessageDto): TimelineItem => ({
   kind: "message",
-  key: `m:${message.id}`,
+  key: messageKey(message.id),
   message,
 });
 

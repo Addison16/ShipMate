@@ -183,7 +183,7 @@ export const api = {
   deleteProvider: (id: string) => request<Ok>("DELETE", `/api/providers/${enc(id)}`),
   probeProvider: (id: string) =>
     request<{ models: string[] }>("POST", `/api/providers/${enc(id)}/probe`),
-  listModels: () => request<{ models: ModelOption[] }>("GET", "/api/models"),
+  listModels: () => request<{ models: ModelOption[] }>("GET", "/api/models?usable=1"),
 
   // local models (Ollama)
   localAi: (url?: string) =>

@@ -6,6 +6,7 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **More room on a phone.** The message box has one + button for photos and files, page titles are smaller, and Copy, Edit and Try again show on the newest messages only. Tap an older message to see its buttons. An agent's page now opens on its settings, with its persona in the last tab.
 - **Faster, smoother app.** Shipmate opens with about a sixth of the download it needed before, and each page loads on its own. Typing in a long chat no longer lags. Agents get ready while you type, so the first reply in a chat starts sooner.
 - A page that fails to open now says so and keeps the menu working, instead of leaving a blank screen. A tab left open across an update reloads itself when it needs a page from the new version.
 - A new chat offers your saved prompts and a few ideas to start with. Routines show their schedule in words, Audit fits a phone, small buttons are easier to tap, and a model's error shows its sentence with the raw text under **More details**.

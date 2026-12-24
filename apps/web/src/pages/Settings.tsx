@@ -88,13 +88,13 @@ export function SettingsPage({ section }: { section: string }) {
     case "appearance":
       return (
         <SettingsSectionPage title="Appearance">
-          <AppearanceSettings />
+          <AppearanceSettings heading={false} />
         </SettingsSectionPage>
       );
     case "notifications":
       return (
         <SettingsSectionPage title="Notifications">
-          <PushSettings />
+          <PushSettings heading={false} />
         </SettingsSectionPage>
       );
     case "chat":

@@ -88,7 +88,7 @@ export function SettingsLayout({
         </div>
       </nav>
       <div className="min-w-0 flex-1">
-        <div className="px-4 pt-3 sm:px-6 lg:hidden">
+        <div className="-mb-3 px-4 pt-1.5 sm:mb-0 sm:px-6 sm:pt-3 lg:hidden">
           <a
             href={href("/settings")}
             className={cx(

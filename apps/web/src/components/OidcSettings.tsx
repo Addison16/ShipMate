@@ -70,7 +70,7 @@ function OidcSettingsCard() {
   return (
     <Card>
       <div className="mb-1 flex items-center gap-2">
-        <h2 className="font-semibold">Single sign-on</h2>
+        <h2 className="font-semibold">Your provider</h2>
         {d && (d.enabled ? <Badge tone="ok">on</Badge> : <Badge>off</Badge>)}
       </div>
       <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">

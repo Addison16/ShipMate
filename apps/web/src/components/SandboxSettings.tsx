@@ -109,7 +109,7 @@ function SandboxSettingsCard() {
   return (
     <Card>
       <div className="mb-1 flex items-center gap-2">
-        <h2 className="font-semibold">{t("Shipyard sandbox")}</h2>
+        <h2 className="font-semibold">Where code runs</h2>
         {d && (
           <Badge>
             {d.mode === "env" ? "from environment" : d.mode === "socket" ? "socket" : "remote host"}

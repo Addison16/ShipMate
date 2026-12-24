@@ -350,7 +350,7 @@ function CrewDetail({ slug }: { slug: string }) {
   const cursor = useResource(() => cursorCliApi.status().then((r) => r.cursorCli));
   const gemini = useResource(() => geminiCliApi.status().then((r) => r.geminiCli));
   const section = useRoute()[2];
-  const tab: Tab = section === "settings" || section === "memory" ? section : "persona";
+  const tab: Tab = section === "persona" || section === "memory" ? section : "settings";
   const [actionError, setActionError] = useState<string | null>(null);
   useServerEvents((ev) => {
     if (ev.type === "crew_changed") void detail.reload();
@@ -384,9 +384,9 @@ function CrewDetail({ slug }: { slug: string }) {
   }
 
   const tabs: Array<{ id: Tab; label: string }> = [
-    { id: "persona", label: "Persona" },
     { id: "settings", label: "Settings" },
     { id: "memory", label: "Memory" },
+    { id: "persona", label: "Persona" },
   ];
 
   return (
@@ -479,7 +479,7 @@ function CrewDetail({ slug }: { slug: string }) {
                 aria-controls={`panel-${item.id}`}
                 onClick={() =>
                   navigate(
-                    `/crew/${encodeURIComponent(slug)}${item.id === "persona" ? "" : `/${item.id}`}`,
+                    `/crew/${encodeURIComponent(slug)}${item.id === "settings" ? "" : `/${item.id}`}`,
                   )
                 }
                 className={cx(
@@ -510,17 +510,6 @@ function CrewDetail({ slug }: { slug: string }) {
                 Model, tools, approvals and the rest are in the Settings tab.
               </p>
             )}
-            {tab === "settings" && user.role === "owner" && (
-              <HostAccessCard key={`access:${crew.slug}`} slug={crew.slug} />
-            )}
-            {tab === "settings" && (crew.pet || admin) && (
-              <CrewPetCard
-                crew={crew}
-                captainName={captainName}
-                admin={admin}
-                onSaved={() => void detail.reload()}
-              />
-            )}
             {tab === "settings" && (
               <CrewSettings
                 key={`settings:${crew.slug}`}
@@ -534,6 +523,17 @@ function CrewDetail({ slug }: { slug: string }) {
                 geminiModels={geminiChoices(gemini.data)}
                 readOnly={!admin}
                 onSaved={detail.setData}
+              />
+            )}
+            {tab === "settings" && user.role === "owner" && (
+              <HostAccessCard key={`access:${crew.slug}`} slug={crew.slug} />
+            )}
+            {tab === "settings" && (crew.pet || admin) && (
+              <CrewPetCard
+                crew={crew}
+                captainName={captainName}
+                admin={admin}
+                onSaved={() => void detail.reload()}
               />
             )}
             {tab === "memory" && <MemoryPanel slug={slug} admin={admin} />}

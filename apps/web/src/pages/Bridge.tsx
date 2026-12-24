@@ -1594,11 +1594,16 @@ function Thread({
                 <Button
                   type="submit"
                   variant="primary"
+                  aria-label="Send"
+                  className="h-[42px] max-sm:w-[42px] max-sm:px-0"
                   disabled={
                     (!text.trim() && !files.ids.length) || files.uploading || socketState !== "open"
                   }
                 >
-                  Send
+                  <span className="hidden sm:inline">Send</span>
+                  <span className="sm:hidden">
+                    <SendGlyph />
+                  </span>
                 </Button>
               )}
             </div>
@@ -1797,6 +1802,20 @@ function DotsGlyph() {
       <circle cx="5" cy="12" r="2" />
       <circle cx="12" cy="12" r="2" />
       <circle cx="19" cy="12" r="2" />
+    </svg>
+  );
+}
+
+function SendGlyph() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M10 16V4M4.5 9.5 10 4l5.5 5.5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

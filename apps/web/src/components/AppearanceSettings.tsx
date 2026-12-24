@@ -40,14 +40,14 @@ function Picked() {
  * Per-user theme: Light, Dark or Auto, an accent color theme, plain or nautical words, or a
  * custom theme the Captain builds (colors, logo, words and voice). Saved to the account.
  */
-export function AppearanceSettings() {
+export function AppearanceSettings({ heading = true }: { heading?: boolean }) {
   const user = useUser();
   const { update, error } = useUpdateAppearance();
   const { themeMode, colorTheme, customTheme, style } = user.preferences;
 
   return (
     <Card>
-      <h2 className="mb-1 font-semibold">Appearance</h2>
+      {heading && <h2 className="mb-1 font-semibold">Appearance</h2>}
       <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
         Just for you, on every device you sign in from.
       </p>

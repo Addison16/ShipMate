@@ -7,11 +7,12 @@ import { PictureViewer } from "./PictureViewer.js";
 import { cx, focusRing } from "./ui.js";
 
 /** Small line icons for the composer (decorative; buttons carry labels). */
-export function ComposerIcon({ name }: { name: "clip" | "camera" | "file" }) {
+export function ComposerIcon({ name }: { name: "clip" | "camera" | "file" | "plus" }) {
   const paths: Record<typeof name, ReactNode> = {
     clip: (
       <path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7" />
     ),
+    plus: <path d="M12 5v14M5 12h14" />,
     camera: (
       <>
         <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
@@ -162,18 +163,73 @@ export function AttachButtons({
     onFiles([...input.files]);
     input.value = "";
   };
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      box.current?.querySelector("button")?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    box.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const choose = (input: HTMLInputElement | null) => {
+    setOpen(false);
+    input?.click();
+  };
+  const row = cx(
+    "flex min-h-11 w-full items-center gap-3 px-3.5 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800",
+    focusRing,
+  );
   return (
-    <>
+    // One button, so the message box keeps its room on a phone. With a camera it asks which.
+    <div ref={box} className="relative shrink-0">
       <button
         type="button"
         className={button}
         disabled={disabled}
-        onClick={() => file.current?.click()}
+        onClick={() => (touch ? setOpen(!open) : file.current?.click())}
+        {...(touch ? { "aria-haspopup": "menu" as const, "aria-expanded": open } : {})}
         title="Attach photos or files"
       >
-        <ComposerIcon name="clip" />
+        <ComposerIcon name={touch ? "plus" : "clip"} />
         <span className="sr-only">Attach photos or files</span>
       </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute bottom-full left-0 z-30 mb-2 w-52 animate-page-in overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className={row}
+            onClick={() => choose(camera.current)}
+          >
+            <ComposerIcon name="camera" />
+            Take a photo
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={row}
+            onClick={() => choose(file.current)}
+          >
+            <ComposerIcon name="clip" />
+            Photos or files
+          </button>
+        </div>
+      )}
       <input
         ref={file}
         type="file"
@@ -182,29 +238,15 @@ export function AttachButtons({
         className="hidden"
         onChange={(e) => pick(e.currentTarget)}
       />
-      {touch && (
-        <>
-          <button
-            type="button"
-            className={button}
-            disabled={disabled}
-            onClick={() => camera.current?.click()}
-            title="Take a photo"
-          >
-            <ComposerIcon name="camera" />
-            <span className="sr-only">Take a photo</span>
-          </button>
-          <input
-            ref={camera}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="hidden"
-            onChange={(e) => pick(e.currentTarget)}
-          />
-        </>
-      )}
-    </>
+      <input
+        ref={camera}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => pick(e.currentTarget)}
+      />
+    </div>
   );
 }
 

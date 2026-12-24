@@ -242,7 +242,9 @@ function ProviderCard({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-semibold">{provider.label}</h2>
-            <Badge>{kind?.label ?? provider.kind}</Badge>
+            <span className="min-w-0 max-w-full [&>span]:whitespace-normal">
+              <Badge>{kind?.label ?? provider.kind}</Badge>
+            </span>
             {provider.enabled ? <Badge tone="ok">enabled</Badge> : <Badge>disabled</Badge>}
             {provider.hasSecret && <Badge tone="accent">key stored</Badge>}
           </div>

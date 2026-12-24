@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchPrompts, slashQuery } from "./prompts.js";
+import { chatStarters, matchPrompts, slashQuery } from "./prompts.js";
 
 describe("saved prompts", () => {
   it("shows the menu only while the message is a single short / line", () => {
@@ -20,5 +20,13 @@ describe("saved prompts", () => {
     ]);
     expect(matchPrompts(all, "plan meal").map((p) => p.title)).toEqual(["Weekly meal plan"]);
     expect(matchPrompts(all, "zzz")).toEqual([]);
+  });
+
+  it("starts an empty chat with saved prompts, topped up with ideas", () => {
+    expect(chatStarters([])).toHaveLength(4);
+    const mine = ["One", "Two", "Three", "Four"].map((title) => ({ title, body: `Do ${title}` }));
+    const starters = chatStarters(mine);
+    expect(starters.map((s) => s.label)).toEqual(["One", "Two", "Three", "Plan dinners"]);
+    expect(starters[0]?.text).toBe("Do One");
   });
 });

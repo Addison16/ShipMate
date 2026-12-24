@@ -2122,6 +2122,8 @@ export type ClientEvent =
    * shows up mid-sentence instead of missing.
    */
   | { type: "watch"; conversationId: string }
+  /** The person started typing: get the agent and its tools ready, so the reply starts sooner. */
+  | { type: "warm"; conversationId: string }
   /** Answer an approval_request (phase 2). */
   | {
       type: "approve";

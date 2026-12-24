@@ -29,13 +29,16 @@ function watch(id: string, trigger: WatchTrigger): WatchDto {
 }
 
 describe("describeTrigger", () => {
-  it("names cron presets and keeps other expressions with the timezone", () => {
+  it("names cron presets and simple schedules, and keeps other expressions with the timezone", () => {
     expect(describeTrigger({ kind: "cron", expression: "0 7 * * 1-5" })).toBe(
       "Weekday mornings at 07:00",
     );
     expect(
       describeTrigger({ kind: "cron", expression: "*/5 * * * *", timezone: "Europe/Berlin" }),
     ).toBe("Cron */5 * * * * (Europe/Berlin)");
+    expect(describeTrigger({ kind: "cron", expression: "0 17 * * 0", timezone: "UTC" })).toBe(
+      "Sundays at 17:00 (UTC)",
+    );
   });
 
   it("describes intervals, webhooks and after-triggers", () => {

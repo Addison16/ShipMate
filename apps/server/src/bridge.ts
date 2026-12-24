@@ -138,6 +138,7 @@ import {
   ModelError,
   serviceName,
   toModelError,
+  unwrapJsonError,
 } from "./model-errors.js";
 import {
   backendForModel,
@@ -176,6 +177,9 @@ type ConversationRow = typeof conversations.$inferSelect;
 type Send = (event: ServerEvent) => void;
 
 const IDLE_MS = 30 * 60_000;
+
+/** A session opened while someone typed, closed again if they never send the message. */
+const WARM_IDLE_MS = 5 * 60_000;
 /** A reply a restart cut off is picked back up only if it started this recently (see recover). */
 const RESUME_WITHIN_MS = 6 * 3600_000;
 /** A private chat left alone this long is deleted. */
@@ -369,6 +373,8 @@ interface Run {
   /** Per crew slug, the context of the turn in progress. */
   hosts: Map<string, TurnContext>;
   busy: boolean;
+  /** A session being opened ahead of the first message (see warm); turns wait for it. */
+  warming?: Promise<void> | undefined;
   aborted: boolean;
   /** Side calls run outside Pi's normal session abort controller. */
   assistance?: AbortController;
@@ -1311,12 +1317,84 @@ export class Bridge {
     }
   }
 
+  /** Whether a person's own message to this crew member may come with server access. */
+  #mayUseServers(user: UserRow, conv: ConversationRow, crew: { id: string; slug: string }) {
+    return (
+      !conv.privateChat &&
+      !this.#groups.has(conv.id) &&
+      conv.userId === user.id &&
+      user.role === "owner" &&
+      conv.surface === "web" &&
+      !conv.projectId &&
+      (conv.kind === "direct" ? conv.crewMemberId === crew.id : crew.slug === CAPTAIN_SLUG)
+    );
+  }
+
+  /**
+   * Someone started typing in a chat: open the agent's session now, since starting its MCP
+   * servers takes seconds that would otherwise be spent after Send. Best effort: anything that
+   * goes wrong here is met, and reported, by the turn itself.
+   */
+  async warm(user: UserRow, conversationId: string): Promise<void> {
+    if (this.#closing) return;
+    const conv = await this.openConversation(user, conversationId);
+    // A project's sandbox is only started for real work.
+    if (conv.projectId || (conv.surface !== "web" && conv.surface !== "watch")) return;
+    const run = this.#run(conversationId);
+    if (run.busy || run.warming || run.sessions.size) return;
+    run.warming = this.#openEarly(user, conv, run)
+      .catch(() => {})
+      .finally(() => {
+        run.warming = undefined;
+        if (this.#runs.get(conversationId) !== run) {
+          // The chat was reset, deleted or closed meanwhile.
+          for (const s of run.sessions.values()) s.dispose();
+          run.sessions.clear();
+        } else if (!run.busy) {
+          clearTimeout(run.idleTimer);
+          run.idleTimer = setTimeout(() => this.#dispose(conversationId), WARM_IDLE_MS);
+          run.idleTimer.unref?.();
+        }
+      });
+    await run.warming;
+  }
+
+  async #openEarly(user: UserRow, conv: ConversationRow, run: Run): Promise<void> {
+    const slug = conv.kind === "direct" ? await this.#slugOf(conv.crewMemberId) : CAPTAIN_SLUG;
+    if (!slug) return;
+    await this.#checkCap(user, slug);
+    await this.#assertActive(slug, user);
+    const settings = await this.deps.settings.get();
+    const folder = await this.#withFullAccess(
+      onCrewDefault(this.deps.crew.folder(slug), settings.defaultModel),
+    );
+    // The CLI engines start a process per turn; there is nothing to open ahead.
+    if (folder.manifest.backend !== "pi") return;
+    // A missing model is explained in the chat, which belongs to the turn.
+    if ((await this.#model(folder)).missing) return;
+    const crewRow = await this.deps.crew.row(slug);
+    run.promptKey = await this.#promptKey();
+    run.actingUserId = user.id;
+    // Tools look up the host of the turn in progress, and there is none yet. Only which server
+    // tools exist matters now; the turn brings its own host before anything can run.
+    const servers = this.#mayUseServers(user, conv, crewRow)
+      ? this.deps.hosts.forTurn({
+          crew: { slug, name: folder.manifest.name, id: crewRow.id },
+          userId: user.id,
+          conversationId: conv.id,
+          active: async () => false,
+        })
+      : undefined;
+    await this.#session(user, conv, run, folder, { servers } as TurnContext);
+  }
+
   /**
    * Reopen a run's sessions when the crew, the crew default or the models (or their context
    * sizes) changed since they started, so the Captain's crew list (in its system prompt) is
    * current.
    */
   async #freshen(run: Run) {
+    await run.warming;
     const promptKey = await this.#promptKey().catch(() => run.promptKey);
     if (run.promptKey === promptKey) return;
     for (const s of run.sessions.values()) s.dispose();
@@ -1444,7 +1522,11 @@ export class Bridge {
    * A turn that failed. The reason is saved in the chat (and pushed when no page is open), so a
    * person who left mid-reply finds out why there is no answer when they come back.
    */
-  async #failed(user: UserRow, conv: ConversationRow, slug: string | null, err: unknown) {
+  async #failed(user: UserRow, conv: ConversationRow, slug: string | null, cause: unknown) {
+    const err =
+      cause instanceof Error && !(cause instanceof ModelError)
+        ? (unwrapJsonError(cause.message) ?? cause)
+        : cause;
     const message = err instanceof Error ? err.message : String(err);
     const detail = err instanceof ModelError ? err.detail : undefined;
     const name = slug ? this.#crewName(slug) : null;
@@ -2503,15 +2585,11 @@ export class Bridge {
       : undefined;
     // Server permissions are independent of full access, the crew manifest and delegation.
     const servers =
-      personal &&
-      user.role === "owner" &&
-      conv.surface === "web" &&
-      !conv.projectId &&
       options.requestId &&
       !options.consultFor &&
       !options.watchId &&
       !options.task &&
-      (conv.kind === "direct" ? conv.crewMemberId === crewRow.id : slug === CAPTAIN_SLUG)
+      this.#mayUseServers(user, conv, crewRow)
         ? this.deps.hosts.forTurn({
             crew: { ...crew, id: crewRow.id },
             userId: user.id,

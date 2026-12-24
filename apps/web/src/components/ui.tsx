@@ -39,7 +39,8 @@ export function Button({
       type={type}
       className={cx(
         "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition duration-150 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100",
-        size === "sm" ? "px-2.5 py-1 text-xs" : "px-3.5 py-2 text-sm",
+        // Tall enough to tap on a phone.
+        size === "sm" ? "min-h-9 px-2.5 py-1 text-xs sm:min-h-0" : "px-3.5 py-2 text-sm",
         variants[variant],
         focusRing,
         className,

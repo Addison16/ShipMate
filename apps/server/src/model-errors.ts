@@ -65,6 +65,28 @@ export function toModelError(err: unknown, service: string): unknown {
   return friendly ? Object.assign(friendly, { stack: err.stack }) : err;
 }
 
+/**
+ * An error whose text is the provider's raw JSON (`400: {"error":{"message":"…"}}`), as the
+ * sentence inside it with the raw text as detail. Undefined when there is no JSON to unwrap.
+ */
+export function unwrapJsonError(raw: string): ModelError | undefined {
+  const start = raw.indexOf("{");
+  if (start < 0) return undefined;
+  let body: unknown;
+  try {
+    body = JSON.parse(raw.slice(start));
+  } catch {
+    return undefined;
+  }
+  const { error, message } = body as { error?: unknown; message?: unknown };
+  const inner =
+    error && typeof error === "object" ? (error as { message?: unknown }).message : error;
+  const text = [inner, message].find((v): v is string => typeof v === "string" && !!v.trim());
+  if (!text) return undefined;
+  const status = /\b[45]\d\d\b/.exec(raw.slice(0, start))?.[0];
+  return new ModelError(`${text.trim()}${status ? ` (error ${status})` : ""}`, raw);
+}
+
 /** `32768` → `32K`, `524288` → `512K`. */
 function tokenSize(n: number): string {
   return n >= 1024 ? `${Math.round(n / 1024)}K` : String(n);

@@ -6,6 +6,7 @@ import {
   ModelError,
   serviceName,
   toModelError,
+  unwrapJsonError,
 } from "./model-errors.js";
 
 const CLOUDFLARE_520 =
@@ -135,5 +136,24 @@ describe("cutOffNote", () => {
 
   it("stays quiet when the reply finished", () => {
     expect(cutOffNote(reply("stop", 8192), strata, true)).toBeUndefined();
+  });
+});
+
+describe("unwrapJsonError", () => {
+  it("shows the sentence inside a provider's JSON and keeps the raw text", () => {
+    const raw = '400: {"error":{"message":"This model does not support tools."}}';
+    const err = unwrapJsonError(raw);
+    expect(err?.message).toBe("This model does not support tools. (error 400)");
+    expect(err?.detail).toBe(raw);
+    expect(unwrapJsonError('401 {"error":"Bad key"}')?.message).toBe("Bad key (error 401)");
+    expect(unwrapJsonError('400: {"message":"No such model"}')?.message).toBe(
+      "No such model (error 400)",
+    );
+  });
+
+  it("leaves other errors alone", () => {
+    expect(unwrapJsonError("400 invalid request")).toBeUndefined();
+    expect(unwrapJsonError("odd {not json}")).toBeUndefined();
+    expect(unwrapJsonError('500 {"code":7}')).toBeUndefined();
   });
 });

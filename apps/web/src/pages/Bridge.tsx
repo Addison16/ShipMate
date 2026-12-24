@@ -2,6 +2,7 @@ import type {
   ConversationDto,
   ConversationSearchResultDto,
   CrewDto,
+  MessageDto,
   TaskDto,
 } from "@shipmate/core";
 import { singular } from "@shipmate/core";
@@ -58,6 +59,7 @@ import {
   ErrorText,
   focusRing,
   IconButton,
+  Loading,
 } from "../components/ui.js";
 import { MicButton, speaker, useHandsFree, useVoiceStatus } from "../components/Voice.js";
 import { appVersions } from "../lib/chat-apps.js";
@@ -65,7 +67,7 @@ import { chatFileName, chatMarkdown, saveTextFile } from "../lib/chat-export.js"
 import { formatTime } from "../lib/format.js";
 import { enterAddsLine } from "../lib/keyboard.js";
 import { dockPets } from "../lib/pets.js";
-import { matchPrompts, promptsApi, slashQuery } from "../lib/prompts.js";
+import { chatStarters, matchPrompts, promptsApi, slashQuery } from "../lib/prompts.js";
 import { splitHighlights } from "../lib/search.js";
 import { surfaceLabel } from "../lib/shipyard.js";
 import { taskInChat, tasksOf } from "../lib/tasks.js";
@@ -266,8 +268,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
         </div>
       )}
       <SidePanelProvider scope={conversationId ?? ""}>
-        {/* With something open beside the chat, the chat list gives up its room on all but the widest screens. */}
-        <div className="flex min-h-0 flex-1 max-2xl:[&:has([data-side-panel])>aside]:hidden">
+        <ChatLayout>
           <aside
             className={cx(
               "w-full shrink-0 flex-col border-r border-slate-200 bg-white md:flex md:w-72 dark:border-slate-800 dark:bg-slate-900",
@@ -457,7 +458,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
             )}
           </section>
           <SidePanel />
-        </div>
+        </ChatLayout>
       </SidePanelProvider>
       <CrewPicker
         open={picking}
@@ -474,6 +475,20 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
  * One chat in the list, with pin, rename and delete right on the row so nobody has to open a
  * chat to find them. Chats from other apps or watches are read-only and only get delete.
  */
+/**
+ * The chat list and the open chat. With something open beside the chat, the list gives up its
+ * room on all but the widest screens. (A class, not `:has()`: that made browsers restyle the
+ * whole chat on every keystroke.)
+ */
+function ChatLayout({ children }: { children: ReactNode }) {
+  const panelOpen = !!useSidePanel()?.open;
+  return (
+    <div className={cx("flex min-h-0 flex-1", panelOpen && "max-2xl:[&>aside]:hidden")}>
+      {children}
+    </div>
+  );
+}
+
 function ConversationRow({
   c,
   title,
@@ -804,16 +819,20 @@ function Thread({
   const setApps = panel?.setApps;
   const setComposer = panel?.setComposer;
   const openApp = panel?.openApp;
-  const replies = useMemo(
-    () =>
-      state.items.flatMap((it) =>
-        it.kind === "message" && it.message.author.kind === "crew"
-          ? [{ id: it.message.id, text: it.message.content, meta: it.message.meta }]
-          : [],
-      ),
-    [state.items],
+  // A streaming reply changes the items many times a second; saved replies are only read for
+  // apps again when one of them changed.
+  const saved = useRef<MessageDto[]>([]);
+  const replies = state.items.flatMap((it) =>
+    it.kind === "message" && it.message.author.kind === "crew" ? [it.message] : [],
   );
-  const versions = useMemo(() => appVersions(replies), [replies]);
+  if (replies.length !== saved.current.length || replies.some((m, i) => m !== saved.current[i])) {
+    saved.current = replies;
+  }
+  const savedReplies = saved.current;
+  const versions = useMemo(
+    () => appVersions(savedReplies.map((m) => ({ id: m.id, text: m.content, meta: m.meta }))),
+    [savedReplies],
+  );
   useEffect(() => setApps?.(versions), [versions, setApps]);
   useEffect(() => {
     setComposer?.((next) => {
@@ -969,6 +988,15 @@ function Thread({
     files.clear();
     stick.current = true;
   }
+
+  // The first words of a message get the agent ready, so its reply starts sooner after Send. Once
+  // every few minutes is plenty: the server keeps it open for that long.
+  const warmed = useRef(0);
+  const typing = !readOnly && !state.busy && text.trim() !== "";
+  useEffect(() => {
+    if (!typing || socketState !== "open" || Date.now() - warmed.current < 4 * 60_000) return;
+    if (socket.send({ type: "warm", conversationId })) warmed.current = Date.now();
+  }, [typing, socketState, conversationId]);
 
   // Try again and Edit are offered when a message could be sent right now.
   const canResend = !readOnly && !state.busy && socketState === "open";
@@ -1358,27 +1386,57 @@ function Thread({
       >
         <div className="mx-auto max-w-3xl">
           {loadError && <ErrorText>{loadError}</ErrorText>}
-          {state.items.length === 0 && restoredApprovals.length === 0 && !loadError && (
-            <EmptyState
-              className="mt-6 border-none bg-transparent dark:bg-transparent"
-              icon={
-                member && direct ? (
-                  <Avatar name={crewName(member.name)} size="lg" />
-                ) : (
-                  <NavIcon name="bridge" size={22} />
-                )
-              }
-              title={
-                member && direct
-                  ? `This is your chat with ${crewName(member.name)}`
-                  : "No messages yet"
-              }
-            >
-              {member && direct
-                ? `${t(member.role)}. Ask a question, think something through, or hand over a job.`
-                : `Say hello. Ask for anything, and the right ${words.crewMember} picks it up.`}
-            </EmptyState>
+          {/* "No messages yet" only once that is known, not while an older chat loads. */}
+          {more === null && state.items.length === 0 && !loadError && (
+            <div className="mx-auto max-w-md pt-6">
+              <Loading />
+            </div>
           )}
+          {more !== null &&
+            state.items.length === 0 &&
+            restoredApprovals.length === 0 &&
+            !loadError && (
+              <EmptyState
+                className="mt-6 border-none bg-transparent dark:bg-transparent"
+                icon={
+                  member && direct ? (
+                    <Avatar name={crewName(member.name)} size="lg" />
+                  ) : (
+                    <NavIcon name="bridge" size={22} />
+                  )
+                }
+                title={
+                  member && direct
+                    ? `This is your chat with ${crewName(member.name)}`
+                    : "No messages yet"
+                }
+              >
+                {member && direct
+                  ? `${t(member.role)}. Ask a question, think something through, or hand over a job.`
+                  : `Say hello. Ask for anything, and the right ${words.crewMember} picks it up.`}
+              </EmptyState>
+            )}
+          {more !== null &&
+            state.items.length === 0 &&
+            !readOnly &&
+            !direct &&
+            !loadError &&
+            !text && (
+              <div className="mx-auto mt-3 flex max-w-md flex-wrap justify-center gap-2">
+                {chatStarters(savedPrompts.data ?? []).map((s) => (
+                  <Button
+                    key={s.label}
+                    className="min-h-11 rounded-full"
+                    onClick={() => {
+                      setText(s.text);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    {s.label}
+                  </Button>
+                ))}
+              </div>
+            )}
           {more && state.items.length > 0 && (
             <div className="mb-4 flex justify-center">
               <Button size="sm" disabled={loadingEarlier} onClick={() => void showEarlier()}>

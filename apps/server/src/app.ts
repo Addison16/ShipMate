@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import zlib from "node:zlib";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import compress from "@fastify/compress";
 import cookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
@@ -102,6 +104,7 @@ const ClientEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("abort"), conversationId: z.string().uuid() }),
   z.object({ type: z.literal("watch"), conversationId: z.string().uuid() }),
+  z.object({ type: z.literal("warm"), conversationId: z.string().uuid() }),
   z.object({
     type: z.literal("approve"),
     approvalId: z.string(),
@@ -226,6 +229,15 @@ export async function buildApp(
     await close();
   });
 
+  // The app's own files and API replies travel compressed: about a quarter of the size on a phone.
+  app.addHook("onRequest", async (req) => {
+    // A part of a file must arrive as asked for, so ranges are never compressed.
+    if (req.headers.range) req.headers["x-no-compression"] = "1";
+  });
+  await app.register(compress, {
+    encodings: ["br", "gzip"],
+    brotliOptions: { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+  });
   await app.register(cookie);
   await app.register(websocket);
 
@@ -373,6 +385,9 @@ export async function buildApp(
           event.text,
           event.attachments ?? [],
         );
+      } else if (event.type === "warm") {
+        // Only a head start: whatever stops it is reported by the message itself.
+        await services.bridge.warm(current, event.conversationId).catch(() => {});
       } else if (event.type === "watch") {
         send(await services.bridge.live(current, event.conversationId));
       } else {
@@ -411,7 +426,10 @@ export async function buildApp(
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if (req.method === "GET" && !req.url.startsWith("/api")) return shell(reply);
+      // A page file from before an update is gone. Answering with the shell would let the
+      // service worker keep that HTML as if it were the script.
+      const known = !req.url.startsWith("/api") && !req.url.startsWith("/assets/");
+      if (req.method === "GET" && known) return shell(reply);
       return reply.code(404).send({ error: "not found" });
     });
   }

@@ -1,16 +1,25 @@
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { AppearanceProvider } from "./appearance.js";
 import { AuthProvider, useAuth } from "./auth.js";
+import { PageError } from "./components/PageError.js";
 import { downloadToken, SharedDownload } from "./components/ServerFiles.js";
 import { Shell } from "./components/Shell.js";
 import { Button } from "./components/ui.js";
 import { hostedAppUrl, signInAppSlug } from "./lib/hosted-apps.js";
+import { lazyPage } from "./lib/lazy-page.js";
 import { sharedToken } from "./lib/share.js";
 import { LoginPage } from "./pages/Login.js";
-import { OnboardingPage } from "./pages/Onboarding.js";
-import { SharedChatPage } from "./pages/SharedChat.js";
-import { WelcomePage } from "./pages/Welcome.js";
 import { useRoute } from "./router.js";
+
+const OnboardingPage = lazyPage(async () => (await import("./pages/Onboarding.js")).OnboardingPage);
+const SharedChatPage = lazyPage(async () => (await import("./pages/SharedChat.js")).SharedChatPage);
+const WelcomePage = lazyPage(async () => (await import("./pages/Welcome.js")).WelcomePage);
+
+function Connecting() {
+  return (
+    <div className="grid min-h-dvh place-items-center text-sm text-slate-500">Connecting…</div>
+  );
+}
 
 function Gate() {
   const { loading, error, user, setupRequired, onboarding, refresh } = useAuth();
@@ -20,11 +29,7 @@ function Gate() {
   if (file) return <SharedDownload token={file} />;
   const shared = sharedToken(window.location.hash);
   if (shared) return <SharedChatPage token={shared} />;
-  if (loading) {
-    return (
-      <div className="grid min-h-dvh place-items-center text-sm text-slate-500">Connecting…</div>
-    );
-  }
+  if (loading) return <Connecting />;
   if (error && !user) {
     return (
       <div className="grid min-h-dvh place-items-center p-4">
@@ -66,7 +71,11 @@ export function App() {
   return (
     <AuthProvider>
       <AppearanceProvider>
-        <Gate />
+        <PageError>
+          <Suspense fallback={<Connecting />}>
+            <Gate />
+          </Suspense>
+        </PageError>
       </AppearanceProvider>
     </AuthProvider>
   );

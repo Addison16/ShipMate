@@ -3110,14 +3110,15 @@ export class Bridge {
           await this.deps.openrouter?.checkBudget(settings.localReviewer);
           return this.deps.providers.localReviewer(settings.localReviewer);
         },
-        progress: (toolName, model, phase, ok, responseModel) => {
+        progress: (toolName, model, phase, ok, responseModel, issue) => {
           if (phase === "start") passId = randomUUID();
           const routed = model.provider === "openrouter" && reportedModel(responseModel, model.id);
-          const summary = routed
+          const label = routed
             ? `OpenRouter · ${routed} via ${model.id}`
             : model.provider === "openrouter"
               ? `OpenRouter · ${model.id}`
               : `${model.provider}/${model.id}`;
+          const summary = issue ? `${issue} · ${label}` : label;
           if (phase === "end") {
             stream.passes ??= [];
             stream.passes.push({ toolName, summary, isError: !ok });

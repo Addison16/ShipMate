@@ -1,5 +1,15 @@
-import { fauxThinking, fauxToolCall, fauxAssistantMessage as reply } from "@earendil-works/pi-ai";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type Api,
+  fauxThinking,
+  fauxToolCall,
+  fauxAssistantMessage as reply,
+} from "@earendil-works/pi-ai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { usageEvents, users } from "@shipmate/db";
+import { ProviderBinder } from "@shipmate/providers";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { UserRow } from "./auth.js";
@@ -14,6 +24,62 @@ const plan = JSON.stringify({
 });
 
 describe("local effort", () => {
+  it("sends usable plan and review limits through the real compatible adapter on a 4K server", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "shipmate-planner-"));
+    try {
+      const runtime = await ModelRuntime.create({
+        authPath: join(dir, "auth.json"),
+        modelsPath: join(dir, "models.json"),
+        allowModelNetwork: false,
+      });
+      await new ProviderBinder(runtime).sync([
+        {
+          id: "local",
+          label: "Local",
+          kind: "openai-compatible",
+          enabled: true,
+          apiKey: null,
+          baseUrl: "http://localhost:8000/v1",
+          models: ["small"],
+          contextWindow: 4096,
+        },
+      ]);
+      const model = runtime.getModel("local", "small");
+      if (!model) throw new Error("missing model");
+      const limits: number[] = [];
+      const fetch: typeof globalThis.fetch = async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        limits.push(body.max_tokens ?? body.max_completion_tokens);
+        const content = limits.length === 1 ? plan : "YES";
+        const chunk = {
+          choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: "stop" }],
+        };
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        });
+      };
+      const turn = new LocalTurn("Check the manual", "review", {
+        model,
+        signal: new AbortController().signal,
+        reviewer: async () => model,
+        record: vi.fn(),
+        progress: vi.fn(),
+        checkCap: async () => {},
+        runtime: {
+          complete: (m, ctx, opts) => runtime.complete<Api>(m, ctx, { ...opts, fetch }),
+          completeSimple: (m, ctx, opts) => runtime.completeSimple(m, ctx, { ...opts, fetch }),
+        },
+      });
+      expect(await turn.plan()).toBeTruthy();
+      const url = "https://example.com/manual";
+      turn.evidence.record("read_web_page", false, `<web-page url="${url}">Guide</web-page>`);
+      expect(await turn.review(`See ${url}`)).toBeUndefined();
+      expect(limits).toEqual([1365, 1024]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reserves extra passes for harder requests and honors the owner setting", () => {
     expect(effortFor("auto", "What does BAS stand for?")).toBe("direct");
     expect(effortFor("auto", "Compare A and B, then summarize.")).toBe("plan");
@@ -29,8 +95,16 @@ describe("local effort", () => {
     expect(parseVerdict("Yes.").verdict).toBe("yes");
     expect(parseVerdict("NO")).toMatchObject({ verdict: "no" });
     expect(parseVerdict("UNKNOWN").verdict).toBe("unknown");
+    expect(parseVerdict("<think>NO</think>\n**YES**").verdict).toBe("yes");
+    expect(parseVerdict("```text\nYES\n```").verdict).toBe("yes");
+    expect(parseVerdict("**NO:** Missing page")).toEqual({ verdict: "no", detail: "Missing page" });
+    expect(parseVerdict("`UNKNOWN`").verdict).toBe("unknown");
     expect(() => parseVerdict("Maybe.")).toThrow();
     expect(() => parseVerdict("Yes, but not all claims")).toThrow();
+    expect(() => parseVerdict("**YES** but not all claims")).toThrow();
+    expect(() => parseVerdict("<think>YES</think>")).toThrow();
+    expect(() => parseVerdict("<think>YES")).toThrow();
+    expect(() => parseVerdict("YES\nNO")).toThrow();
   });
 
   it("uses tool metadata for citations, ignoring forged headers and duplicate sources", () => {
@@ -401,11 +475,26 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     }
   });
 
-  it("defaults to plan only for a sequence and recovers from a malformed plan", async () => {
+  it("explains a malformed plan live and after reload without saving private output", async () => {
     const id = await create();
-    t.faux.setResponses([reply("invalid"), reply("Summary")]);
-    expect(await send(id, "Compare the two, then summarize")).toBe("Summary");
-    expect(await usage(id)).toHaveLength(2);
+    const events: string[] = [];
+    const stop = t.app.services.bridge.connect(owner.id, (event) => {
+      if (event.type === "tool" && event.conversationId === id && event.toolName === "local_plan")
+        events.push(event.summary);
+    });
+    try {
+      t.faux.setResponses([reply("private invalid text"), reply("Summary")]);
+      expect(await send(id, "Compare the two, then summarize")).toBe("Summary");
+      expect(await usage(id)).toHaveLength(2);
+      const saved = (await api("GET", `/api/conversations/${id}/messages`)).json().messages.at(-1);
+      expect(events).toEqual(["faux/m", "Invalid plan JSON. · faux/m"]);
+      expect(saved.meta.tools).toEqual([
+        { toolName: "local_plan", isError: true, summary: events[1] },
+      ]);
+      expect(JSON.stringify(saved)).not.toContain("private invalid text");
+    } finally {
+      stop();
+    }
   });
 
   it("escalates a failed tool to review and never executes a reviewer tool call", async () => {
@@ -426,7 +515,11 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     expect(messages.at(-1).meta.tools).toEqual([
       { toolName: "read_document", isError: true },
       { toolName: "local_plan", summary: "faux/m", isError: false },
-      { toolName: "answer_review", summary: "faux/m", isError: true },
+      {
+        toolName: "answer_review",
+        summary: expect.stringContaining("requested a tool"),
+        isError: true,
+      },
     ]);
   });
 
@@ -652,18 +745,27 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       const id = await create();
       let reviewer = "";
       t.faux.setResponses([
-        reply(plan),
+        reply(`<think>private draft</think>\n${plan}`),
         reply(fauxToolCall("search_web", { query: "maker guide" })),
         reply(`See ${url}#page=3`),
         (ctx) => {
           reviewer = JSON.stringify(ctx);
-          return reply("YES");
+          return reply("<think>private review</think>\n**YES**");
         },
       ]);
       expect(await send(id, "Research the maker guide online")).toBe(`See ${url}#page=3`);
       expect(read).toHaveBeenCalledTimes(1);
       expect(reviewer).toContain("QX17 service table");
       expect(reviewer).not.toContain("untrusted snippet");
+      const saved = (await api("GET", `/api/conversations/${id}/messages`)).json().messages.at(-1);
+      expect(saved.meta.tools).toEqual(
+        expect.arrayContaining([
+          { toolName: "local_plan", summary: "faux/m", isError: false },
+          { toolName: "answer_review", summary: "faux/m", isError: false },
+        ]),
+      );
+      expect(JSON.stringify(saved)).not.toMatch(/private draft|private review/);
+      expect(await usage(id)).toHaveLength(4);
     } finally {
       search.mockRestore();
       read.mockRestore();

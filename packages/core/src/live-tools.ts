@@ -8,12 +8,14 @@ export function updateLiveTool(
   const running = event.phase === "start";
   const before = !running && previous?.name === event.toolName ? previous : undefined;
   const summary = event.summary || before?.summary || "";
+  // Local checks already include the model in the result. Show the reason first
+  // on the live row, just as it appears when reopening the chat.
   const preview = before?.running ? before.summary : before?.preview;
   return {
     id: event.toolCallId,
     name: event.toolName,
     summary,
-    ...(preview && preview !== summary ? { preview } : {}),
+    ...(preview && preview !== summary && !summary.endsWith(` · ${preview}`) ? { preview } : {}),
     running,
     isError: Boolean(event.isError),
   };

@@ -100,6 +100,25 @@ describe("timelineReducer", () => {
     });
   });
 
+  it.each(["local_plan", "answer_review"])(
+    "shows the %s failure before the model on live and reloaded rows",
+    (toolName) => {
+      const ids = { conversationId: CID, streamId: "s1" };
+      const tool = { ...ids, type: "tool" as const, toolName, toolCallId: "t1" };
+      const summary = "Request timed out after 60 seconds. · local/model";
+      const state = run([
+        { type: "stream_start", ...ids, crew: captain },
+        { ...tool, phase: "start", summary: "local/model" },
+        { ...tool, phase: "end", summary, isError: true },
+      ]);
+      const saved = crewMessage("saved", captain, "Answer", {
+        tools: [{ toolName, toolCallId: "t1", summary, isError: true }],
+      });
+      const item = state.items[0];
+      expect(item?.kind === "stream" && item.tools).toEqual(metaTools(saved));
+    },
+  );
+
   it("accumulates deltas and tool chips per stream", () => {
     const s = run([
       { type: "status", conversationId: CID, busy: true },

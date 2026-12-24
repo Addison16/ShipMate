@@ -1,4 +1,4 @@
-import type { ConversationDto } from "@shipmate/core";
+import type { ConversationDto, ToolCallDisplay } from "@shipmate/core";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../api.js";
 import { useUpdateAppearance } from "../appearance.js";
@@ -21,6 +21,26 @@ const CHOICES = [
     hint: "It stops where it is and picks up from there when you open it again.",
   },
 ];
+
+export function ToolCallSettings() {
+  const user = useUser();
+  const { update, error } = useUpdateAppearance();
+  return (
+    <Card>
+      <SelectField
+        label="Tool calls in chat"
+        value={user.preferences.toolCallDisplay}
+        onChange={(e) => void update({ toolCallDisplay: e.target.value as ToolCallDisplay })}
+        hint="Tap a summary to show or hide the calls for one reply. Approval requests always stay visible."
+      >
+        <option value="collapsed">Show summary only</option>
+        <option value="expanded">Expand by default</option>
+        <option value="hidden">Hide tool calls and summaries</option>
+      </SelectField>
+      <ErrorText>{error}</ErrorText>
+    </Card>
+  );
+}
 
 /** Settings → Chat and apps: what an app from a chat does once its panel is closed. */
 export function ChatAppSettings() {

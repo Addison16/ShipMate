@@ -31,6 +31,7 @@ import {
   type ReplyProgressDto,
   SEARCH_MARK,
   type ServerEvent,
+  updateLiveTool,
   withFullAccess,
 } from "@shipmate/core";
 import {
@@ -714,13 +715,7 @@ export class Bridge {
         const s = streamOf(event.streamId);
         if (!s) break;
         const before = s.tools.get(event.toolCallId);
-        s.tools.set(event.toolCallId, {
-          id: event.toolCallId,
-          name: event.toolName,
-          summary: event.summary || before?.summary || "",
-          running: event.phase === "start",
-          isError: Boolean(event.isError),
-        });
+        s.tools.set(event.toolCallId, updateLiveTool(event, before));
         break;
       }
       case "stream_end":
@@ -2804,7 +2799,13 @@ export class Bridge {
         progress("waiting");
         const emit = (event: ServerEvent) => {
           if (event.type === "delta") progress("writing");
-          if (event.type === "tool" && event.phase === "end") progress("waiting");
+          if (event.type === "tool") {
+            stream.tools.set(event.toolCallId, {
+              toolName: event.toolName,
+              isError: !!event.isError,
+            });
+            if (event.phase === "end") progress("waiting");
+          }
           this.emit(user.id, event);
         };
         if (codex || cursor || gemini) {
@@ -3369,7 +3370,7 @@ export class Bridge {
                 .catch(() => "");
               turn.evidence.record("read_web_page", !page, page);
               this.emit(user.id, { ...event, phase: "end", isError: !page });
-              stream.tools.push(event.toolName);
+              stream.tools.set(toolCallId, { toolName: event.toolName, isError: !page });
               turn.work.observe("read_web_page", !page);
             };
             await recover(!!turn.gap(draft));
@@ -3594,7 +3595,7 @@ export class Bridge {
       case "tool_execution_start":
         // Hand-offs show as their own line, not as a tool chip.
         if (HIDDEN_TOOL_CHIPS.has(event.toolName)) break;
-        stream.tools.push(event.toolName);
+        stream.tools.set(event.toolCallId, { toolName: event.toolName, isError: false });
         this.emit(user.id, {
           type: "tool",
           conversationId: conv.id,
@@ -3607,6 +3608,7 @@ export class Bridge {
         break;
       case "tool_execution_end":
         if (HIDDEN_TOOL_CHIPS.has(event.toolName)) break;
+        stream.tools.set(event.toolCallId, { toolName: event.toolName, isError: event.isError });
         this.emit(user.id, {
           type: "tool",
           conversationId: conv.id,
@@ -3627,7 +3629,7 @@ export class Bridge {
       userId,
       crew,
       text: "",
-      tools: [],
+      tools: new Map(),
       files: [],
       apps: [],
       closed: false,
@@ -3710,8 +3712,13 @@ export class Bridge {
       ...(stream.localProgress?.length ? { localProgress: stream.localProgress } : {}),
       ...(stream.solutionFor ? { solutionFor: stream.solutionFor } : {}),
       ...(stream.progress?.openRouter ? { openRouter: stream.progress.openRouter } : {}),
-      ...(stream.tools.length || stream.passes
-        ? { tools: [...stream.tools, ...(stream.passes ?? [])] }
+      ...(stream.tools.size || stream.passes
+        ? {
+            tools: [
+              ...Array.from(stream.tools.values(), (call) => (call.isError ? call : call.toolName)),
+              ...(stream.passes ?? []),
+            ],
+          }
         : {}),
       ...(stream.files.length ? { attachments: stream.files } : {}),
       ...(stream.apps.length ? { apps: stream.apps } : {}),
@@ -4571,7 +4578,8 @@ interface Stream {
   userId: string;
   crew: { slug: string; name: string };
   text: string;
-  tools: string[];
+  /** Keep failures identifiable after reload, without saving call arguments or output. */
+  tools: Map<string, { toolName: string; isError: boolean }>;
   progress?: ReplyProgressDto;
   appResearch?: { restricted: boolean };
   /** Store visible research notes and pass summaries, never private reasoning. */

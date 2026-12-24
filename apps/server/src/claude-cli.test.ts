@@ -411,7 +411,7 @@ describe("claude-code-cli backend: manifest and runner", () => {
         },
         prompt: "fix the bug",
         memoryIndex: "",
-        stream: () => ({ id: "s", text: "", tools: [] }),
+        stream: () => ({ id: "s", text: "" }),
         usage: { userId: "u", crewMemberId: "m", conversationId: "c", routineId: null },
         mcpConfig: JSON.stringify({ mcpServers: {} }),
         workspace: { dir: ws, prompt: "# Shipyard project" },

@@ -61,6 +61,8 @@ export type IconName =
   | "document"
   | "sparkle"
   | "share"
+  | "globe"
+  | "wrench"
   | "terminal";
 
 const paths: Record<IconName, ReactNode> = {
@@ -232,6 +234,16 @@ const paths: Record<IconName, ReactNode> = {
       <rect x="3.5" y="4" width="17" height="4.5" rx="1" />
       <path d="M5 8.5V20h14V8.5M10 12.5h4" />
     </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <ellipse cx="12" cy="12" rx="4" ry="9" />
+      <path d="M3 12h18M5 6.5q7 3 14 0M5 17.5q7-3 14 0" />
+    </>
+  ),
+  wrench: (
+    <path d="M14 3.8a5.5 5.5 0 0 0-6.8 7L3 15a3 3 0 0 0 0 4.2l1.8 1.3a2.5 2.5 0 0 0 3.2-.3l5.2-5.6A5.6 5.6 0 0 0 20 7.5l-3.4 3.4-3.8-1.2-1.2-3.5L14 3.8Z" />
   ),
   terminal: (
     <>

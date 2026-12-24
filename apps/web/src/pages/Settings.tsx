@@ -6,7 +6,12 @@ import { useAuth, useUser } from "../auth.js";
 import { AppearanceSettings } from "../components/AppearanceSettings.js";
 import { BackupModels } from "../components/BackupModels.js";
 import { BackupSettings } from "../components/BackupSettings.js";
-import { AppSizeSetting, ChatAppSettings, SharedChatLinks } from "../components/ChatSettings.js";
+import {
+  AppSizeSetting,
+  ChatAppSettings,
+  SharedChatLinks,
+  ToolCallSettings,
+} from "../components/ChatSettings.js";
 import { DeviceSettings } from "../components/DeviceSettings.js";
 import { NavIcon } from "../components/icons.js";
 import { LogsSettings } from "../components/LogsSettings.js";
@@ -95,6 +100,7 @@ export function SettingsPage({ section }: { section: string }) {
     case "chat":
       return (
         <SettingsSectionPage title="Chat and apps">
+          <ToolCallSettings />
           <ChatAppSettings />
           <AppSizeSetting />
           <SharedChatLinks />

@@ -1,4 +1,11 @@
-import type { ApprovalDto, LiveItemDto, MessageDto, ServerEvent } from "@shipmate/core";
+import {
+  type ApprovalDto,
+  type LiveItemDto,
+  type LiveToolDto,
+  type MessageDto,
+  type ServerEvent,
+  updateLiveTool,
+} from "@shipmate/core";
 
 /**
  * Pure state for one open conversation: persisted messages interleaved with live streams and
@@ -6,12 +13,29 @@ import type { ApprovalDto, LiveItemDto, MessageDto, ServerEvent } from "@shipmat
  * message from the same crew member arrives, which then takes its place.
  */
 
-export interface ToolChip {
-  id: string;
-  name: string;
-  summary: string;
-  running: boolean;
-  isError: boolean;
+export type ToolChip = LiveToolDto;
+
+/** Tool summaries a persisted message may carry in `meta.tools`; read defensively. */
+export function metaTools(message: MessageDto): ToolChip[] {
+  const tools = message.meta?.tools;
+  if (!Array.isArray(tools)) return [];
+  return tools.flatMap((t, i): ToolChip[] => {
+    if (typeof t === "string" && t)
+      return [{ id: String(i), name: t, summary: "", running: false, isError: false }];
+    if (!t || typeof t !== "object") return [];
+    const o = t as Record<string, unknown>;
+    const name = o.toolName ?? o.name;
+    if (typeof name !== "string") return [];
+    return [
+      {
+        id: typeof o.toolCallId === "string" ? o.toolCallId : String(i),
+        name,
+        summary: typeof o.summary === "string" ? o.summary : "",
+        running: false,
+        isError: o.isError === true,
+      },
+    ];
+  });
 }
 
 export interface Handoff {
@@ -21,7 +45,7 @@ export interface Handoff {
 }
 
 export type TimelineItem =
-  | { kind: "message"; key: string; message: MessageDto }
+  | { kind: "message"; key: string; message: MessageDto; liveTools?: ToolChip[] }
   | (Extract<LiveItemDto, { kind: "stream" }> & { key: string; done: boolean })
   | ({ kind: "handoff"; key: string } & Handoff)
   /** An approval request, placed where it arrived; its live state lives in lib/approvals. */
@@ -59,6 +83,26 @@ const msgItem = (message: MessageDto): TimelineItem => ({
   key: `m:${message.id}`,
   message,
 });
+
+/** Keep the open disclosure and its temporary details only for the same set of calls.
+ * The server saves plan/review passes after regular calls, even when interleaved live. */
+function savedReply(message: MessageDto, before?: TimelineItem): TimelineItem {
+  if (before?.kind !== "stream" && before?.kind !== "message") return msgItem(message);
+  const tools = before.kind === "stream" ? before.tools : before.liveTools;
+  if (!tools?.length) return msgItem(message);
+  const saved = metaTools(message);
+  if (tools.length !== saved.length) return msgItem(message);
+  const signatures = (list: ToolChip[]) =>
+    list.map((tool) => `${tool.isError}:${tool.name}`).sort();
+  const expected = signatures(saved);
+  if (signatures(tools).some((name, i) => expected[i] !== name)) return msgItem(message);
+  return {
+    kind: "message",
+    key: before.key,
+    message,
+    liveTools: tools.map((tool) => (tool.running ? { ...tool, running: false } : tool)),
+  };
+}
 
 /** Reads `meta.handoff` from a persisted message, if it has a well-formed one. */
 export function messageHandoff(message: MessageDto): Handoff | null {
@@ -113,7 +157,14 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
         ? live.filter((it) => it.kind === "message" && it.message.createdAt < first)
         : [];
       const rest = live.filter((it) => !older.includes(it));
-      const items = [...older, ...action.messages.map(msgItem), ...rest];
+      // Returning to this tab reloads the page of messages. Keep its in-memory call details.
+      const previous = new Map(
+        state.items.flatMap((it) =>
+          it.kind === "message" && it.liveTools ? [[it.message.id, it] as const] : [],
+        ),
+      );
+      const page = action.messages.map((message) => savedReply(message, previous.get(message.id)));
+      const items = [...older, ...page, ...rest];
       // A saved note about a failed reply shows instead of the error banner.
       return action.messages.at(-1)?.meta?.turnError === true
         ? { ...state, items, error: null, errorDetail: null }
@@ -178,7 +229,7 @@ function applyEvent(state: TimelineState, ev: ServerEvent): TimelineState {
         }
         if (idx >= 0) {
           items = [...items];
-          items[idx] = msgItem(m);
+          items[idx] = savedReply(m, items[idx]);
           return { ...state, items };
         }
       }
@@ -221,13 +272,7 @@ function applyEvent(state: TimelineState, ev: ServerEvent): TimelineState {
         ...state,
         items: updateStream(state.items, ev.streamId, (s) => {
           const existing = s.tools.find((t) => t.id === ev.toolCallId);
-          const chip: ToolChip = {
-            id: ev.toolCallId,
-            name: ev.toolName,
-            summary: ev.summary || existing?.summary || "",
-            running: ev.phase === "start",
-            isError: Boolean(ev.isError),
-          };
+          const chip = updateLiveTool(ev, existing);
           const tools = existing
             ? s.tools.map((t) => (t.id === ev.toolCallId ? chip : t))
             : [...s.tools, chip];

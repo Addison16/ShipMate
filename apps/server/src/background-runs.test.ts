@@ -88,6 +88,8 @@ describe.skipIf(!db)("crew keep working when the page closes", () => {
       tools: [{ name: "remember", running: false, summary: "" }],
     });
 
+    expect(JSON.stringify(live.items)).not.toContain("vegetarian");
+
     // The turn finishes while it is open, and the full reply is saved either way.
     release();
     await second.next("message");

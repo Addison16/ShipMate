@@ -130,6 +130,7 @@ describe.skipIf(!db)("Shipmate server", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      toolCallDisplay: "collapsed",
       appsInBackground: true,
       appsOpenThemselves: true,
     });
@@ -143,6 +144,7 @@ describe.skipIf(!db)("Shipmate server", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      toolCallDisplay: "collapsed",
       appsInBackground: true,
       appsOpenThemselves: true,
     });
@@ -156,14 +158,23 @@ describe.skipIf(!db)("Shipmate server", () => {
       colorTheme: "coral-reef",
       style: "plain",
       customTheme: null,
+      toolCallDisplay: "collapsed",
       appsInBackground: true,
       appsOpenThemselves: true,
     });
     expect((await api("PATCH", "/api/auth/preferences", { colorTheme: "plaid" })).statusCode).toBe(
       400,
     );
+    for (const toolCallDisplay of ["expanded", "hidden"]) {
+      const patched = await api("PATCH", "/api/auth/preferences", { toolCallDisplay });
+      expect(patched.json().user.preferences.toolCallDisplay).toBe(toolCallDisplay);
+    }
+    expect(
+      (await api("PATCH", "/api/auth/preferences", { toolCallDisplay: "never" })).statusCode,
+    ).toBe(400);
     // Apps in chats: pausing in the background is each person's own choice.
     const paused = await api("PATCH", "/api/auth/preferences", { appsInBackground: false });
+    expect(paused.json().user.preferences.toolCallDisplay).toBe("hidden");
     expect(paused.json().user.preferences.appsInBackground).toBe(false);
     expect(paused.json().user.preferences.colorTheme).toBe("coral-reef");
     // Signed out, the sign-in page gets the owner's colors and words (not light or dark).
@@ -186,6 +197,7 @@ describe.skipIf(!db)("Shipmate server", () => {
       colorTheme: "harbor",
       style: "plain",
       customTheme: null,
+      toolCallDisplay: "collapsed",
       appsInBackground: true,
       appsOpenThemselves: true,
     });

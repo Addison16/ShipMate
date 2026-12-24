@@ -185,10 +185,12 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     path: "/settings/chat",
     group: "You",
     label: "Chat and apps",
-    hint: "Apps in the background and links you share",
+    hint: "Tool calls, background apps and shared links",
     icon: "bridge",
     access: "all",
     keywords: [
+      "tool calls",
+      "hide tools",
       "app",
       "game",
       "background",

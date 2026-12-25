@@ -33,7 +33,13 @@ const sequence =
 
 export function effortFor(mode: LocalReasoning, request: string, prior?: LocalCase): Effort {
   if (!request.trim() || mode === "off") return "direct";
-  if (mode === "thorough" || prior?.facts.length || prior?.open.length) return "review";
+  const browserOnly =
+    prior?.browser &&
+    !prior.facts.length &&
+    !prior.open.length &&
+    !prior.equipment &&
+    !prior.restricted;
+  if (mode === "thorough" || (prior && !browserOnly)) return "review";
   const completion = functionCompletion(request);
   const instructions = completion?.instruction ?? request;
   if (researchFor(instructions) || check.test(instructions) || requestsTestRun.test(instructions))

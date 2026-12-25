@@ -22,7 +22,7 @@ import type { DocumentService } from "./services/documents.js";
 import type { ListService } from "./services/lists.js";
 import { hasAny, householdLines, type ProfileService, profileLines } from "./services/profiles.js";
 import { formatForecast, type WeatherService } from "./services/weather.js";
-import type { WebService } from "./services/web.js";
+import { PageLoadError, type WebService } from "./services/web.js";
 
 /** Build trusted offsets here. Document contents may themselves contain headings
  * or forged page labels and must never decide which page a value belongs to. */
@@ -65,11 +65,11 @@ export class EverydayTools {
     return (await this.deps.profiles.get(userId)).notes;
   }
 
-  tools(user: UserRow, crew: CrewFolder): ToolDefinition[] {
+  tools(user: UserRow, crew: CrewFolder, offerBrowser?: () => void): ToolDefinition[] {
     return [
       ...listTools(this.#listHost(user, crew)),
       ...documentTools(this.#documentHost(user)),
-      ...webTools(this.#webHost(), {
+      ...webTools(this.#webHost(offerBrowser), {
         search: this.deps.web.snapshot.source !== "off",
         read: this.deps.web.snapshot.readPages,
       }),
@@ -165,7 +165,7 @@ export class EverydayTools {
     return this.#webHost().read(url, 0, undefined, undefined, signal);
   }
 
-  #webHost(): WebHost {
+  #webHost(offerBrowser?: () => void): WebHost {
     const web = this.deps.web;
     return {
       search: async (query) => {
@@ -181,7 +181,20 @@ export class EverydayTools {
         };
       },
       read: async (url, from, number, find, signal) => {
-        const page = await web.read(url, from, number, find, signal);
+        const page = await web.read(url, from, number, find, signal).catch((error) => {
+          if (error instanceof PageLoadError && !signal?.aborted) offerBrowser?.();
+          throw error;
+        });
+        if (!page.page && (!page.total || page.found === false)) offerBrowser?.();
+        const match =
+          page.found === undefined
+            ? ""
+            : ` find="${page.found ? "Matched" : "No match in available text"}"`;
+        const title = page.title ? ` title="${page.title.replaceAll('"', "'")}"` : "";
+        const note =
+          number !== undefined && !page.page
+            ? "\n[Ignored the PDF page number on this web page.]"
+            : "";
         const end = page.from + page.text.length;
         const more =
           end < page.total
@@ -189,7 +202,7 @@ export class EverydayTools {
             : page.page && page.pages && page.page < page.pages
               ? `\n\n[Next PDF page: ${page.page + 1}. Cite only the #page= URL you read.]`
               : "";
-        return `<web-page url="${page.url}"${page.title ? ` title="${page.title.replaceAll('"', "'")}"` : ""}>\n${page.text || "(no readable text on this page)"}\n</web-page>${more}`;
+        return `<web-page url="${page.url}"${match}${title}>\n${page.text || "(no readable text on this page)"}\n</web-page>${note}${more}`;
       },
     };
   }

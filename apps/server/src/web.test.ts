@@ -3,7 +3,13 @@ import type { AddressInfo } from "node:net";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { htmlToText, isPrivateAddress, parseDuckDuckGo, pinnedFetch } from "./services/web.js";
+import {
+  htmlToText,
+  isPrivateAddress,
+  PAGE_CHARS,
+  parseDuckDuckGo,
+  pinnedFetch,
+} from "./services/web.js";
 import { TEST_DATABASE_URL, testApp, tinyPdf } from "./testing.js";
 
 const db = TEST_DATABASE_URL;
@@ -187,6 +193,14 @@ describe.skipIf(!db)("Built-in web search", () => {
         `<html><title>Bin days</title><body><p>Bins go out on Tuesday.</p>${"<p>More text here.</p>".repeat(1500)}</body></html>`,
       );
     }
+    if (url.startsWith("https://store.example/s?")) {
+      return page(
+        `<html><title>Catalog</title><body><script>Results</script><p>${"A".repeat(PAGE_CHARS)}</p>` +
+          `<h2>Results</h2><p>M4 &amp; M6</p><p>${"B".repeat(PAGE_CHARS)}</p></body></html>`,
+      );
+    }
+    if (url === "https://town.example/plain")
+      return new Response("Batch 1.0, batch 1+0, batch 1+0.");
     if (url === "https://hop.example/") {
       return new Response(null, { status: 302, headers: { location: "http://router.lan/admin" } });
     }
@@ -328,6 +342,65 @@ describe.skipIf(!db)("Built-in web search", () => {
     expect(asked.some((u) => u.includes("192.168.1.1") || u.includes("router.lan"))).toBe(false);
   });
 
+  it("finds readable HTML beyond the first chunk in one fetch and keeps continuation offsets", async () => {
+    const url = "https://store.example/s?k=M4+x+6mm+socket+head+cap+screw+stainless";
+    const web = t.app.services.web;
+    asked.length = 0;
+    const hit = await web.read(url, 0, undefined, " results ");
+    expect(asked).toEqual([url]);
+    expect(hit).toMatchObject({ title: "Catalog", url, found: true });
+    expect(hit.text).toContain("Results\nM4 & M6");
+    expect(hit.from + hit.text.indexOf("Results")).toBe(PAGE_CHARS + 1);
+    expect(hit.text).toHaveLength(PAGE_CHARS);
+    const next = await web.read(url, hit.from + hit.text.length);
+    expect(next.text).toMatch(/^B+$/);
+    expect(next.from + next.text.length).toBe(hit.total);
+
+    let result = "";
+    t.faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("read_web_page", { url, find: "Results" })),
+      (ctx) => {
+        result = JSON.stringify(ctx.messages.at(-1));
+        return fauxAssistantMessage("Done");
+      },
+    ]);
+    const [tool] = await turn("Read the results");
+    expect(tool).toMatchObject({ isError: false, summary: expect.stringContaining("Matched") });
+    expect(result).toContain("M4 & M6");
+    expect(result).toContain(`from: ${next.from} and omit find`);
+  });
+
+  it("searches literal text from the requested offset and ignores PDF page numbers on text", async () => {
+    const url = "https://town.example/plain";
+    const web = t.app.services.web;
+    const plain = await web.read(url);
+    expect(await web.read(url, 0, 2)).toEqual(plain);
+    const from = plain.text.lastIndexOf("batch");
+    expect(await web.read(url, from, 2, "BATCH 1+0")).toMatchObject({
+      url,
+      from,
+      text: "batch 1+0.",
+      found: true,
+    });
+    expect(await web.read(url, from, undefined, "1.0")).toMatchObject({
+      from,
+      text: "batch 1+0.",
+      found: false,
+    });
+    t.faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("read_web_page", { url, page: 2, find: "unlisted" })),
+      fauxAssistantMessage("Done"),
+    ]);
+    const [tool] = await turn("Read this page");
+    expect(tool?.type === "tool" && tool.summary).toContain("Batch 1.0");
+    expect(tool?.type === "tool" && tool.summary).toContain("No match");
+    expect(tool?.type === "tool" && tool.summary).not.toContain("#page=");
+    await expect(web.read("https://img.example/a.png", 0, 2, "Results")).rejects.toThrow(
+      /not a page of text/,
+    );
+    await expect(web.read("https://hop.example/", 0, 2, "Results")).rejects.toThrow(/home network/);
+  });
+
   it("finds and cites one physical PDF page and enforces the same web restrictions", async () => {
     const web = t.app.services.web;
     const url = "https://town.example/service.pdf";
@@ -339,6 +412,7 @@ describe.skipIf(!db)("Built-in web search", () => {
     });
     expect((await web.read(`${url}#page=2`)).text).toBe("");
     expect((await web.read(`${url}#page=3`, 5)).text).toBe("table QX17");
+    await expect(web.read(url, 0, 2, "Cover")).rejects.toThrow(/No matching text in the PDF/);
     await expect(web.read(url, 0, 4)).rejects.toThrow(/1 to 3/);
     await expect(web.read("http://router.lan/x.pdf")).rejects.toThrow(/home network/);
     await expect(web.read("https://town.example/huge.pdf")).rejects.toThrow(/20 MB/);

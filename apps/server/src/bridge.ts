@@ -298,6 +298,7 @@ const HIDDEN_TOOL_CHIPS = new Set([
 /** Everything a cached session's tools need from the turn in progress. */
 interface TurnContext {
   servers?: HostTools | undefined;
+  offerBrowser?: () => void;
   captain: CaptainHost;
   crew: CrewHost;
   approvals: ApprovalHost;
@@ -3178,14 +3179,6 @@ export class Bridge {
       }
       if (local && event.type === "message_end" && event.message.role === "toolResult") {
         local.evidence.add(event.message);
-        if (
-          event.message.toolName === "read_web_page" &&
-          !event.message.isError &&
-          event.message.content.some(
-            (c) => c.type === "text" && c.text.includes("(no readable text on this page)"),
-          )
-        )
-          local.tools.offerBrowser();
         local.tools.result(event.message.toolCallId, event.message.isError);
         local.work.observe(event.message.toolName, event.message.isError);
       }
@@ -3354,6 +3347,8 @@ export class Bridge {
           if (brief.restricted && local.research) local.research.restricted = true;
         }
         const turn = local;
+        if (!turn.research?.restricted && !options.prior?.restricted && !brief?.restricted)
+          context.offerBrowser = () => turn.tools.offerBrowser();
         if (options.attached) {
           const selected = turn.attachments(options.attached);
           if (
@@ -3516,6 +3511,7 @@ export class Bridge {
     } catch (err) {
       throw withPartial(err, stream.text || final);
     } finally {
+      delete context.offerBrowser;
       if (local) delete run.assistance;
       unsubscribe();
       if (!options.consultFor) {
@@ -3991,7 +3987,7 @@ export class Bridge {
             ...(consultFor || !folder.manifest.helpers
               ? []
               : helperTools({ run: (task, signal) => current().helper.run(task, signal) })),
-            ...(this.#everyday?.tools(user, folder) ?? []),
+            ...(this.#everyday?.tools(user, folder, () => current().offerBrowser?.()) ?? []),
             ...(workspace?.tools ?? []),
           ],
       ...(workspace ? { workspace: { dir: workspace.dir, bash: workspace.bash } } : {}),

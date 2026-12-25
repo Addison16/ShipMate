@@ -61,8 +61,10 @@ chats using built-in cloud providers keep their normal behavior.
 Auto and Thorough start with a small set of tools for the task. A manual question
 starts with document and web lookups. When the Browser server is connected, ask
 “Open this site in the browser and read the page” to give the model navigation,
-snapshots, waiting and clicking. A blank text result also makes those browser
-tools available. Shipmate checks web citations against the address in a readable
+snapshots, waiting and clicking. Shipmate also offers those tools if a public
+page fails to load, returns no readable text or has no match for `find`.
+This does not automatically open a browser or change the agent's permissions.
+Shipmate checks web citations against the address in a readable
 snapshot, including redirects. The model can call `expand_tools` to see other
 permitted tools for the rest of the turn. The same approval rules apply.
 
@@ -240,7 +242,8 @@ be challenged even if the reviewer says YES when the cited row says `AV7 is 1 vo
 These checks cover common formats. They can miss prose, unusual units, conditions and
 complex tables. Check the original page before acting on a technical answer.
 
-The **read_web_page** tool accepts public text-layer PDFs up to 20 MB. Use `find` for
+The **read_web_page** tool can [find text on ordinary web pages](documents-and-web-search.md)
+and accepts public text-layer PDFs up to 20 MB. For PDFs use `find` for
 a short literal phrase or code, `page` for a physical page, and `from` for a character
 offset on that page. A URL ending in `#page=3` also selects page 3. For long manuals,
 searches inspect up to 2,500 pages or two million characters per read, subject to timeouts.

@@ -14,6 +14,7 @@ const TIMEOUT_MS = 15_000;
 /** Most bytes read from one page, and most characters of it handed to the model at once. */
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 export const PAGE_CHARS = 12_000;
+const MATCH_CONTEXT = 500;
 const MAX_REDIRECTS = 5;
 const USER_AGENT = "Shipmate/1 (self-hosted assistant; fetches pages a person asked about)";
 
@@ -22,6 +23,9 @@ export interface WebResult {
   url: string;
   snippet: string;
 }
+
+/** Only a load failure after the public address checks can suggest a browser. */
+export class PageLoadError extends Error {}
 
 export interface WebDeps {
   fetch?: typeof fetch;
@@ -409,6 +413,7 @@ export class WebService {
     total: number;
     page?: number;
     pages?: number;
+    found?: boolean;
   }> {
     if (!(await this.getSettings()).readPages) throw new Error("Reading web pages is turned off.");
     let { url, addresses } = await this.#publicUrl(address);
@@ -429,7 +434,7 @@ export class WebService {
           signal: deadline,
         });
       } catch {
-        throw new Error(`Could not load ${url.host}.`);
+        throw new PageLoadError(`Could not load ${url.host}.`);
       }
       const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
       if (!next) break;
@@ -443,8 +448,14 @@ export class WebService {
       ({ url, addresses } = await this.#publicUrl(new URL(next, url).toString()));
     }
     if (!res) throw new Error("Could not load that page.");
-    if (!res.ok) throw new Error(`${url.host} answered with an error (${res.status}).`);
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new PageLoadError(`${url.host} answered with an error (${res.status}).`);
+    }
     const type = (res.headers.get("content-type") ?? "").toLowerCase();
+    // Escape literal input and search the original text. Lowercasing can change its length.
+    const needle = find?.trim();
+    const term = needle && new RegExp(needle.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"), "iu");
     if (
       /^application\/pdf(?:\s*;|$)/.test(type) ||
       ((!type || type.startsWith("application/octet-stream")) && /\.pdf$/i.test(url.pathname))
@@ -452,14 +463,13 @@ export class WebService {
       const data = await readPdfBytes(res);
       const first =
         page ?? Number(fragment ?? new URLSearchParams(url.hash.slice(1)).get("page") ?? 1);
-      const term = find?.trim().toLowerCase();
       for await (const item of pdfPages(data, first)) {
         deadline.throwIfAborted();
-        const match = term ? item.text.toLowerCase().indexOf(term) : 0;
+        const match = term ? item.text.search(term) : 0;
         if (match < 0) continue;
         url.hash = `page=${item.page}`;
         const start = term
-          ? Math.max(0, match - 500)
+          ? Math.max(0, match - MATCH_CONTEXT)
           : Math.min(Math.max(0, Math.floor(from) || 0), item.text.length);
         return {
           url: url.href,
@@ -475,23 +485,25 @@ export class WebService {
         "No matching text in the PDF pages searched. Check the term or use a copy with a text layer.",
       );
     }
-    if (page !== undefined || find) {
-      await res.body?.cancel().catch(() => {});
-      throw new Error("The page and find options require a PDF.");
-    }
     if (type && !/^(text\/|application\/(json|xml|xhtml\+xml))/.test(type)) {
       await res.body?.cancel().catch(() => {});
       throw new Error(`That address is not a page of text (${type.split(";")[0]}).`);
     }
-    const raw = await readCapped(res, MAX_PAGE_BYTES);
+    const raw = await readCapped(res, MAX_PAGE_BYTES).catch(() => {
+      throw new PageLoadError(`Could not load ${url.host}.`);
+    });
     const { title, text } =
       /html/.test(type) || /<html[\s>]/i.test(raw.slice(0, 2000))
         ? htmlToText(raw)
         : { title: "", text: raw.trim() };
-    const start = Math.min(Math.max(0, Math.floor(from) || 0), text.length);
+    // A PDF page number has no meaning here. On a miss, still return the requested excerpt.
+    const offset = Math.min(Math.max(0, Math.floor(from) || 0), text.length);
+    const match = term ? text.slice(offset).search(term) : -1;
+    const start = offset + Math.max(0, match - MATCH_CONTEXT);
     return {
       url: url.toString(),
       title,
+      ...(term ? { found: match >= 0 } : {}),
       text: official ? text : text.slice(start, start + PAGE_CHARS),
       from: start,
       total: text.length,

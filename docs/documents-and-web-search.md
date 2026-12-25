@@ -52,4 +52,10 @@ Every agent has `search_web` and `read_web_page`. Choose the search under
 goes to the public web: addresses on your home network are refused, also after a redirect, and
 the page is loaded only from the address that was checked.
 
+Use `find` to look for a word or phrase in the readable text of a web page or PDF.
+The search ignores case and treats punctuation literally. On a web page, the reader
+searches from the `from` offset and returns text around the first match. If there is
+no match, it says so and still returns the excerpt at that offset. Use the suggested
+next offset without `find` to keep reading. Only PDFs use the `page` option.
+
 The MCP catalog also has search servers (SearXNG, Brave) if you prefer those.

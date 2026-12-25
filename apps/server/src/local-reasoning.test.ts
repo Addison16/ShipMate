@@ -173,10 +173,16 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       web: {
         fetch: async () => new Response(""),
         lookup: async () => ["93.184.216.34"],
-        fetchPage: async () =>
-          new Response(new Uint8Array(tinyPdf("Cover", "", "QX17 service table")), {
+        fetchPage: async (url) => {
+          if (url.pathname === "/offline") throw new Error("connection reset");
+          if (url.pathname === "/busy") return new Response(null, { status: 503 });
+          if (url.pathname === "/catalog") return new Response("Catalog");
+          if (url.pathname === "/literal")
+            return new Response("Example: (no readable text on this page)");
+          return new Response(new Uint8Array(tinyPdf("Cover", "", "QX17 service table")), {
             headers: { "content-type": "application/pdf" },
-          }),
+          });
+        },
       },
     });
     const res = await api("POST", "/api/setup", {
@@ -1016,6 +1022,31 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       expect(offer).toHaveBeenCalledTimes(2);
     } finally {
       read.mockRestore();
+      offer.mockRestore();
+    }
+  });
+
+  it("offers the browser for public page load failures and misses but respects address and PDF checks", async () => {
+    const offer = vi.spyOn(LocalTools.prototype, "offerBrowser");
+    try {
+      const id = await create();
+      const check = async (url: string, find?: string) => {
+        offer.mockClear();
+        t.faux.setResponses([
+          reply(fauxToolCall("read_web_page", { url, ...(find ? { find } : {}) })),
+          reply("Unable to verify."),
+        ]);
+        await send(id, "Check this link");
+        return offer.mock.calls.length;
+      };
+      expect(await check("https://example.org/offline")).toBe(1);
+      expect(await check("https://example.org/busy")).toBe(1);
+      expect(await check("https://example.org/catalog", "Results")).toBe(1);
+      expect(await check("https://example.org/catalog", "Catalog")).toBe(0);
+      expect(await check("https://example.org/literal")).toBe(0);
+      expect(await check("https://example.org/guide.pdf", "missing")).toBe(0);
+      expect(await check("http://127.0.0.1/admin", "Results")).toBe(0);
+    } finally {
       offer.mockRestore();
     }
   });

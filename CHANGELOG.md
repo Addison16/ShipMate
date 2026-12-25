@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Local models now see a smaller set of tools for each request. With Browser connected, they can use Playwright when a page returns no readable text or you ask them to try again. [Release notes for v0.6.24](docs/releases/v0.6.24.md)
+
 - Local planning and search reviews accept clearly formatted model replies and fit quoted or multilingual excerpts to the available context. Expand **Plan** or **Review** to see the cause of a failure. [Release notes for v0.6.23](docs/releases/v0.6.23.md)
 
 - **Today.** One screen for what needs you: approvals and questions to answer, server alerts, what is running, and what finished in the last day, each with its next step. It is first in the menu and the phone bar. Servers moves from the default bar to Today and the menu; a bar you arranged yourself stays as it is, and Today can be added under **Settings → Mobile navigation**.

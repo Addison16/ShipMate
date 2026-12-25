@@ -22,7 +22,7 @@ import { type ApprovalHost, approvalExtension } from "./approval.js";
 import { childEnv } from "./claude-cli.js";
 import type { CrewFolder } from "./folder.js";
 import { guardExtension } from "./guard.js";
-import { fitLocalTools } from "./local-budget.js";
+import { describeLocalTools, fitLocalTools } from "./local-budget.js";
 import { mcpPool } from "./mcp-pool.js";
 
 export interface CreateCrewSessionOptions {
@@ -253,8 +253,10 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
       name: "shipmate-local-budget",
       factory(pi) {
         pi.on("context_with_system", ({ messages }, ctx) => {
-          if (ctx.model && options.isSelfHosted?.(ctx.model.provider))
-            return { messages: fitLocalTools(messages, ctx.model) };
+          if (ctx.model && options.isSelfHosted?.(ctx.model.provider)) {
+            const fitted = fitLocalTools(messages, ctx.model);
+            return { messages: assistance?.tools ? describeLocalTools(fitted) : fitted };
+          }
         });
       },
     });

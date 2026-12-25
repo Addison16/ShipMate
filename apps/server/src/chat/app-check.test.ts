@@ -41,6 +41,7 @@ describe("planning a chat app", () => {
   it.each([
     "Which app should I use?",
     "How do I make a game?",
+    'Fix issue #12 in acme/app: "It breaks" (https://github.com/acme/app/issues/12).',
     "What is game theory?",
     "Make me a sandwich",
     "Hello",

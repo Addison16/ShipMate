@@ -9,7 +9,7 @@ import {
 import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
 import { type ContextWithSystemEvent, convertToLlm } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
-import { fitLocalTools } from "./local-budget.js";
+import { describeLocalTools, fitLocalTools } from "./local-budget.js";
 
 const model = fauxProvider({
   models: [{ id: "local", contextWindow: 16384, maxTokens: 4096 }],
@@ -31,6 +31,30 @@ const room = (messages: ContextWithSystemEvent["messages"]) =>
   );
 
 describe("local request budget", () => {
+  it("describes only tools still in the request, without changing the saved prompt", () => {
+    const nav = "mcp__browser__browser_navigate";
+    const original =
+      "<tools>bash: run a shell command. read: read a file in the workspace.</tools>";
+    const messages: Message[] = [
+      {
+        role: "system",
+        content: "",
+        timestamp: 0,
+        sections: { tools: original },
+        toolsAdded: [nav, "bash"].map((name) => ({
+          name,
+          description: "test",
+          parameters: Type.Object({}),
+        })),
+      },
+      { role: "system", content: "", timestamp: 1, toolsRemoved: [{ name: "bash" }] },
+    ];
+    const sent = describeLocalTools(messages);
+    expect(sent[0]).toMatchObject({ sections: { tools: expect.stringContaining(nav) } });
+    expect(sent[0]).not.toMatchObject({ sections: { tools: expect.stringContaining("bash") } });
+    expect(messages[0]).toMatchObject({ sections: { tools: original } });
+  });
+
   it("prevents a one-token answer at 16K without changing history or tool schemas", () => {
     expect(room(request)).toBe(1);
     const fitted = fitLocalTools(request, model);

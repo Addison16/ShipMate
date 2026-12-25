@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { UserRow } from "./auth.js";
 import { effortFor, LocalTurn, parseVerdict, TurnEvidence } from "./local-reasoning.js";
+import { LocalTools } from "./local-tools.js";
 import { TEST_DATABASE_URL, testApp, tinyPdf } from "./testing.js";
 
 const plan = JSON.stringify({
@@ -986,6 +987,37 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     expect(tools[2]).not.toContain("make_pet");
     expect(tools[3]).toContain("make_pet");
     expect(tools[3]).not.toContain("expand_tools");
+  });
+
+  it("offers browser tools after an empty page and for a browser retry only", async () => {
+    const offer = vi.spyOn(LocalTools.prototype, "offerBrowser");
+    const read = vi.spyOn(t.app.services.web, "read").mockResolvedValue({
+      url: "https://example.org/",
+      title: "Example",
+      text: "",
+      from: 0,
+      total: 0,
+    });
+    try {
+      const id = await create();
+      t.faux.setResponses([
+        reply(fauxToolCall("read_web_page", { url: "https://example.org/" })),
+        reply("Empty page."),
+        reply("Opened."),
+        reply("Done."),
+        reply("Hi"),
+      ]);
+      await send(id, "Check this link");
+      expect(offer).toHaveBeenCalledTimes(1);
+      await send(id, "Use the Playwright browser.");
+      expect(await send(id, "Try again")).toBe("Done.");
+      expect(offer).toHaveBeenCalledTimes(2);
+      await send(id, "Hello");
+      expect(offer).toHaveBeenCalledTimes(2);
+    } finally {
+      read.mockRestore();
+      offer.mockRestore();
+    }
   });
 
   it("blocks repeated failed reads even on direct turns and rejects unsupported success", async () => {

@@ -3178,6 +3178,14 @@ export class Bridge {
       }
       if (local && event.type === "message_end" && event.message.role === "toolResult") {
         local.evidence.add(event.message);
+        if (
+          event.message.toolName === "read_web_page" &&
+          !event.message.isError &&
+          event.message.content.some(
+            (c) => c.type === "text" && c.text.includes("(no readable text on this page)"),
+          )
+        )
+          local.tools.offerBrowser();
         local.tools.result(event.message.toolCallId, event.message.isError);
         local.work.observe(event.message.toolName, event.message.isError);
       }

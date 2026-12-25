@@ -2,6 +2,7 @@ import {
   type Api,
   contentText,
   getCurrentSystemMessage,
+  getCurrentTools,
   type Model,
   normalizeContext,
 } from "@earendil-works/pi-ai";
@@ -14,6 +15,28 @@ import { type ContextWithSystemEvent, convertToLlm } from "@earendil-works/pi-co
 import { appBuildRequest } from "@shipmate/core";
 
 type Messages = ContextWithSystemEvent["messages"];
+
+/** Pi's static list advertises hidden tools like bash and omits direct MCP tools.
+ * Use only names from the final request. Never grow the prompt after budgeting. */
+export function describeLocalTools(messages: Messages): Messages {
+  const names = getCurrentTools(messages).map((t) => t.name);
+  const summary = [
+    "<tools>",
+    names.join(", "),
+    names.includes("expand_tools") ? "Call expand_tools before reporting a missing tool." : "",
+    "</tools>",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return messages.map((m) => {
+    if (m.role !== "system" || !m.sections?.tools) return m;
+    const tools =
+      names.length && estimateTextTokens(summary) <= estimateTextTokens(m.sections.tools)
+        ? summary
+        : null;
+    return { ...m, sections: { ...m.sections, tools } };
+  });
+}
 
 /**
  * Pi reserves space before applying the local model's completion limit. With

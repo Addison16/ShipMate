@@ -1,6 +1,7 @@
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import { identifiers, matchesId } from "./identifiers.js";
+import { browserSnapshot } from "./local-tools.js";
 import { checkMath, compareReadings } from "./measurements.js";
 
 const sourceMetadata = z.object({
@@ -109,6 +110,15 @@ function pageKey(address: string) {
   }
 }
 
+// Use the page Playwright actually rendered, including any redirect. Navigation
+// metadata, empty snapshots and links inside the page are not source material.
+function snapshotUrl(text: string) {
+  const url = /^### Page\r?\n- Page URL: (https?:\/\/\S+)/.exec(text)?.[1];
+  const body = /^### Snapshot[^\n]*\n```yaml\r?\n([\s\S]*?)^```/m.exec(text)?.[1];
+  // An empty app can still have a tree of unnamed containers and element refs.
+  if (url && body && /"\S|: \S/.test(body)) return pageKey(url);
+}
+
 /** A ledger of successful reads, separate from the short, rolling review context. */
 export class TurnEvidence {
   readonly results: Evidence[] = [];
@@ -120,7 +130,8 @@ export class TurnEvidence {
   add(message: ToolResultMessage) {
     const { toolName: tool, isError: failed } = message;
     const excerpt =
-      !failed && ["read_web_page", "read_document", "search_documents", "bash"].includes(tool)
+      !failed &&
+      ["read_web_page", "read_document", "search_documents", "bash", browserSnapshot].includes(tool)
         ? message.content
             .filter((c) => c.type === "text")
             .map((c) => c.text)
@@ -148,8 +159,11 @@ export class TurnEvidence {
     const fact: Evidence = { tool, failed };
     if (!failed && text) {
       fact.excerpt = tool === "bash" ? text.slice(-1200) : text.slice(0, 1800);
-      if (tool === "read_web_page") {
-        const url = pageKey(/^<web-page url="([^"]+)"/.exec(text)?.[1] ?? "");
+      if (tool === "read_web_page" || tool === browserSnapshot) {
+        const url =
+          tool === browserSnapshot
+            ? snapshotUrl(text)
+            : pageKey(/^<web-page url="([^"]+)"/.exec(text)?.[1] ?? "");
         if (url && !text.includes("(no readable text on this page)")) {
           this.pages.add(url);
           this.attemptedPage(url);

@@ -58,10 +58,15 @@ chats using built-in cloud providers keep their normal behavior.
 | Thorough | Plan and review each eligible request, with one correction and recheck if needed. | Up to 4 |
 | Off | Use the normal agent loop. | 0 |
 
-Auto starts with a small set of tools for recognizable tasks. For example, a manual
-question starts with document and web lookups. The model can call `expand_tools` to
-see the other tools available to that crew member for the rest of the turn. The same
-approval rules apply. The provider can report tool support and thinking capability
+Auto and Thorough start with a small set of tools for the task. A manual question
+starts with document and web lookups. When the Browser server is connected, ask
+“Open this site in the browser and read the page” to give the model navigation,
+snapshots, waiting and clicking. A blank text result also makes those browser
+tools available. Shipmate checks web citations against the address in a readable
+snapshot, including redirects. The model can call `expand_tools` to see other
+permitted tools for the rest of the turn. The same approval rules apply.
+
+The provider can report tool support and thinking capability
 during model discovery. Shipmate hides tools when the server reports no tool support
 and reserves extra output space for reasoning models. When the server omits the
 thinking flag, planning and review on the answering model also allow room for

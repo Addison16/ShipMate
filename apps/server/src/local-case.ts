@@ -3,6 +3,7 @@ import { messages } from "@shipmate/db";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { identifiers } from "./identifiers.js";
+import { browserNavigate, browserRequest, browserSnapshot } from "./local-tools.js";
 import { researchFor } from "./research.js";
 import { sensitive } from "./solutions.js";
 
@@ -24,11 +25,12 @@ export interface LocalCase {
   open: Progress;
   equipment: string;
   restricted: boolean;
+  browser?: boolean;
 }
 const reset =
   /\b(?:new|different|another|switch(?:ing)? to)\s+(?:job|unit|equipment|system|controller|project|topic|case|question)\b|\bstart over\b/i;
 const follow =
-  /^(?:it |that |this |what about|how about|and |still |now |same |is [\d.]|next\b|continue\b|resume\b|finish\b|go on\b|try again\b|actually\b|correction\b|no[, ]|i (?:tried|checked|measured|changed)|\d)/i;
+  /^(?:it |that |this |what about|how about|and |still |now |same |is [\d.]|next\b|continue\b|resume\b|finish\b|go on\b|try again\b|retry\b|actually\b|correction\b|no[, ]|i (?:tried|checked|measured|changed)|\d)/i;
 const failed = /\b(?:didn['’]t|doesn['’]t|failed|ruled out|no change|still|did not|won['’]t)\b/i;
 
 function recentMessages(db: Db, conversationId: string, limit: number) {
@@ -133,6 +135,8 @@ export async function recentCase(
     if (row.user !== userId) break;
     const line = row.content.trim().slice(0, 360);
     if (sensitive.test(line)) break;
+    if (state.browser === undefined && /^(?:continue|try again|retry|resume)\b/i.test(request))
+      state.browser = browserRequest.test(line);
     const ids = identifiers(line);
     const make = line.match(maker)?.[0];
     if (brand && make && brand.toLowerCase() !== make.toLowerCase()) break;
@@ -153,7 +157,7 @@ export async function recentCase(
     }
     if (reset.test(line) || state.facts.length >= 5) break;
   }
-  if (state.facts.length || state.open.length) return state;
+  if (state.facts.length || state.open.length || state.browser) return state;
 }
 
 /** Observable actions, never permission to run them. A successful command
@@ -161,8 +165,18 @@ export async function recentCase(
 function operation(text: string) {
   if (/\b(?:search|find|locate|look up)\b/i.test(text))
     return ["search_documents", "search_web", "find", "grep"];
-  if (/\b(?:read|open|consult)\b/i.test(text))
-    return ["read_document", "read_web_page", "read", "search_documents"];
+  if (/\bsnapshots?\b/i.test(text)) return [browserSnapshot];
+  if (/\b(?:open|navigate|visit)\b/i.test(text))
+    return [
+      "read_document",
+      "read_web_page",
+      "read",
+      "search_documents",
+      browserNavigate,
+      browserSnapshot,
+    ];
+  if (/\b(?:read|consult)\b/i.test(text))
+    return ["read_document", "read_web_page", "read", "search_documents", browserSnapshot];
   if (/\b(?:run|execute|compile)\b/i.test(text)) return ["bash"];
   if (/\b(?:edit|write to|patch)\b/i.test(text)) return ["edit", "write"];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bareTradeTerm } from "./local-case.js";
-import { LocalTools } from "./local-tools.js";
+import { bareTradeTerm, WorkPlan } from "./local-case.js";
+import { browserNavigate, browserSnapshot, LocalTools } from "./local-tools.js";
 import { checkMath, compareReadings } from "./measurements.js";
 import { researchFor, TurnEvidence } from "./research.js";
 import { confirmsSolution } from "./solutions.js";
@@ -110,6 +110,82 @@ describe("adaptive local guardrails", () => {
       expect(tools.visible("bash")).toBe(false);
       expect(new LocalTools(prompt, false, false).visible("server_ssh")).toBe(false);
     }
+  });
+
+  it("keeps browser tasks small even when MCP and JavaScript are named", () => {
+    const prompt =
+      "Use the Playwright browser MCP to open the websites. Wait for JavaScript and take snapshots.";
+    const tools = new LocalTools(prompt, true);
+    const catalog = [
+      "ask_person",
+      "expand_tools",
+      "bash",
+      "write",
+      "install_mcp_server",
+      browserNavigate,
+      browserSnapshot,
+      "mcp__browser__browser_click",
+      "mcp__browser__browser_wait_for",
+      "mcp__browser__browser_run_code_unsafe",
+      ...Array.from({ length: 240 }, (_, i) => `mcp__other__tool_${i}`),
+    ];
+    expect(catalog.filter((name) => tools.visible(name))).toEqual([
+      "ask_person",
+      "expand_tools",
+      browserNavigate,
+      browserSnapshot,
+      "mcp__browser__browser_click",
+      "mcp__browser__browser_wait_for",
+    ]);
+    tools.expand();
+    expect(tools.visible("bash")).toBe(true);
+    expect(tools.visible("expand_tools")).toBe(false);
+    expect(new LocalTools(prompt, false, false).visible(browserNavigate)).toBe(false);
+    const url = new LocalTools("Test https://example.org/install/git in the browser", false);
+    expect(url.visible("bash")).toBe(false);
+    expect(url.visible("install_mcp_server")).toBe(false);
+    expect(new LocalTools("Run the Playwright tests in this repo", false).visible("bash")).toBe(
+      true,
+    );
+    expect(new LocalTools("Show MCP settings", false).visible("mcp__other__tool_1")).toBe(false);
+    expect(new LocalTools("Use mcp__other__tool_1", false).visible("mcp__other__tool_1")).toBe(
+      true,
+    );
+  });
+
+  it("keeps rendered evidence on the answering model and ties it to the final URL", () => {
+    const pages = new TurnEvidence();
+    const url = "https://example.com/guide";
+    const header = `### Page\n- Page URL: ${url}\n- Page Title: Guide\n`;
+    const snapshot = (text: string) =>
+      [header.trim(), "### Snapshot r2", "```yaml", text, "```"].join("\n");
+    const output = snapshot('- heading "Service hours"\n- link "https://example.org/"');
+    pages.record(browserNavigate, false, header);
+    pages.record(browserSnapshot, true, output);
+    pages.record(browserSnapshot, false, snapshot("  "));
+    pages.record(browserSnapshot, false, snapshot("- generic [active] [ref=e1]"));
+    expect(pages.sourceGap(url)).toBeTruthy();
+    pages.add({
+      toolName: browserSnapshot,
+      role: "toolResult",
+      toolCallId: "snap",
+      isError: false,
+      timestamp: 1,
+      content: [{ type: "text", text: output }],
+    });
+    expect(pages.sourceGap(url)).toBeUndefined();
+    expect(pages.sourceGap("https://example.org/")).toBeTruthy();
+    expect(JSON.stringify(pages.forReview(url, false))).toContain("Service hours");
+    expect(JSON.stringify(pages.forReview(url, true))).not.toContain("Service hours");
+
+    const plan = new WorkPlan("Open the website");
+    plan.set([
+      { task: "Open the website", check: "Page loads" },
+      { task: "Take a snapshot", check: "Read heading" },
+    ]);
+    plan.observe(browserNavigate, false);
+    plan.observe(browserSnapshot, false);
+    expect(plan.steps.map((s) => s.state)).toEqual(["observed", "observed"]);
   });
 
   it("accepts an explicit successful action but not a partial fix", () => {

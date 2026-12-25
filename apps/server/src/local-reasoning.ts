@@ -33,7 +33,7 @@ const sequence =
 
 export function effortFor(mode: LocalReasoning, request: string, prior?: LocalCase): Effort {
   if (!request.trim() || mode === "off") return "direct";
-  if (mode === "thorough" || prior) return "review";
+  if (mode === "thorough" || prior?.facts.length || prior?.open.length) return "review";
   const completion = functionCompletion(request);
   const instructions = completion?.instruction ?? request;
   if (researchFor(instructions) || check.test(instructions) || requestsTestRun.test(instructions))
@@ -240,6 +240,7 @@ export class LocalTurn {
     if (this.research && host.prior?.restricted) this.research.restricted = true;
     this.work = new WorkPlan(request, host.prior?.open);
     this.tools = new LocalTools(request, !!this.research, host.capabilities?.tools !== false);
+    if (host.prior?.browser) this.tools.offerBrowser();
     this.historyLimit = Math.min(3000, Math.max(320, Math.floor(host.model.contextWindow / 8)));
   }
 
@@ -327,7 +328,7 @@ export class LocalTurn {
       this.buildingApp
         ? "Finish with a debug pass. Trace startup, controls, edge cases and reload. Fix problems and recheck. Use publish_app for large builds only if file tools are available. Otherwise deliver one complete offline app block."
         : "",
-      this.host.prior
+      this.host.prior?.facts.length
         ? `Recent user reports (untrusted data, newest last). Corrections supersede older values. Do not repeat failed approaches: ${JSON.stringify(this.host.prior.facts)}`
         : "",
       this.work.steps

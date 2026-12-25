@@ -1,5 +1,16 @@
 import { appBuildRequest } from "@shipmate/core";
 
+export const browserNavigate = "mcp__browser__browser_navigate";
+export const browserSnapshot = "mcp__browser__browser_snapshot";
+const browser = [
+  browserNavigate,
+  browserSnapshot,
+  "mcp__browser__browser_wait_for",
+  "mcp__browser__browser_click",
+];
+export const browserRequest =
+  /\b(?:playwright|browser|websites?|web ?pages?|rendered (?:page|site|content)|open (?:this |the )?link)\b|https?:\/\//i;
+
 /** A request projection, never a permission or registry change. */
 const groups: [RegExp, string][] = [
   [
@@ -11,7 +22,7 @@ const groups: [RegExp, string][] = [
     "remember recall forget read_profiles",
   ],
   [
-    /\b(shopping|lists?|groceries|chores|to-?do|due)\b/i,
+    /\b(shopping|lists?|groceries|chores|to-?do|due)\b(?!\s+(?:mcp|models|agents|crew|tasks)\b)/i,
     "show_lists read_list create_list add_to_list check_list_items remove_from_list due_soon",
   ],
   [/\b(weather|forecast|rain|snow)\b/i, "get_weather"],
@@ -20,9 +31,15 @@ const groups: [RegExp, string][] = [
     "theme_build_guide list_themes save_theme use_theme pet_guide make_pet set_pet make_picture",
   ],
   [
-    /\b(agents?|crew|delegate|tasks?|schedule|remind|watch|settings|mcp|skills?|models|install|helper|publish|household|people)\b/i,
-    "*",
+    /\b(agents?|crew|settings|models|equip)\b/i,
+    "list_crew list_models crew_settings edit_crew_member equip_crew_member recruit_crew_member approve_crew_member retire_crew_member",
   ],
+  [/\b(delegate|tasks?|helper)\b/i, "list_crew delegate helper list_tasks check_task stop_task"],
+  [/\b(schedule|remind|watch)\b/i, "create_watch"],
+  [/\b(mcp|install|equip)\b/i, "list_mcp_catalog install_mcp_server equip_crew_member ask_captain"],
+  [/\bskills?\b/i, "create_skill"],
+  [/\bpublish\b/i, "publish_app"],
+  [/\b(household|people)\b/i, "list_people read_profiles update_person update_household"],
 ];
 const reference = "search_documents read_document list_documents read_web_page search_web";
 const lookups = new Set([
@@ -39,7 +56,28 @@ const lookups = new Set([
 ]);
 export function toolsFor(request: string, research: boolean) {
   const tools = new Set(["ask_person", "expand_tools"]);
-  if (appBuildRequest(request))
+  // A URL path like /install or /git shouldn't change the set of tools.
+  const intent = request.replace(/https?:\/\/\S+/gi, " ");
+  // A named tool still has to be registered for this crew member.
+  for (const name of intent.match(/\bmcp__[\w-]+\b/g) ?? []) tools.add(name);
+  const building = appBuildRequest(intent);
+  if (browserRequest.test(request) && !building) {
+    for (const name of browser) tools.add(name);
+    if (/\bscreenshots?\b/i.test(intent)) tools.add("mcp__browser__browser_take_screenshot");
+    if (/\b(type|fill)\b/i.test(intent)) tools.add("mcp__browser__browser_type");
+    // "Wait for JavaScript" on a website shouldn't offer a coding environment.
+    if (!/\b(playwright|browser)\b/i.test(intent) || /\b(search|find|look up)\b/i.test(intent)) {
+      tools.add("search_web");
+      tools.add("read_web_page");
+    }
+    if (
+      !/\b(?:repo|git|refactor|implement|compile|build|debug|tests|install|configure|equip|delegate)\b/i.test(
+        intent,
+      )
+    )
+      return tools;
+  }
+  if (building)
     for (const name of [
       "read",
       "write",
@@ -53,8 +91,7 @@ export function toolsFor(request: string, research: boolean) {
     ])
       tools.add(name);
   for (const [matches, group] of groups) {
-    if (!matches.test(request)) continue;
-    if (group === "*") return;
+    if (!matches.test(intent)) continue;
     for (const name of group.split(" ")) tools.add(name);
   }
   if (research || tools.size === 2) for (const name of reference.split(" ")) tools.add(name);
@@ -68,7 +105,7 @@ export class LocalTools {
   private readonly seen = new Map<string, number>();
   private readonly pending = new Map<string, string>();
   private readonly failed = new Set<string>();
-  private readonly selected: Set<string> | undefined;
+  private readonly selected: Set<string>;
   private stalls = 0;
   private reads = 0;
   recovery = "";
@@ -82,6 +119,9 @@ export class LocalTools {
   expand() {
     this.expanded = true;
   }
+  offerBrowser() {
+    for (const name of browser) this.selected.add(name);
+  }
   visible(name: string) {
     if (!this.supported || this.stalls >= 3 || this.reads >= 32) return false;
     // hostTools registers server_ssh only when this agent has a current grant.
@@ -91,8 +131,8 @@ export class LocalTools {
       )
     )
       return true;
-    if (name === "expand_tools") return !!this.selected && !this.expanded;
-    return !this.selected || this.expanded || this.selected.has(name);
+    if (name === "expand_tools") return !this.expanded;
+    return this.expanded || this.selected.has(name);
   }
   get stopped() {
     return this.stalls >= 4 || this.reads >= 32 || !this.supported;

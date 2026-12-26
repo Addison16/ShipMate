@@ -1,7 +1,7 @@
-import type { CrewDto, MessageDto, PetDto } from "@shipmate/core";
+import type { CrewDto, MessageDto, PetDto, ServerEvent } from "@shipmate/core";
 import { describe, expect, it } from "vitest";
 import { dockPets, MAX_DOCK_PETS, petBuildPrompt, petPhase, petPreview } from "./pets.js";
-import type { TimelineItem } from "./timeline.js";
+import { initialTimeline, type TimelineItem, timelineReducer } from "./timeline.js";
 
 function member(slug: string, pet: PetDto | null, captain = false): CrewDto {
   return {
@@ -53,31 +53,63 @@ describe("dockPets", () => {
     expect(dockPets([], [hidden], hidden)).toEqual([]);
   });
 
-  it("adds crew who speak, most recent first, and marks who is working", () => {
+  function stream(slug: string, key = slug): Extract<TimelineItem, { kind: "stream" }> {
+    return {
+      kind: "stream",
+      key,
+      streamId: key,
+      crew: { slug, name: slug },
+      text: "Hi",
+      tools: [],
+      done: false,
+    };
+  }
+
+  it("ignores saved replies, old handoffs and finished streams, even after starting fresh", () => {
     const items: TimelineItem[] = [
       message("1", "captain"),
       { kind: "handoff", key: "h", from: captain, to: galley, task: "plan meals" },
-      message("2", "purser"),
-      {
-        kind: "stream",
-        key: "s",
-        streamId: "s",
-        crew: { slug: "galley", name: "Galley" },
-        text: "",
-        tools: [],
-        done: false,
-      },
+      message("2", "galley"),
+      { ...stream("galley"), done: true },
     ];
-    expect(dockPets(items, crew, captain).map((p) => [p.slug, p.working])).toEqual([
+    expect(dockPets(items, crew, captain)).toEqual(dockPets([], crew, captain));
+    items.push(message("3", "captain", { sessionReset: true }));
+    expect(dockPets(items, crew, galley)).toEqual(dockPets([], crew, galley));
+    expect(dockPets(items, crew, purser)).toEqual([]);
+    expect(dockPets(items, crew, null)).toEqual([]);
+  });
+
+  it("removes a helper on stop, reconnect or chat switch and ignores late events", () => {
+    const conversationId = "c";
+    const chat = timelineReducer(initialTimeline, { type: "open", conversationId });
+    const event = { type: "stream_start", conversationId, crew: galley, streamId: "s" } as const;
+    const live = timelineReducer(chat, { type: "event", event });
+    expect(dockPets(live.items, crew, captain).map((p) => [p.slug, p.working])).toEqual([
       ["galley", true],
       ["captain", false],
     ]);
+    for (const end of [
+      { type: "stream_end", conversationId, streamId: "s" },
+      { type: "status", conversationId, busy: false },
+      { type: "live", conversationId, busy: false, items: [] },
+    ] satisfies ServerEvent[]) {
+      const done = timelineReducer(live, { type: "event", event: end });
+      expect(dockPets(done.items, crew, captain)).toEqual(dockPets([], crew, captain));
+    }
+    const next = timelineReducer(live, { type: "open", conversationId: "other" });
+    const late = timelineReducer(next, { type: "event", event });
+    expect(dockPets(late.items, crew, captain)).toEqual(dockPets([], crew, captain));
   });
 
-  it(`shows at most ${MAX_DOCK_PETS}`, () => {
+  it("shows each working pet once and keeps a place for the host", () => {
     const many = ["a", "b", "c", "d", "e"].map((s) => member(s, pet(s)));
-    const items = many.map((m) => message(m.slug, m.slug));
+    const items = many.map((m) => stream(m.slug));
+    items.push(stream("e", "again"));
     expect(dockPets(items, many, null).map((p) => p.slug)).toEqual(["e", "d", "c"]);
+    const pets = dockPets([stream("captain"), ...items], [...crew, ...many], captain);
+    expect(pets).toHaveLength(MAX_DOCK_PETS);
+    expect(pets.map((p) => p.slug)).toEqual(["e", "d", "captain"]);
+    expect(pets.every((p) => p.working)).toBe(true);
   });
 });
 

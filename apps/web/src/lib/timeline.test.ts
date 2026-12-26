@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   initialTimeline,
   metaTools,
+  steeringStream,
   type TimelineAction,
   type TimelineState,
   timelineReducer,
@@ -36,6 +37,49 @@ function crewMessage(
 }
 
 describe("timelineReducer", () => {
+  it("offers steering only to the writer and keeps each update before the live reply", () => {
+    const stream = { streamId: "reply", crew: captain, text: "", tools: [] };
+    const progress = { phase: "waiting", steerUserId: "writer" } as const;
+    const ids = { conversationId: CID, streamId: stream.streamId };
+    const busy = run([
+      { type: "status", conversationId: CID, busy: true },
+      { type: "stream_start", ...ids, crew: captain },
+    ]);
+    expect(steeringStream(busy, "writer")).toBeUndefined();
+    const active = run([{ type: "reply_progress", ...ids, progress }], busy);
+    const live = run([
+      {
+        type: "live",
+        conversationId: CID,
+        busy: true,
+        items: [{ kind: "stream", ...stream, progress }],
+      },
+    ]);
+    for (const state of [active, live]) {
+      expect(steeringStream(state, "writer")).toBe("reply");
+      expect(steeringStream(state, "someone else")).toBeUndefined();
+      const direction: ServerEvent = {
+        type: "message",
+        conversationId: CID,
+        message: {
+          ...crewMessage("update", captain, "Use the second one.", { steerStreamId: "reply" }),
+          role: "user",
+          author: { kind: "user", id: "writer", name: "Writer" },
+        },
+      };
+      const changed = run([direction, direction], state);
+      expect(changed.items.map((it) => it.key)).toEqual(["m:update", "s:reply"]);
+      const done = run([{ type: "stream_end", ...ids }], changed);
+      expect(steeringStream(done, "writer")).toBeUndefined();
+      expect(
+        steeringStream(
+          run([{ type: "status", conversationId: CID, busy: false }], changed),
+          "writer",
+        ),
+      ).toBeUndefined();
+    }
+  });
+
   it("keeps progress per bubble, resyncs on reconnect and stops activity on cancellation", () => {
     const ids = { conversationId: CID, streamId: "a" };
     const route = { requested: "openrouter/free", resolved: "example/model:free" };

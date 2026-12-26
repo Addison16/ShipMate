@@ -2151,6 +2151,8 @@ export interface OpenRouterReplyDto {
 
 /** Only public stage names go over the socket. Running tools have their own events. */
 export interface ReplyProgressDto {
+  /** Only the writer of this live reply can steer it, including after reconnecting. */
+  steerUserId?: string;
   phase:
     | "memory"
     | "saving_memory"

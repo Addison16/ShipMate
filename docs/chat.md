@@ -30,8 +30,13 @@ screen below a divider.
 
 - **Enter** sends on a computer (Shift+Enter for a new line). On phones and tablets Enter makes
   a new line and the Send button sends.
-- Type while a reply is still coming and your message waits, then **sends when the reply is
-  done**. Cancel puts it back in the message box.
+- While a reply is running, **Queue** saves a follow-up for when it finishes. Enter on a computer
+  also queues. Edit or remove messages in the waiting list.
+- To change the current reply, choose **Steer** on your draft or a queued text message. For example,
+  “Use the second quote instead” reaches the agent before its next model call. A tool that's
+  already running can finish first. Steer keeps the same conversation and permissions.
+- Steer is available to the person who started a live Shipmate (Pi) reply. Use Queue for
+  attachments, slash commands and engines without live steering.
 - Replies show tables, checklists, colored code and links. Every message and every code block
   has **Copy**.
 - Your newest message has **Edit** (puts it back in the box). The newest reply has **Try again**.

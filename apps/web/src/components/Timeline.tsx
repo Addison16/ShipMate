@@ -347,7 +347,11 @@ const MessageView = memo(function MessageView({
         key="reply"
         name={a.kind === "user" ? (mine ? "You" : a.name) : crewName(a.name)}
         mine={mine}
-        time={formatTime(message.createdAt)}
+        time={
+          a.kind === "user" && typeof message.meta?.steerStreamId === "string"
+            ? `Steered · ${formatTime(message.createdAt)}`
+            : formatTime(message.createdAt)
+        }
         tools={item.liveTools ?? metaTools(message)}
         route={a.kind === "crew" ? savedRoute(message.meta?.openRouter) : undefined}
         actions={

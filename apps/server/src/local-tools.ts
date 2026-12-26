@@ -114,6 +114,10 @@ export class LocalTools {
   ) {
     this.selected = toolsFor(request, research);
   }
+  /** A correction may call for different tools. Retain the turn's limits and failure history. */
+  include(request: string) {
+    for (const name of toolsFor(request, false)) this.selected.add(name);
+  }
   expand() {
     this.expanded = true;
   }

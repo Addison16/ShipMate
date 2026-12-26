@@ -155,6 +155,21 @@ export async function conversationRoutes(app: FastifyInstance, s: Services) {
     return s.chatShare.view(req.params.token);
   });
 
+  app.post<{ Params: { id: string } }>("/api/conversations/:id/steer", async (req) => {
+    const body = z
+      .strictObject({
+        streamId: z.string().uuid(),
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100_000)
+          .refine((text) => !text.startsWith("/"), "Queue commands instead."),
+      })
+      .parse(req.body);
+    return { message: await s.bridge.steer(req.user, req.params.id, body.streamId, body.text) };
+  });
+
   app.post<{ Params: { id: string } }>("/api/conversations/:id/reset", async (req) => ({
     message: await s.bridge.resetConversation(req.user, req.params.id),
   }));

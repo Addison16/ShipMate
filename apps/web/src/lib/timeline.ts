@@ -78,6 +78,15 @@ export const initialTimeline: TimelineState = {
   seq: 0,
 };
 
+/** Bind a direction to a live reply owned by this writer, never just the chat. */
+export function steeringStream(state: TimelineState, userId: string): string | undefined {
+  if (!state.busy) return;
+  const stream = state.items.findLast(
+    (it) => it.kind === "stream" && !it.done && it.progress?.steerUserId === userId,
+  );
+  return stream?.kind === "stream" ? stream.streamId : undefined;
+}
+
 /** The timeline key of a saved message. */
 export const messageKey = (id: string) => `m:${id}`;
 
@@ -217,6 +226,13 @@ function applyEvent(state: TimelineState, ev: ServerEvent): TimelineState {
         return { ...state, error: null, errorDetail: null, items: [...state.items, msgItem(m)] };
       }
       let items = state.items;
+      // Keep the direction immediately before the answer it changes, as on reload.
+      const target = m.meta?.steerStreamId;
+      if (m.author.kind === "user" && typeof target === "string") {
+        const index = items.findIndex((it) => it.kind === "stream" && it.streamId === target);
+        if (index >= 0)
+          return { ...state, items: [...items.slice(0, index), msgItem(m), ...items.slice(index)] };
+      }
       if (m.author.kind === "crew") {
         const slug = m.author.slug;
         // Replace the oldest finished stream from this crew member in place.

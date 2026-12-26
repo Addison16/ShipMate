@@ -249,6 +249,11 @@ export const api = {
   limits: () => request<LimitsResponse>("GET", "/api/limits"),
   checkLimit: (id: string) =>
     request<{ limit: ProviderLimitDto }>("POST", `/api/limits/${enc(id)}/check`),
+  steer: (id: string, streamId: string, text: string) =>
+    request<{ message: MessageDto }>("POST", `/api/conversations/${enc(id)}/steer`, {
+      streamId,
+      text,
+    }),
   resetConversation: (id: string) =>
     request<{ message: MessageDto }>("POST", `/api/conversations/${enc(id)}/reset`),
   renameConversation: (id: string, title: string) =>

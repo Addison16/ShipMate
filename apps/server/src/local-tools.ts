@@ -1,15 +1,11 @@
-import { appBuildRequest } from "@shipmate/core";
+import { appBuildRequest, browserNavigate, browserRequest, browserSnapshot } from "@shipmate/core";
 
-export const browserNavigate = "mcp__browser__browser_navigate";
-export const browserSnapshot = "mcp__browser__browser_snapshot";
 const browser = [
   browserNavigate,
   browserSnapshot,
   "mcp__browser__browser_wait_for",
   "mcp__browser__browser_click",
 ];
-export const browserRequest =
-  /\b(?:playwright|browser|websites?|web ?pages?|rendered (?:page|site|content)|open (?:this |the )?link)\b|https?:\/\//i;
 
 /** A request projection, never a permission or registry change. */
 const groups: [RegExp, string][] = [
@@ -61,9 +57,11 @@ export function toolsFor(request: string, research: boolean) {
   // A named tool still has to be registered for this crew member.
   for (const name of intent.match(/\bmcp__[\w-]+\b/g) ?? []) tools.add(name);
   const building = appBuildRequest(intent);
+  if (!building && /\bclick\b/i.test(intent)) tools.add("mcp__browser__browser_click");
+  if (!building && /\bscreenshots?\b/i.test(intent))
+    tools.add("mcp__browser__browser_take_screenshot");
   if (browserRequest.test(request) && !building) {
     for (const name of browser) tools.add(name);
-    if (/\bscreenshots?\b/i.test(intent)) tools.add("mcp__browser__browser_take_screenshot");
     if (/\b(type|fill)\b/i.test(intent)) tools.add("mcp__browser__browser_type");
     // "Wait for JavaScript" on a website shouldn't offer a coding environment.
     if (!/\b(playwright|browser)\b/i.test(intent) || /\b(search|find|look up)\b/i.test(intent)) {
@@ -124,6 +122,9 @@ export class LocalTools {
   }
   visible(name: string) {
     if (!this.supported || this.stalls >= 3 || this.reads >= 32) return false;
+    // Keep the two basic actions discoverable even on terse follow-ups. Only tools
+    // already registered for this agent reach this filter.
+    if (name === browserNavigate || name === browserSnapshot) return true;
     // hostTools registers server_ssh only when this agent has a current grant.
     if (
       ["server_status", "server_research", "server_ssh", "server_plan", "server_apply"].includes(
@@ -146,6 +147,8 @@ export class LocalTools {
         reason: "No more tool calls this turn. Report what could not be confirmed.",
       };
     }
+    // Once browsing starts, the next step can use page controls without expanding everything.
+    if (name === browserNavigate || name === browserSnapshot) this.offerBrowser();
     const read = lookups.has(name);
     const args = Object.entries(input)
       .sort(([a], [b]) => a.localeCompare(b))

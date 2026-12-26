@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-ai/api/simple-options";
 import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { type ContextWithSystemEvent, convertToLlm } from "@earendil-works/pi-coding-agent";
-import { appBuildRequest } from "@shipmate/core";
+import { appBuildRequest, browserNavigate, browserRequest, browserSnapshot } from "@shipmate/core";
 
 type Messages = ContextWithSystemEvent["messages"];
 
@@ -20,20 +20,36 @@ type Messages = ContextWithSystemEvent["messages"];
  * Use only names from the final request. Never grow the prompt after budgeting. */
 export function describeLocalTools(messages: Messages): Messages {
   const names = getCurrentTools(messages).map((t) => t.name);
-  const summary = [
-    "<tools>",
-    names.join(", "),
-    names.includes("expand_tools") ? "Call expand_tools before reporting a missing tool." : "",
-    "</tools>",
+  const browser = [
+    names.includes(browserNavigate) && `Open a URL with ${browserNavigate}.`,
+    names.includes(browserSnapshot) && `Read the current page with ${browserSnapshot}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const guide = [
+    browser && `Browser available. ${browser}`,
+    names.includes("expand_tools") && "Call expand_tools before reporting a missing tool.",
   ]
     .filter(Boolean)
     .join("\n");
+  const other = names.filter(
+    (name) => ![browserNavigate, browserSnapshot, "expand_tools"].includes(name),
+  );
+  // A long list used to erase the whole section, including how to find more tools.
+  // Keep the short guide even when the other names have to stay in their schemas.
+  const compact = names.filter((name) => name === browserNavigate || name === browserSnapshot);
+  const summaries = [
+    [guide, other.join(", ")].filter(Boolean).join("\n"),
+    guide,
+    names.join(", "),
+    compact.length && `Browser tools — ${compact.join(", ")}`,
+  ]
+    .filter(Boolean)
+    .map((line) => `<tools>\n${line}\n</tools>`);
   return messages.map((m) => {
     if (m.role !== "system" || !m.sections?.tools) return m;
-    const tools =
-      names.length && estimateTextTokens(summary) <= estimateTextTokens(m.sections.tools)
-        ? summary
-        : null;
+    const budget = estimateTextTokens(m.sections.tools);
+    const tools = summaries.find((summary) => estimateTextTokens(summary) <= budget) ?? null;
     return { ...m, sections: { ...m.sections, tools } };
   });
 }
@@ -70,9 +86,11 @@ export function fitLocalTools(messages: Messages, model: Model<Api>): Messages {
   const text = request ? contentText(request.content) : "";
   const words = new Set(text.toLowerCase().match(/[a-z0-9_]+/g) ?? []);
   const building = appBuildRequest(text);
+  const browsing = browserRequest.test(text) && !building;
   const priority = (name: string) => {
     if (building && ["write", "publish_app"].includes(name)) return 5;
     if (words.has(name)) return 4;
+    if (name === browserNavigate || name === browserSnapshot) return browsing ? 4 : 1;
     if (name === "expand_tools" || name === "ask_person") return 3;
     if (name.split("_").some((w) => w.length > 2 && words.has(w))) return 2;
     if (

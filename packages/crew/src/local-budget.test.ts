@@ -55,6 +55,61 @@ describe("local request budget", () => {
     expect(messages[0]).toMatchObject({ sections: { tools: original } });
   });
 
+  it("keeps a short browser guide when a long tool list would hide it", () => {
+    const nav = "mcp__browser__browser_navigate";
+    const snap = "mcp__browser__browser_snapshot";
+    const original = `<tools>${"x".repeat(225)}</tools>`;
+    const prompt = (...names: string[]) => {
+      const system = describeLocalTools([
+        {
+          role: "system",
+          timestamp: 0,
+          content: "",
+          sections: { tools: original },
+          toolsAdded: [
+            ...tools,
+            ...names.map((name) => ({ name, description: name, parameters: Type.Object({}) })),
+          ],
+        },
+      ])[0];
+      return system?.role === "system" ? (system.sections?.tools ?? "") : "";
+    };
+    const summary = prompt(nav, snap, "expand_tools");
+    expect(summary).toContain("Browser");
+    expect(summary).toContain(nav);
+    expect(summary).toContain(snap);
+    expect(summary).toContain("expand_tools");
+    expect(summary.length).toBeLessThanOrEqual(original.length);
+    expect(prompt("search_web", "read_web_page", "expand_tools")).not.toContain("Browser");
+    expect(prompt(snap)).not.toContain(nav);
+    expect(prompt(nav)).not.toContain(snap);
+  });
+
+  it("prioritizes the browser over unrelated tools when the whole set will not fit", () => {
+    const base = request[0];
+    if (base?.role !== "system") throw new Error("Expected system");
+    const names = ["mcp__browser__browser_navigate", "mcp__browser__browser_snapshot"];
+    const fitted = fitLocalTools(
+      [
+        {
+          ...base,
+          toolsAdded: [
+            ...tools,
+            ...names.map((name) => ({
+              name,
+              description: "a".repeat(435),
+              parameters: Type.Object({}),
+            })),
+          ],
+        },
+        { role: "user", content: "Can you browse?", timestamp: 1 },
+      ],
+      model,
+    );
+    expect(getCurrentTools(fitted).map((t) => t.name)).toEqual(expect.arrayContaining(names));
+    expect(room(fitted)).toBeGreaterThanOrEqual(1024);
+  });
+
   it("prevents a one-token answer at 16K without changing history or tool schemas", () => {
     expect(room(request)).toBe(1);
     const fitted = fitLocalTools(request, model);

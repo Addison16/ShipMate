@@ -58,11 +58,12 @@ chats using built-in cloud providers keep their normal behavior.
 | Thorough | Plan and review each eligible request, with one correction and recheck if needed. | Up to 4 |
 | Off | Use the normal agent loop. | 0 |
 
-Auto and Thorough start with a small set of tools for the task. A manual question
-starts with document and web lookups. When the Browser server is connected, ask
-“Open this site in the browser and read the page” to give the model navigation,
-snapshots, waiting and clicking. A blank text result also makes those browser
-tools available. Shipmate checks web citations against the address in a readable
+In Auto and Thorough, an agent with **Browser** connected can open a URL and read
+the current page, even on a follow-up like “Check the other one.” You can ask
+“Can you browse?” without naming Playwright. Shipmate offers page controls when
+you request them, once browsing starts or when a text lookup comes back empty.
+The short tool guide describes only actions available in the current request.
+Shipmate checks web citations against the address in a readable
 snapshot, including redirects. The model can call `expand_tools` to see other
 permitted tools for the rest of the turn. The same approval rules apply.
 

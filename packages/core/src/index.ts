@@ -1,4 +1,5 @@
 export type * from "./api.js";
+export * from "./browser-tools.js";
 export * from "./chat-apps.js";
 export * from "./chatgpt-callback.js";
 export * from "./color.js";

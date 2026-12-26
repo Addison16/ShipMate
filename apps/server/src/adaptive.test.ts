@@ -1,6 +1,7 @@
+import { browserNavigate, browserSnapshot } from "@shipmate/core";
 import { describe, expect, it } from "vitest";
 import { bareTradeTerm, WorkPlan } from "./local-case.js";
-import { browserNavigate, browserSnapshot, LocalTools } from "./local-tools.js";
+import { LocalTools } from "./local-tools.js";
 import { checkMath, compareReadings } from "./measurements.js";
 import { researchFor, TurnEvidence } from "./research.js";
 import { confirmsSolution } from "./solutions.js";
@@ -110,6 +111,32 @@ describe("adaptive local guardrails", () => {
       expect(tools.visible("bash")).toBe(false);
       expect(new LocalTools(prompt, false, false).visible("server_ssh")).toBe(false);
     }
+  });
+
+  it("keeps basic browser actions available on ordinary questions and follow-ups", () => {
+    for (const text of [
+      "Can you browse the web?",
+      "Check online for details",
+      "Read it again",
+      "Try the other one",
+    ]) {
+      const tools = new LocalTools(text, false);
+      expect(tools.visible(browserNavigate)).toBe(true);
+      expect(tools.visible(browserSnapshot)).toBe(true);
+      expect(tools.visible("mcp__browser__browser_run_code_unsafe")).toBe(false);
+      expect(new LocalTools(text, false, false).visible(browserSnapshot)).toBe(false);
+    }
+    const tools = new LocalTools("Read it again", false);
+    expect(tools.visible("mcp__browser__browser_click")).toBe(false);
+    tools.before("page", browserSnapshot, {});
+    expect(tools.visible("mcp__browser__browser_click")).toBe(true);
+    expect(tools.visible("bash")).toBe(false);
+    expect(
+      new LocalTools("Click the second result", false).visible("mcp__browser__browser_click"),
+    ).toBe(true);
+    expect(
+      new LocalTools("Take a screenshot", false).visible("mcp__browser__browser_take_screenshot"),
+    ).toBe(true);
   });
 
   it("keeps browser tasks small even when MCP and JavaScript are named", () => {

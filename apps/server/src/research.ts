@@ -1,7 +1,7 @@
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
+import { browserSnapshot } from "@shipmate/core";
 import { z } from "zod";
 import { identifiers, matchesId } from "./identifiers.js";
-import { browserSnapshot } from "./local-tools.js";
 import { checkMath, compareReadings } from "./measurements.js";
 
 const sourceMetadata = z.object({

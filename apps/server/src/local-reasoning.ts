@@ -233,7 +233,7 @@ export class LocalTurn {
   private readonly completion: ReturnType<typeof functionCompletion>;
 
   constructor(
-    private readonly request: string,
+    private request: string,
     private readonly effort: Effort,
     private readonly host: PassHost,
   ) {
@@ -248,6 +248,15 @@ export class LocalTurn {
     this.tools = new LocalTools(request, !!this.research, host.capabilities?.tools !== false);
     if (host.prior?.browser) this.tools.offerBrowser();
     this.historyLimit = Math.min(3000, Math.max(320, Math.floor(host.model.contextWindow / 8)));
+  }
+
+  /** Keep the correction at user priority for both the agent and its reviewer. */
+  steer(text: string) {
+    this.request += `\n\nUser update for this reply: ${text}`;
+    this.tools.include(text);
+    this.work.steps = [];
+    // Only the agent can interpret new source restrictions. Stop automatic page recovery.
+    if (this.research) this.research.restricted = true;
   }
 
   // Hold a code draft for the local parser without necessarily asking a reviewer.

@@ -221,6 +221,18 @@ describe.skipIf(!db)("crew keep working when the page closes", () => {
     expect(prompts[0]).toContain("Plan the week");
   });
 
+  it("does not restart a direction as a separate request", async () => {
+    const conv = await cutOff();
+    await t.app.db.execute(
+      sql`update messages set meta = '{"steerStreamId":"interrupted"}' where conversation_id = ${conv.id}`,
+    );
+    expect(await t.app.services.bridge.recover()).toBe(1);
+    expect((await settled(conv.id, 2)).at(-1)?.meta).toMatchObject({
+      restarted: true,
+      turnError: true,
+    });
+  });
+
   it("does not pick the same reply up twice, so a crash can't repeat forever", async () => {
     const conv = await cutOff();
     // The first stop: picked back up, and that second try is cut off too.

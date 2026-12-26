@@ -376,6 +376,15 @@ interface Run {
   /** A session being opened ahead of the first message (see warm); turns wait for it. */
   warming?: Promise<void> | undefined;
   aborted: boolean;
+  /** Present only during a person's active Pi reply. Never point at a cached or helper session. */
+  steering?: {
+    userId: string;
+    role: UserRow["role"];
+    slug: string;
+    streamId: () => string | undefined;
+    queue: (text: string) => Promise<void>;
+    saving?: Promise<MessageDto>;
+  };
   /** Side calls run outside Pi's normal session abort controller. */
   assistance?: AbortController;
   /** Usage rows being written; a turn is not over until they are stored. */
@@ -1637,6 +1646,8 @@ export class Bridge {
       .limit(1);
     // send() marks the turn before it saves the message, so the message is the newer one.
     if (!last?.userId || last.createdAt.getTime() < started.getTime() - 1000) return null;
+    // A direction belongs to its original reply and cannot safely be replayed on its own.
+    if ((last.meta as { steerStreamId?: string } | null)?.steerStreamId) return null;
     const since = await this.deps.db
       .select({ meta: messages.meta })
       .from(messages)
@@ -1676,6 +1687,58 @@ export class Bridge {
       run.idleTimer = setTimeout(() => this.#dispose(conv.id), IDLE_MS);
       run.idleTimer.unref?.();
       void this.#drainNudges(conv.id);
+    }
+  }
+
+  /** Add a direction to this exact reply without starting another run. */
+  async steer(
+    user: UserRow,
+    conversationId: string,
+    streamId: string,
+    text: string,
+  ): Promise<MessageDto> {
+    const conv = await this.openConversation(user, conversationId);
+    const run = this.#runs.get(conversationId);
+    const target = run?.steering;
+    const unavailable = () =>
+      new HttpError(
+        409,
+        "This reply can no longer be steered. Queue or send your message instead.",
+      );
+    if (!run || !target) throw unavailable();
+    if (target.userId !== user.id || target.role !== user.role) {
+      throw new HttpError(403, "Only the person who started this reply can steer it.");
+    }
+    await this.#checkCap(user, target.slug);
+    // A handoff, stop or the next reply may have won the race while checking access.
+    if (
+      this.#closing ||
+      this.#runs.get(conversationId) !== run ||
+      !run.busy ||
+      run.aborted ||
+      run.steering !== target ||
+      target.streamId() !== streamId
+    )
+      throw unavailable();
+    if (target.saving)
+      throw new HttpError(409, "Wait for the previous direction to finish sending.");
+    const save = async () => {
+      await target.queue(text);
+      const message = await this.#store(conv, {
+        role: "user",
+        content: text,
+        userId: user.id,
+        authorName: user.displayName,
+        meta: { steerStreamId: streamId },
+      });
+      this.emit(user.id, { type: "message", conversationId, message });
+      return message;
+    };
+    target.saving = save();
+    try {
+      return await target.saving;
+    } finally {
+      delete target.saving;
     }
   }
 
@@ -2003,6 +2066,8 @@ export class Bridge {
       return next;
     };
     let stream = openStream();
+    let steerable = false;
+    let steered = false;
     let final = "";
     // A hand-off can replace the stream mid-turn. Always update the current bubble.
     const progress = (
@@ -2014,12 +2079,14 @@ export class Bridge {
         stream.closed ||
         run.aborted ||
         (phase === last?.phase &&
+          !!last.steerUserId === steerable &&
           last.openRouter?.requested === openRouter?.requested &&
           last.openRouter?.resolved === openRouter?.resolved)
       )
         return;
       stream.progress = {
         phase,
+        ...(steerable ? { steerUserId: user.id } : {}),
         ...(last?.memory || phase === "memory" ? { memory: true } : {}),
         ...(last?.documents || phase === "documents" ? { documents: true } : {}),
         ...(openRouter ? { openRouter } : {}),
@@ -3345,6 +3412,27 @@ export class Bridge {
     };
     let cut: { content: string; detail: string } | undefined;
     try {
+      if (options.requestId || options.task) {
+        steerable = true;
+        run.steering = {
+          userId: user.id,
+          role: user.role,
+          slug,
+          streamId: () => (stream.closed ? undefined : stream.id),
+          queue: async (text) => {
+            // Pi consumes steering before the next model call, including after tool work.
+            if ((await session.session.steer(text)) !== "queued") {
+              throw new HttpError(
+                409,
+                "This direction could not be queued. Send it when the reply finishes.",
+              );
+            }
+            steered = true;
+            local?.steer(text);
+          },
+        };
+        progress(stream.progress?.phase ?? "waiting");
+      }
       const guide = await researchApp(allowed, active, local);
       if (run.aborted || this.#closing) return "";
       if (guide) hint = [hint, guide].filter(Boolean).join("\n");
@@ -3403,9 +3491,9 @@ export class Bridge {
           ...(turn.topic && !this.#groups.has(conv.id) ? { topic: turn.topic } : {}),
           guide: () =>
             [
-              turn.guide(plan),
-              hint,
-              bare && !turn.topic
+              turn.guide(steered ? "" : plan),
+              steered ? "" : hint,
+              !steered && bare && !turn.topic
                 ? "If the abbreviation has several meanings and the field is unclear, ask which field the person means instead of guessing."
                 : "",
             ]
@@ -3414,7 +3502,7 @@ export class Bridge {
           tools: turn.tools,
           historyLimit: turn.historyLimit,
           review: async (message) => {
-            if (!turn.needsReview()) return;
+            if (!turn.needsReview() || session.session.getSteeringMessages().length) return;
             reviewAt = performance.now();
             progress("reviewing");
             // Charge the draft before checking whether another pass fits the cap.
@@ -3462,7 +3550,8 @@ export class Bridge {
             };
             await recover(!!turn.gap(draft));
             const text = await turn.review(draft, () => recover(true), message.stopReason);
-            if (!run.aborted && !this.#closing) return text;
+            if (!run.aborted && !this.#closing && !session.session.getSteeringMessages().length)
+              return text;
           },
         });
       } else {
@@ -3488,7 +3577,14 @@ export class Bridge {
           text: final,
         });
       }
-      if (local && personal && !options.attached && !run.aborted && local.work.steps.length)
+      if (
+        !steered &&
+        local &&
+        personal &&
+        !options.attached &&
+        !run.aborted &&
+        local.work.steps.length
+      )
         stream.localProgress = local.work.persist();
       const full = contextFull(session);
       if (full && !run.aborted) throw full;
@@ -3503,6 +3599,7 @@ export class Bridge {
       }
       if (
         learn &&
+        !steered &&
         options.requestId &&
         !run.aborted &&
         !cut &&
@@ -3518,6 +3615,22 @@ export class Bridge {
     } finally {
       if (local) delete run.assistance;
       unsubscribe();
+      if (steerable) {
+        const target = run.steering;
+        delete run.steering;
+        await target?.saving?.catch(() => {});
+        // Do not let an interrupted or late direction leak into this session's next prompt.
+        if (
+          session.session.getSteeringMessages().length &&
+          session.session.clearQueue().steering.length &&
+          !this.#closing
+        ) {
+          await this.#note(
+            conv,
+            "The reply ended before the latest direction could be used. Send it again to continue.",
+          );
+        }
+      }
       if (!options.consultFor) {
         const used = contextUsage(session.session);
         const m = session.session.model ?? own;

@@ -71,7 +71,7 @@ import { chatStarters, matchPrompts, promptsApi, slashQuery } from "../lib/promp
 import { splitHighlights } from "../lib/search.js";
 import { surfaceLabel } from "../lib/shipyard.js";
 import { taskInChat, tasksOf } from "../lib/tasks.js";
-import { initialTimeline, messageKey, timelineReducer } from "../lib/timeline.js";
+import { initialTimeline, messageKey, steeringStream, timelineReducer } from "../lib/timeline.js";
 import { useModelResource, useResource } from "../lib/useResource.js";
 import { href, navigate } from "../router.js";
 import { useTasks } from "../tasks.js";
@@ -715,6 +715,8 @@ function Thread({
    *  another: each waits for the reply to the one before it. */
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
   const queueId = useRef(0);
+  const [steering, setSteering] = useState(false);
+  const steerId = steeringStream(state, user.id);
   /** A queued message went out and its reply has not started yet; the next one waits for it. */
   const [queueSent, setQueueSent] = useState(false);
   /** The scroll height before older messages were added above, to keep the view in place. */
@@ -906,7 +908,7 @@ function Thread({
       if (queueSent) setQueueSent(false);
       return;
     }
-    if (!queued.length || queueSent || resetting || socketState !== "open") return;
+    if (!queued.length || queueSent || steering || resetting || socketState !== "open") return;
     const [next, ...rest] = queued;
     if (!next) return;
     // A queued /new starts fresh, as it would have if typed once the reply was done.
@@ -936,11 +938,39 @@ function Thread({
   /** Keep what is typed, and any files with it, to send once the replies before it are done. */
   function sendNext() {
     const body = text.trim();
-    if (files.uploading || (!body && !files.ids.length)) return;
+    if (steering || files.uploading || (!body && !files.ids.length)) return;
     queueId.current += 1;
     const item = { id: queueId.current, text: body, files: files.take() };
     setQueued((was) => [...was, item]);
     setText("");
+  }
+
+  function editQueued(item: QueuedMessage) {
+    setQueued((was) => was.filter((q) => q.id !== item.id));
+    setText((t) => (t.trim() ? `${item.text}\n\n${t}` : item.text));
+    files.restore(item.files);
+    inputRef.current?.focus();
+  }
+
+  /** Keep the draft or queued message until the server accepts it for this exact reply. */
+  async function steer(item?: QueuedMessage) {
+    const draft = item?.text ?? text;
+    if (steering || !steerId || !canSteer(draft, item?.files ?? files.items)) return;
+    setSteering(true);
+    setSendError(null);
+    try {
+      const { message } = await api.steer(conversationId, steerId, draft.trim());
+      dispatch({ type: "event", event: { type: "message", conversationId, message } });
+      if (item) setQueued((was) => was.filter((q) => q.id !== item.id));
+      else setText((current) => (current === draft ? "" : current));
+      stick.current = true;
+    } catch (err) {
+      // A lost acknowledgement must never send the same direction again as a new request.
+      if (item) editQueued(item);
+      setSendError(errorMessage(err));
+    } finally {
+      setSteering(false);
+    }
   }
 
   async function saveAsFile() {
@@ -987,6 +1017,7 @@ function Thread({
   /** `spoken`: text from the mic in hands-free mode, sent as is (with any attached files). */
   function send(e?: FormEvent, spoken?: string) {
     e?.preventDefault();
+    if (steering) return;
     const body = (spoken ?? text).trim();
     // Typing /new on its own starts fresh, like the button.
     if (spoken === undefined && body === "/new" && !files.ids.length) {
@@ -1532,23 +1563,35 @@ function Thread({
             )}
             <QueuedMessages
               items={queued}
-              onEdit={(item) => {
-                // Back in the message box, so nothing typed is lost.
-                setQueued((was) => was.filter((q) => q.id !== item.id));
-                setText((t) => (t.trim() ? `${item.text}\n\n${t}` : item.text));
-                files.restore(item.files);
-                inputRef.current?.focus();
-              }}
+              steering={steering}
+              onSteer={steerId ? steer : undefined}
+              onEdit={editQueued}
               onRemove={(item) => {
                 setQueued((was) => was.filter((q) => q.id !== item.id));
                 discardPending(item.files);
               }}
             />
             {state.busy && (text.trim() !== "" || files.ids.length > 0) && (
-              <div className="flex justify-end">
-                <Button size="sm" onClick={sendNext}>
-                  Send when done
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  size="sm"
+                  onClick={sendNext}
+                  disabled={steering || files.uploading}
+                  title="Send after this reply"
+                >
+                  Queue
                 </Button>
+                {steerId && canSteer(text, files.items) && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => void steer()}
+                    disabled={steering}
+                    title="Update the current reply at its next step"
+                  >
+                    Steer
+                  </Button>
+                )}
               </div>
             )}
             <PendingFiles items={files.items} onRemove={files.remove} />
@@ -1590,7 +1633,9 @@ function Thread({
                 }}
                 placeholder={
                   state.busy
-                    ? "Queue a message"
+                    ? steerId
+                      ? "Queue or steer…"
+                      : "Queue a message"
                     : direct && member
                       ? `Message ${crewName(member.name)}`
                       : `Message the ${words.crew.toLowerCase()}`
@@ -1614,7 +1659,10 @@ function Thread({
                   aria-label="Send"
                   className="h-[42px] max-sm:w-[42px] max-sm:px-0"
                   disabled={
-                    (!text.trim() && !files.ids.length) || files.uploading || socketState !== "open"
+                    steering ||
+                    (!text.trim() && !files.ids.length) ||
+                    files.uploading ||
+                    socketState !== "open"
                   }
                 >
                   <span className="hidden sm:inline">Send</span>
@@ -1634,7 +1682,9 @@ function Thread({
               {handsFree
                 ? "Hands-free: tap the mic, speak, tap again to send. Replies are read aloud."
                 : state.busy
-                  ? "Enter keeps your message to send when this reply is done."
+                  ? steerId && canSteer(text, files.items)
+                    ? "Enter queues for later. Steer updates this reply at the next step."
+                    : "Enter queues your message for after this reply."
                   : "Enter to send, Shift+Enter for a new line, / for saved prompts."}
             </p>
           </div>
@@ -1651,13 +1701,21 @@ interface QueuedMessage {
   files: PendingFile[];
 }
 
-/** Messages waiting to send, in the order they will go, each with Edit and Remove. */
+function canSteer(text: string, files: PendingFile[]) {
+  return !files.length && !!text.trim() && !text.trimStart().startsWith("/");
+}
+
+/** Messages waiting to send, in order. A writer can also steer with a queued message. */
 function QueuedMessages({
   items,
+  steering,
+  onSteer,
   onEdit,
   onRemove,
 }: {
   items: QueuedMessage[];
+  steering: boolean;
+  onSteer: ((item: QueuedMessage) => void) | undefined;
   onEdit: (item: QueuedMessage) => void;
   onRemove: (item: QueuedMessage) => void;
 }) {
@@ -1695,12 +1753,23 @@ function QueuedMessages({
                 </p>
               )}
             </div>
-            <Button size="sm" variant="ghost" onClick={() => onEdit(item)}>
+            {onSteer && canSteer(item.text, item.files) && (
+              <Button
+                size="sm"
+                disabled={steering}
+                onClick={() => onSteer(item)}
+                title="Use this message in the current reply"
+              >
+                Steer
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" disabled={steering} onClick={() => onEdit(item)}>
               Edit
             </Button>
             <button
               type="button"
               aria-label={`Remove: ${(item.text || item.files[0]?.name || "").slice(0, 40)}`}
+              disabled={steering}
               onClick={() => onRemove(item)}
               className={cx(
                 "flex size-9 shrink-0 items-center justify-center rounded-lg text-lg leading-none text-slate-500 hover:bg-black/10 dark:text-slate-400 dark:hover:bg-white/10",

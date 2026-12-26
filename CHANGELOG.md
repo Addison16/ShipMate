@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Choose **Steer** to correct a reply in progress or **Queue** to send a follow-up afterward. Finished helpers' pets leave the chat, and local models keep basic browser tools on follow-ups when Browser is connected. [Release notes for v0.6.25](docs/releases/v0.6.25.md)
+
 - Local models now see a smaller set of tools for each request. With Browser connected, they can use Playwright when a page returns no readable text or you ask them to try again. [Release notes for v0.6.24](docs/releases/v0.6.24.md)
 
 - Local planning and search reviews accept clearly formatted model replies and fit quoted or multilingual excerpts to the available context. Expand **Plan** or **Review** to see the cause of a failure. [Release notes for v0.6.23](docs/releases/v0.6.23.md)

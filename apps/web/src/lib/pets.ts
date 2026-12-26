@@ -68,37 +68,34 @@ export interface DockPet {
 /** Most pets that sit on the message box at once; more would crowd a phone. */
 export const MAX_DOCK_PETS = 3;
 
-/**
- * The pets that hang out in a conversation: whoever answers it (the Captain, or the crew member
- * of a direct chat) and crew members who have spoken in it, most recent first, each with
- * whether its crew member is working on a reply right now.
- */
+/** The host stays. A helper visits only while replying, newest live stream first.
+ * Saved replies and handoffs can outlive a turn or even a chat reset. */
 export function dockPets(items: TimelineItem[], crew: CrewDto[], host: CrewDto | null): DockPet[] {
-  const order: string[] = [];
-  const seen = (slug: string) => {
-    const at = order.indexOf(slug);
-    if (at >= 0) order.splice(at, 1);
-    order.unshift(slug);
-  };
-  for (const it of items) {
-    if (it.kind === "stream") seen(it.crew.slug);
-    else if (it.kind === "handoff") seen(it.to.slug);
-    else if (it.kind === "message" && it.message.author.kind === "crew") {
-      seen(it.message.author.slug);
+  const live = new Set<string>();
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item?.kind === "stream" && !item.done) live.add(item.crew.slug);
+  }
+
+  const pets: DockPet[] = [];
+  const slots = MAX_DOCK_PETS - (host?.pet?.shown ? 1 : 0);
+  for (const slug of live) {
+    if (pets.length === slots) break;
+    if (slug === host?.slug) continue;
+    const member = crew.find((c) => c.slug === slug);
+    if (member?.pet?.shown) {
+      pets.push({ slug, crewName: member.name, pet: member.pet, working: true });
     }
   }
-  if (host && !order.includes(host.slug)) order.push(host.slug);
-  const live = new Set(
-    items.flatMap((it) => (it.kind === "stream" && !it.done ? [it.crew.slug] : [])),
-  );
-  return order
-    .flatMap((slug): DockPet[] => {
-      const member = crew.find((c) => c.slug === slug) ?? (host?.slug === slug ? host : null);
-      return member?.pet?.shown
-        ? [{ slug, crewName: member.name, pet: member.pet, working: live.has(slug) }]
-        : [];
-    })
-    .slice(0, MAX_DOCK_PETS);
+  if (host?.pet?.shown) {
+    pets.push({
+      slug: host.slug,
+      crewName: host.name,
+      pet: host.pet,
+      working: live.has(host.slug),
+    });
+  }
+  return pets;
 }
 
 /** A small, stable offset per pet so several pets don't move in lockstep. */

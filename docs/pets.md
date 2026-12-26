@@ -1,9 +1,11 @@
 # Crew pets
 
-Pets are optional. A crew member with a pet gets a small creature that sits on the message box
-in chat, dances while that crew member is working on a reply, and does a happy hop when the
-reply lands. Tap it to say hi. Pets also hang out on the Crew page. They keep still when your
-phone or computer asks for reduced motion.
+The chat host’s pet sits on the message box, dances while the host replies and hops when the
+reply lands. A helper’s pet joins only while that helper is working. Opening old messages
+or starting fresh won’t bring earlier helpers back. Tap a pet to say hi.
+
+Pets are optional and also appear on the Crew page. They keep still when your phone or
+computer asks for reduced motion.
 
 ## Making one
 

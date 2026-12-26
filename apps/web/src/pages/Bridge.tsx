@@ -424,7 +424,9 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
                     ? (crewList.find((m) => m.slug === task.crew.slug) ?? null)
                     : current?.kind === "direct"
                       ? (crewList.find((m) => m.slug === current.crewSlug) ?? null)
-                      : (crewList.find((m) => m.captain) ?? null)
+                      : current?.kind === "bridge"
+                        ? (crewList.find((m) => m.captain) ?? null)
+                        : null
                 }
                 tags={
                   current ? (
@@ -677,7 +679,7 @@ function Thread({
   /** Set when this is a background task's own chat. */
   task: TaskDto | null;
   title: string;
-  /** Everyone aboard, for the pets of crew members who speak in this conversation. */
+  /** Everyone aboard, for the pets of crew members currently replying. */
   crew: CrewDto[];
   /** Who answers here: the crew member of a direct chat, or the Captain. */
   member: CrewDto | null;

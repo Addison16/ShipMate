@@ -153,6 +153,12 @@ Private chats never save anything to memory. See [chat.md](chat.md#private-chat)
 
 Agents are told to ask the Assistant when a tool or server they need is missing.
 
+The ShipMate Docker image includes PyYAML for Python skill validators. Both the
+Assistant's shell and the CLI account can run `python3`, `python3 -m pip`, `uv` and
+`uvx`. Node scripts can use `require("yaml")` from an agent's folder. No extra
+installation is needed to read YAML frontmatter. Shipyard projects use their own
+sandbox images and dependencies.
+
 ## Questions and approvals
 
 - **Questions** appear when an agent needs a decision. Tap a suggestion, type in the

@@ -29,16 +29,17 @@ RUN groupadd --system --gid 103 postgres \
     && mkdir -p /etc/postgresql-common/createcluster.d \
     && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/shipmate.conf \
     && apt-get update && apt-get install -y --no-install-recommends \
-      git ripgrep ca-certificates curl gnupg python3 pipx chromium fonts-liberation dbus-daemon \
+      git ripgrep ca-certificates curl gnupg python3 python3-yaml python3-pip pipx \
+      chromium fonts-liberation dbus-daemon \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
     && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" > /etc/apt/sources.list.d/docker.list \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/postgresql.asc \
     && echo "deb [signed-by=/etc/apt/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update && apt-get install -y --no-install-recommends docker-ce-cli postgresql-$PG_MAJOR \
-    && pipx install uv && rm -rf /var/lib/apt/lists/* \
+    && PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install uv \
+    && rm -rf /var/lib/apt/lists/* \
     && test "$(id -u postgres):$(id -g postgres)" = "101:103"
-ENV PATH=/root/.local/bin:$PATH
 # Official Claude Code, Codex and Gemini CLIs, unmodified, for the subscription and CLI engines
 # (users sign in themselves).
 RUN npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
@@ -64,6 +65,21 @@ COPY --chmod=0755 docker/install-cursor.sh /usr/local/bin/install-cursor
 # Docker's official package into /data/sbx (docker/install-sbx.sh). Experimental here.
 COPY --chmod=0755 docker/install-sbx.sh /usr/local/bin/install-sbx
 COPY --from=build /out/server /app
+# Make just the locked YAML parser available to require("yaml") outside /app.
+# Check skill validation tools offline as both restricted users, away from the app's dependencies.
+RUN --network=none <<'SH'
+set -eu
+mkdir -p /usr/local/lib/node
+ln -s /app/node_modules/yaml /usr/local/lib/node/yaml
+cd /tmp
+for account in shipmate-shell shipmate-cli; do
+  runuser -u "$account" -- python3 -I -c 'import yaml; assert yaml.safe_load("name: sample") == {"name": "sample"}'
+  runuser -u "$account" -- python3 -m pip --version
+  runuser -u "$account" -- uv --version
+  runuser -u "$account" -- uvx --version
+  runuser -u "$account" -- node -e 'require("node:assert/strict").equal(require("yaml").parse("name: sample").name, "sample")'
+done
+SH
 COPY --from=build /app/apps/web/dist /app/web
 # The shipmate CLI (backup, restore, doctor) reuses the server's node_modules.
 COPY --from=build /app/packages/cli/dist /app/cli

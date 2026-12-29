@@ -1,3 +1,5 @@
+import { browserClick, browserEvaluate } from "@shipmate/core";
+
 /**
  * A short one-line summary of tool arguments or results for the UI and the audit log. Never
  * throws: it runs inside stream callbacks, where a throw would stop the whole server.
@@ -37,3 +39,49 @@ const oneLine = (s: string) => {
   const flat = s.replace(/\s+/g, " ").trim();
   return flat.length > 140 ? `${flat.slice(0, 139)}…` : flat;
 };
+
+/**
+ * Live summaries can contain private paths, credentials or command output.
+ * Use only fixed messages in chat history and the local model's recovery guidance.
+ */
+export function failureReason(name: string, text: string): string {
+  if (/^Repeated (?:file read|call) blocked/i.test(text))
+    return "ShipMate blocked a repeated call. Use the previous result or check what changed.";
+  if (/^No more tool calls this turn/i.test(text))
+    return "The reply reached its tool limit. Continue in a new message.";
+  if (/is never allowed for this crew member|person declined this action/i.test(text))
+    return "This action was not approved. Stop and respect the restriction.";
+  if (/timed out|timeout exceeded|ETIMEDOUT/i.test(text))
+    return "The tool timed out. Check whether the action took effect before trying again.";
+  if (name.toLowerCase() === "read") {
+    if (/Only files inside |not one of the files you can reach/i.test(text))
+      return "This file is outside the crew member’s allowed folders. Stay within the approved workspace.";
+    if (/\b(EACCES|EPERM)\b|permission denied|access denied/i.test(text))
+      return "Permission denied. The crew member cannot read this file.";
+    if (/\bEISDIR\b|is a directory/i.test(text))
+      return "The path points to a directory. List its contents and select a file.";
+    if (/\bENOTDIR\b/i.test(text))
+      return "A folder in the requested path is actually a file. Check the path.";
+    if (/\bENOENT\b|no such file|file not found/i.test(text))
+      return "File not found. Check the working folder and filename before reading again.";
+    if (/beyond end of file|past the end of the file/i.test(text))
+      return "The requested line is past the end of the file. Use an earlier line or omit the offset.";
+    if (/validation failed|invalid (?:input|arguments)|required property/i.test(text))
+      return "The file request was invalid. Supply a path and use line numbers starting at 1.";
+    return "The file could not be read. Check the path, access and requested line range.";
+  }
+  if (name === "read_document" && /no document named|document not found/i.test(text))
+    return "Document not found. Check the list of saved documents.";
+  if (name === "bash") {
+    if (/unmatched quote|unexpected EOF while looking for matching/i.test(text))
+      return "Bash found an unmatched quote. Check which steps ran before correcting the command.";
+    if (/no rg\b|rg: (command )?not found/i.test(text))
+      return "Ripgrep was unavailable in this shell. Use grep or git grep.";
+    if (/command not found/i.test(text)) return "The shell could not find the requested command.";
+  }
+  if (name === browserClick && /missing|current page snapshot/i.test(text))
+    return "The browser target was missing. Check a fresh snapshot before clicking.";
+  if (name === browserEvaluate && /is not a function/i.test(text))
+    return "A page method was unavailable. Check the current state without repeating the action.";
+  return "The tool failed. ShipMate does not save raw tool output in chat history.";
+}

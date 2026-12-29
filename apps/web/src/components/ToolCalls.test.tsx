@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ToolChip } from "../lib/timeline.js";
+import { metaTools, type ToolChip } from "../lib/timeline.js";
 import { toolCallSummary, toolRow } from "../lib/tool-calls.js";
 import { ToolCalls } from "./ToolCalls.js";
 
@@ -33,6 +33,33 @@ describe("chat tool calls", () => {
     expect(renderToStaticMarkup(<ToolCalls tools={[]} />)).toBe("");
     const tools = [call("server_ssh", { running: true })];
     expect(renderToStaticMarkup(<ToolCalls tools={tools} display="hidden" />)).toBe("");
+  });
+
+  it("shows each saved read failure on its own row after reopening a chat", () => {
+    const reasons = [
+      "File not found.",
+      "Permission denied.",
+      "The requested line is past the end.",
+    ];
+    const tools = metaTools({
+      id: "m1",
+      conversationId: "c1",
+      role: "assistant",
+      author: { kind: "crew", name: "Captain", slug: "captain" },
+      content: "Finished.",
+      createdAt: "2026-12-28T00:00:00.000Z",
+      meta: {
+        tools: [
+          "read",
+          ...reasons.map((summary) => ({ toolName: "read", isError: true, summary })),
+        ],
+      },
+    });
+    const html = renderToStaticMarkup(<ToolCalls tools={tools} display="expanded" />);
+    expect(html).toContain("3 failed");
+    expect(html).toContain("Read 1 file");
+    expect(html).toMatch(/File not found.*Permission denied.*requested line is past the end/);
+    expect(new Set(tools.map((t) => t.id)).size).toBe(4);
   });
 
   it("groups aliases, pluralizes, and keeps pending or failed calls out of completed counts", () => {

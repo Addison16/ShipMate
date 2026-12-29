@@ -171,7 +171,7 @@ import type { UsageService } from "./services/usage.js";
 import type { WatchService } from "./services/watches.js";
 import { SANDBOX_WORKDIR } from "./shipyard/docker.js";
 import { confirmedSolution, confirmsSolution, solutionHint } from "./solutions.js";
-import { summarize } from "./summarize.js";
+import { failureReason, summarize } from "./summarize.js";
 
 type ConversationRow = typeof conversations.$inferSelect;
 type Send = (event: ServerEvent) => void;
@@ -2945,10 +2945,7 @@ export class Bridge {
         const emit = (event: ServerEvent) => {
           if (event.type === "delta") progress("writing");
           if (event.type === "tool") {
-            stream.tools.set(event.toolCallId, {
-              toolName: event.toolName,
-              isError: !!event.isError,
-            });
+            recordTool(stream, event.toolCallId, event.toolName, !!event.isError, event.summary);
             if (event.phase === "end") progress("waiting");
           }
           this.emit(user.id, event);
@@ -3256,7 +3253,13 @@ export class Bridge {
           )
         )
           local.tools.offerBrowser();
-        local.tools.result(event.message.toolCallId, event.message.isError);
+        local.tools.result(
+          event.message.toolCallId,
+          event.message.isError,
+          event.message.isError && event.message.toolName === "read"
+            ? failureReason("read", summarize(event.message))
+            : undefined,
+        );
         local.work.observe(event.message.toolName, event.message.isError);
       }
       const assistantEnd = event.type === "message_end" && event.message.role === "assistant";
@@ -3548,7 +3551,7 @@ export class Bridge {
                 .catch(() => "");
               turn.evidence.record("read_web_page", !page, page);
               this.emit(user.id, { ...event, phase: "end", isError: !page });
-              stream.tools.set(toolCallId, { toolName: event.toolName, isError: !page });
+              recordTool(stream, toolCallId, event.toolName, !page, "");
               turn.work.observe("read_web_page", !page);
             };
             await recover(!!turn.gap(draft));
@@ -3798,7 +3801,7 @@ export class Bridge {
       case "tool_execution_start":
         // Hand-offs show as their own line, not as a tool chip.
         if (HIDDEN_TOOL_CHIPS.has(event.toolName)) break;
-        stream.tools.set(event.toolCallId, { toolName: event.toolName, isError: false });
+        recordTool(stream, event.toolCallId, event.toolName, false, "");
         this.emit(user.id, {
           type: "tool",
           conversationId: conv.id,
@@ -3809,9 +3812,10 @@ export class Bridge {
           summary: summarize(event.args),
         });
         break;
-      case "tool_execution_end":
+      case "tool_execution_end": {
         if (HIDDEN_TOOL_CHIPS.has(event.toolName)) break;
-        stream.tools.set(event.toolCallId, { toolName: event.toolName, isError: event.isError });
+        const summary = summarize(event.result);
+        recordTool(stream, event.toolCallId, event.toolName, event.isError, summary);
         this.emit(user.id, {
           type: "tool",
           conversationId: conv.id,
@@ -3819,10 +3823,11 @@ export class Bridge {
           phase: "end",
           toolCallId: event.toolCallId,
           toolName: event.toolName,
-          summary: summarize(event.result),
+          summary,
           isError: event.isError,
         });
         break;
+      }
     }
   }
 
@@ -4782,7 +4787,7 @@ interface Stream {
   crew: { slug: string; name: string };
   text: string;
   /** Keep failures identifiable after reload, without saving call arguments or output. */
-  tools: Map<string, { toolName: string; isError: boolean }>;
+  tools: Map<string, { toolName: string; isError: boolean; summary?: string }>;
   progress?: ReplyProgressDto;
   appResearch?: { restricted: boolean };
   /** Store visible research notes and pass summaries, never private reasoning. */
@@ -4795,6 +4800,14 @@ interface Stream {
   /** Apps published to the reply with `publish_app`. */
   apps: PublishedAppRef[];
   closed: boolean;
+}
+
+function recordTool(stream: Stream, id: string, toolName: string, isError: boolean, live: string) {
+  stream.tools.set(id, {
+    toolName,
+    isError,
+    ...(isError ? { summary: failureReason(toolName, live) } : {}),
+  });
 }
 
 /** Only accept model IDs from provider metadata, never arbitrary text or error bodies. */

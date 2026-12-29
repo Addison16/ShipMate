@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Failed file reads keep a short explanation when you reopen a chat. Local agents can reread a file after successfully creating or editing it. [Release notes for v0.6.27](docs/releases/v0.6.27.md)
+
 - ShipMate refreshes stale browser snapshots and includes ripgrep (`rg`) in the Docker image. Agents get recovery tips for missing page methods, unmatched quotes and project containers without `rg`. [Release notes for v0.6.26](docs/releases/v0.6.26.md)
 
 - Choose **Steer** to correct a reply in progress or **Queue** to send a follow-up afterward. Finished helpers' pets leave the chat, and local models keep basic browser tools on follow-ups when Browser is connected. [Release notes for v0.6.25](docs/releases/v0.6.25.md)

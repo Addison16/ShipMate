@@ -338,6 +338,8 @@ describe.skipIf(!db)("Shipyard issue-to-PR jobs, webhooks and the reviewer", () 
       "00000000-0000-0000-0000-000000000000",
     );
     expect(shipwright.tools.map((x) => x.name)).toContain("git_push");
+    expect(shipwright.prompt).toContain("grep -rnE");
+    expect(shipwright.prompt).toContain("command -v rg");
   });
 
   it("works an issue into a draft PR, fixes red CI, gets reviewed and marked ready", async () => {

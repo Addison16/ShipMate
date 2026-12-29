@@ -925,6 +925,7 @@ I'm following this PR: later CI failures and review comments on #${n} will come 
       `You are working on the project "${row.name}"${row.repo ? `, GitHub repo ${row.repo}` : " (a local folder, no git remote)"}.`,
       row.defaultBranch ? `Default branch: ${row.defaultBranch}.` : "",
       `Your file tools work in the project workspace. Shell commands run in a sandbox container where the same folder is ${SANDBOX_WORKDIR}; the shell has no access to Shipmate or its secrets.`,
+      "Search project files with grep -rnE or git grep -nE for tracked files. Use rg only if command -v rg succeeds in this sandbox.",
       isCloned(dir)
         ? ""
         : "The workspace has not been cloned yet; an admin can clone it from the Shipyard.",

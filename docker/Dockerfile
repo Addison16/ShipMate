@@ -29,7 +29,7 @@ RUN groupadd --system --gid 103 postgres \
     && mkdir -p /etc/postgresql-common/createcluster.d \
     && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/shipmate.conf \
     && apt-get update && apt-get install -y --no-install-recommends \
-      git ca-certificates curl gnupg python3 pipx chromium fonts-liberation dbus-daemon \
+      git ripgrep ca-certificates curl gnupg python3 pipx chromium fonts-liberation dbus-daemon \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
     && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" > /etc/apt/sources.list.d/docker.list \
@@ -53,6 +53,10 @@ ENV SHIPMATE_CLI_UID=1500 SHIPMATE_CLI_GID=1500
 RUN groupadd --gid 1501 shipmate-shell \
     && useradd --uid 1501 --gid 1501 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin shipmate-shell
 ENV SHIPMATE_SHELL_UID=1501 SHIPMATE_SHELL_GID=1501
+# Check the same PATH and permissions used by the assistant's shell.
+USER shipmate-shell
+RUN printf 'function renderUI() {}\n' | rg -n 'function renderUI|function renderTraining'
+USER root
 # The official Cursor CLI is ~560 MB, so it is not baked in: `install-cursor` downloads it into
 # /data/cursor/cli on demand (docker/install-cursor.sh).
 COPY --chmod=0755 docker/install-cursor.sh /usr/local/bin/install-cursor

@@ -1,11 +1,12 @@
-import { appBuildRequest, browserNavigate, browserRequest, browserSnapshot } from "@shipmate/core";
-
-const browser = [
+import {
+  appBuildRequest,
+  browserClick,
   browserNavigate,
+  browserRequest,
   browserSnapshot,
-  "mcp__browser__browser_wait_for",
-  "mcp__browser__browser_click",
-];
+} from "@shipmate/core";
+
+const browser = [browserNavigate, browserSnapshot, "mcp__browser__browser_wait_for", browserClick];
 
 /** A request projection, never a permission or registry change. */
 const groups: [RegExp, string][] = [
@@ -57,7 +58,7 @@ export function toolsFor(request: string, research: boolean) {
   // A named tool still has to be registered for this crew member.
   for (const name of intent.match(/\bmcp__[\w-]+\b/g) ?? []) tools.add(name);
   const building = appBuildRequest(intent);
-  if (!building && /\bclick\b/i.test(intent)) tools.add("mcp__browser__browser_click");
+  if (!building && /\bclick\b/i.test(intent)) tools.add(browserClick);
   if (!building && /\bscreenshots?\b/i.test(intent))
     tools.add("mcp__browser__browser_take_screenshot");
   if (browserRequest.test(request) && !building) {
@@ -154,7 +155,9 @@ export class LocalTools {
     // Once browsing starts, the next step can use page controls without expanding everything.
     if (name === browserNavigate || name === browserSnapshot) this.offerBrowser();
     const read = lookups.has(name);
+    // Rewording the description does not make a failed click target new.
     const args = Object.entries(input)
+      .filter(([k]) => name !== browserClick || k !== "element")
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]);
     const key = name + JSON.stringify(args);

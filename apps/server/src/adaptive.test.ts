@@ -1,4 +1,4 @@
-import { browserNavigate, browserSnapshot } from "@shipmate/core";
+import { browserClick, browserNavigate, browserSnapshot } from "@shipmate/core";
 import { describe, expect, it } from "vitest";
 import { bareTradeTerm, WorkPlan } from "./local-case.js";
 import { LocalTools } from "./local-tools.js";
@@ -137,6 +137,16 @@ describe("adaptive local guardrails", () => {
     expect(
       new LocalTools("Take a screenshot", false).visible("mcp__browser__browser_take_screenshot"),
     ).toBe(true);
+  });
+
+  it("blocks a reworded failed click but permits a new ref from a fresh snapshot", () => {
+    const tools = new LocalTools("Click upgrade", false);
+    expect(tools.before("a", browserClick, { target: "e231", element: "upgrade" })).toBeUndefined();
+    tools.result("a", true);
+    expect(tools.before("b", browserClick, { target: "e231", element: "button" })?.block).toBe(
+      true,
+    );
+    expect(tools.before("c", browserClick, { target: "e9", element: "upgrade" })).toBeUndefined();
   });
 
   it("keeps browser tasks small even when MCP and JavaScript are named", () => {

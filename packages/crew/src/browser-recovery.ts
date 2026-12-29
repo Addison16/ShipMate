@@ -1,5 +1,5 @@
 import type { ExtensionFactory, McpServerConfig } from "@earendil-works/pi-coding-agent";
-import { browserClick, browserSnapshot } from "@shipmate/core";
+import { browserClick, browserEvaluate, browserSnapshot } from "@shipmate/core";
 
 // Playwright raises this during target resolution, before it dispatches a click.
 // A timeout or navigation failure can happen *after* the click. Leave those alone.
@@ -52,6 +52,23 @@ export function withBrowserRecovery(
         if (!tool.name.startsWith("mcp__browser__")) return pi.registerTool(tool);
         if (tool.name === browserSnapshot)
           canSnapshot = tool.exposure === "direct" && tool.annotations?.readOnlyHint === true;
+        if (tool.name === browserEvaluate)
+          return pi.registerTool({
+            ...tool,
+            executionMode: "sequential",
+            description: `${tool.description} Verify page methods with typeof before calling them. Keep actions and observations in separate calls.`,
+            async execute(...args) {
+              const result = await tool.execute(...args);
+              const first = result.content[0];
+              if (!result.isError || first?.type !== "text") return result;
+              const method = /TypeError: ([\w$.]{1,80}) is not a function\b/.exec(first.text)?.[1];
+              if (!method) return result;
+
+              // A side effect (such as a wheel event) can precede the failed observation.
+              const hint = `${method} is not a function. Earlier actions may have run. Do not replay them. Inspect the current state in a separate read-only call. Check typeof obj?.method === "function" or use a snapshot.`;
+              return { ...result, content: [{ type: "text", text: hint }, ...result.content] };
+            },
+          });
         if (tool.name !== browserClick)
           return pi.registerTool({ ...tool, executionMode: "sequential" });
 

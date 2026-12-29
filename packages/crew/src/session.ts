@@ -4,6 +4,7 @@ import {
   type AgentSession,
   type AgentSessionEvent,
   type BashOperations,
+  type BashToolOptions,
   createAgentSession,
   createBashToolDefinition,
   createMcpExtension,
@@ -25,6 +26,7 @@ import type { CrewFolder } from "./folder.js";
 import { guardExtension } from "./guard.js";
 import { describeLocalTools, fitLocalTools } from "./local-budget.js";
 import { mcpPool } from "./mcp-pool.js";
+import { withSearchGuidance } from "./shell-recovery.js";
 
 export interface CreateCrewSessionOptions {
   crew: CrewFolder;
@@ -332,6 +334,11 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
         : SessionManager.create(cwd, sessionDir);
 
   const shell = !crew.manifest.tools.length || crew.manifest.tools.includes("bash");
+  const bashOptions: BashToolOptions = workspace
+    ? { operations: workspace.bash }
+    : options.shell
+      ? { operations: options.shell }
+      : { spawnHook: (ctx) => ({ ...ctx, env: childEnv(ctx.env) }) };
   const customTools = [
     ...(options.customTools ?? []),
     ...(options.assistedTurns
@@ -356,17 +363,13 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
       : []),
     // Replaces pi's built-in bash, so commands go to the sandbox, or on the Shipmate host run
     // without Shipmate's secrets and its NODE_ENV (see childEnv).
-    ...(workspace
-      ? [createBashToolDefinition(cwd, { operations: workspace.bash }) as unknown as ToolDefinition]
-      : shell
-        ? [
-            (options.shell
-              ? createBashToolDefinition(cwd, { operations: options.shell })
-              : createBashToolDefinition(cwd, {
-                  spawnHook: (ctx) => ({ ...ctx, env: childEnv(ctx.env) }),
-                })) as unknown as ToolDefinition,
-          ]
-        : []),
+    ...(workspace || shell
+      ? [
+          withSearchGuidance(
+            createBashToolDefinition(cwd, bashOptions),
+          ) as unknown as ToolDefinition,
+        ]
+      : []),
   ];
   // An explicit tool list is an allowlist, so Shipmate's own tools and MCP tools are added to it.
   const tools = crew.manifest.tools.length

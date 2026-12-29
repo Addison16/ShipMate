@@ -31,6 +31,7 @@ import {
   type ReplyProgressDto,
   SEARCH_MARK,
   type ServerEvent,
+  type TokenRateDto,
   updateLiveTool,
   withFullAccess,
 } from "@shipmate/core";
@@ -152,7 +153,7 @@ import {
 import { modelList, modelPrice } from "./model-price.js";
 import { petHost } from "./pets/host.js";
 import type { PetService } from "./pets/service.js";
-import { ReplySpeed } from "./reply-speed.js";
+import { LiveReplySpeed, ReplySpeed } from "./reply-speed.js";
 import type { ApprovalService } from "./services/approvals.js";
 import type { AuditService } from "./services/audit.js";
 import { ChatImportService, IMPORT_SOURCES } from "./services/chat-import.js";
@@ -193,6 +194,7 @@ const GROUP_EVENTS = new Set<ServerEvent["type"]>([
   "message",
   "stream_start",
   "reply_progress",
+  "reply_speed",
   "delta",
   "tool",
   "stream_end",
@@ -719,6 +721,11 @@ export class Bridge {
       case "reply_progress": {
         const s = streamOf(event.streamId);
         if (s) s.progress = event.progress;
+        break;
+      }
+      case "reply_speed": {
+        const s = streamOf(event.streamId);
+        if (s) s.rate = event.rate;
         break;
       }
       case "delta": {
@@ -2943,8 +2950,13 @@ export class Bridge {
         const memoryIndex = new MemoryStore(folder.dir).contextFor(user.id);
         progress("waiting");
         const emit = (event: ServerEvent) => {
-          if (event.type === "delta") progress("writing");
+          if (event.type === "delta") {
+            progress("writing");
+            // Codex reports finished messages rather than token deltas.
+            if (!codex) stream.speed.piece(performance.now(), event.text.length);
+          }
           if (event.type === "tool") {
+            stream.speed.pause();
             recordTool(stream, event.toolCallId, event.toolName, !!event.isError, event.summary);
             if (event.phase === "end") progress("waiting");
           }
@@ -3224,14 +3236,17 @@ export class Bridge {
         const route = resolved ? { requested: active.id, resolved } : stream.progress?.openRouter;
         let phase = stream.progress?.phase ?? "waiting";
         if (event.type === "message_update") {
-          const kind = event.assistantMessageEvent.type;
+          const update = event.assistantMessageEvent;
+          const kind = update.type;
           if (kind === "thinking_delta") phase = "thinking";
           if (kind === "toolcall_start" || kind === "toolcall_delta") phase = "preparing_tool";
           if (kind === "text_delta") phase = local?.needsReview() ? "drafting" : "writing";
           if (kind === "text_delta" || kind === "thinking_delta" || kind === "toolcall_delta") {
-            speed.piece(now, kind === "thinking_delta");
+            const tokens = speed.piece(now, kind === "thinking_delta", event.message.usage);
+            stream.speed.piece(now, update.delta.length, tokens);
           }
         } else {
+          stream.speed.pause();
           speed.end(now, event.message.usage);
         }
         progress(phase, route);
@@ -3510,6 +3525,7 @@ export class Bridge {
           review: async (message) => {
             if (!turn.needsReview() || session.session.getSteeringMessages().length) return;
             reviewAt = performance.now();
+            stream.speed.pause();
             progress("reviewing");
             // Charge the draft before checking whether another pass fits the cap.
             this.#recordUsage(
@@ -3641,6 +3657,8 @@ export class Bridge {
         const used = contextUsage(session.session);
         const m = session.session.model ?? own;
         const replySpeed = speed.result();
+        if (replySpeed)
+          stream.average = { tokensPerSecond: replySpeed.tokensPerSecond, exact: true };
         if (used || replySpeed) {
           this.#meter(user, conv, {
             crew: { slug, name: crew.name },
@@ -3832,8 +3850,12 @@ export class Bridge {
   }
 
   #openStream(userId: string, conversationId: string, crew: { slug: string; name: string }) {
+    const id = randomUUID();
     const stream: Stream = {
-      id: randomUUID(),
+      id,
+      speed: new LiveReplySpeed((rate) => {
+        this.emit(userId, { type: "reply_speed", conversationId, streamId: id, rate });
+      }),
       userId,
       crew,
       text: "",
@@ -3894,6 +3916,8 @@ export class Bridge {
   async #closeStream(conv: ConversationRow, crewMemberId: string, stream: Stream) {
     if (stream.closed) return;
     stream.closed = true;
+    const estimate = stream.speed.finish();
+    const average = stream.average ?? estimate;
     const content = stream.text.trim();
     // CLI, cloud, reasoning-off and unanticipated app replies still get a final static check.
     if (APP_SURFACES.has(conv.surface) && content !== stream.checkedText) {
@@ -3903,7 +3927,12 @@ export class Bridge {
         if (issue) delete stream.solutionFor;
       }
     }
-    this.emit(stream.userId, { type: "stream_end", conversationId: conv.id, streamId: stream.id });
+    this.emit(stream.userId, {
+      type: "stream_end",
+      conversationId: conv.id,
+      streamId: stream.id,
+      ...(average ? { average } : {}),
+    });
     if (!content && !stream.files.length && !stream.apps.length) return;
     const meta = {
       ...(stream.appResearch
@@ -4783,6 +4812,8 @@ interface LiveTurn {
 
 interface Stream {
   id: string;
+  speed: LiveReplySpeed;
+  average?: TokenRateDto;
   userId: string;
   crew: { slug: string; name: string };
   text: string;

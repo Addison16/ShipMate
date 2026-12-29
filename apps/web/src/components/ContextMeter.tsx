@@ -1,9 +1,15 @@
 import type { ChatContextDto } from "@shipmate/core";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { SpeedEstimate, speedText } from "../lib/reply-speed.js";
+import {
+  type ChatSpeed,
+  displayedRate,
+  emptySpeed,
+  speedText,
+  updateSpeed,
+} from "../lib/reply-speed.js";
 import { href } from "../router.js";
-import { useServerEvents } from "../ws.js";
+import { socket } from "../ws.js";
 import { cx, focusRing } from "./ui.js";
 
 /** 84213 → "84K", 1_000_000 → "1M". */
@@ -27,88 +33,67 @@ const ENGINE_NOTE: Record<ChatContextDto["engine"], string> = {
   gemini: "Gemini CLI handles its own context and doesn't say how full it is.",
 };
 
-/** How fast replies are written: `live` while one streams, `last` after it. */
-export interface ChatSpeed {
-  live: number | null;
-  /** `exact` when the engine counted the tokens; otherwise a guess from the text. */
-  last: { tokensPerSecond: number; exact: boolean } | null;
-}
-
-/** The chat's context and reply speed after its last reply, kept up to date as replies land. */
+/** Keep the saved context separate from the live, per-stream speed readings. */
 export function useChatContext(conversationId: string): {
   context: ChatContextDto | null;
   speed: ChatSpeed;
   clear: () => void;
 } {
   const [context, setContext] = useState<ChatContextDto | null>(null);
-  const [speed, setSpeed] = useState<ChatSpeed>({ live: null, last: null });
-  const estimate = useRef(new SpeedEstimate());
-  const shownAt = useRef(0);
-  const exactThisStream = useRef(false);
-  // Codex sends each message whole when it is done, so its text says nothing about speed.
-  const wholeMessages = useRef(false);
+  const [speed, setSpeed] = useState(emptySpeed);
+  const version = useRef(0);
   useEffect(() => {
-    let live = true;
     setContext(null);
-    setSpeed({ live: null, last: null });
-    estimate.current = new SpeedEstimate();
+    setSpeed(emptySpeed);
+    const request = ++version.current;
     api
       .conversationContext(conversationId)
-      .then((r) => {
-        if (!live) return;
-        setContext(r.context);
-        wholeMessages.current = r.context?.engine === "codex";
-        const s = r.context?.speed;
-        if (s)
-          setSpeed((was) => ({
-            ...was,
-            last: { tokensPerSecond: s.tokensPerSecond, exact: true },
-          }));
+      .then(({ context }) => {
+        if (request !== version.current) return;
+        setContext(context);
+        const saved = context?.speed;
+        if (saved)
+          setSpeed((was) =>
+            was.streams.size || was.last
+              ? was
+              : {
+                  ...was,
+                  last: { tokensPerSecond: saved.tokensPerSecond, exact: true },
+                },
+          );
       })
       .catch(() => {});
+    const unsubscribe = socket.subscribe((ev) => {
+      if (!("conversationId" in ev) || ev.conversationId !== conversationId) return;
+      if (ev.type === "context") {
+        version.current++;
+        setContext(ev.context);
+      } else if (
+        ev.type === "live" ||
+        ev.type === "stream_start" ||
+        ev.type === "reply_speed" ||
+        ev.type === "stream_end" ||
+        ev.type === "status"
+      ) {
+        setSpeed((was) => updateSpeed(was, ev));
+      }
+    });
+    const disconnect = socket.subscribeState(() => {
+      if (socket.state === "closed") setSpeed((was) => (was.streams.size ? emptySpeed : was));
+    });
     return () => {
-      live = false;
+      version.current++;
+      unsubscribe();
+      disconnect();
     };
   }, [conversationId]);
-  useServerEvents((ev) => {
-    if (!("conversationId" in ev) || ev.conversationId !== conversationId) return;
-    if (ev.type === "context") {
-      setContext(ev.context);
-      wholeMessages.current = ev.context.engine === "codex";
-      const s = ev.context.speed;
-      if (s) {
-        exactThisStream.current = true;
-        setSpeed((was) => ({ ...was, last: { tokensPerSecond: s.tokensPerSecond, exact: true } }));
-      }
-    } else if (ev.type === "stream_start") {
-      estimate.current = new SpeedEstimate();
-      exactThisStream.current = false;
-    } else if (ev.type === "delta") {
-      if (wholeMessages.current) return;
-      const now = performance.now();
-      estimate.current.add(ev.text, now);
-      // A few updates a second is plenty to read.
-      if (now - shownAt.current < 400) return;
-      shownAt.current = now;
-      const value = estimate.current.value();
-      setSpeed((was) => (was.live === value ? was : { ...was, live: value }));
-    } else if (ev.type === "stream_end") {
-      const value = estimate.current.value();
-      setSpeed((was) => ({
-        live: null,
-        last:
-          exactThisStream.current || value === null
-            ? was.last
-            : { tokensPerSecond: value, exact: false },
-      }));
-    }
-  });
   return {
     context,
     speed,
     clear: () => {
+      version.current++;
       setContext(null);
-      setSpeed({ live: null, last: null });
+      setSpeed(emptySpeed);
     },
   };
 }
@@ -148,15 +133,17 @@ export function ContextMeter({
   }, [open]);
 
   const share = contextShare(context);
-  const live = speed?.live ?? null;
-  const last = speed?.last ?? null;
-  const shown = live ?? last?.tokensPerSecond ?? null;
-  // A guess from the text gets a "~"; a live number is always a guess.
-  const guess = live !== null || (last !== null && !last.exact);
+  const rate = speed ? displayedRate(speed) : null;
+  const shown = rate?.tokensPerSecond ?? null;
+  const live = !!speed?.streams.size && shown !== null;
+  const writing = live && shown > 0;
+  const guess = rate && !rate.exact;
   if ((!context || share === null) && shown === null) return null;
   const pct = share === null ? 0 : Math.round(share * 100);
   const speedLabel =
-    shown === null ? "" : `${guess ? "about " : ""}${speedText(shown)} tokens a second`;
+    shown === null
+      ? ""
+      : `${live ? "Live" : "Last reply average"} ${guess ? "about " : ""}${speedText(shown)} tokens a second`;
   const label = [share === null ? "" : `Context ${pct}% full`, speedLabel]
     .filter(Boolean)
     .join(", ");
@@ -170,7 +157,7 @@ export function ContextMeter({
   const length = 2 * Math.PI * r;
 
   return (
-    <div ref={box} className={cx("relative shrink-0", className)}>
+    <div ref={box} className={cx("shrink-0 sm:relative", className)}>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -187,14 +174,14 @@ export function ContextMeter({
           <span
             className={cx(
               "flex items-baseline gap-0.5 whitespace-nowrap",
-              live !== null && "text-accent-700 dark:text-accent-300",
+              writing && "text-accent-700 dark:text-accent-300",
               share !== null && "mr-1",
             )}
           >
-            {live !== null && (
+            {writing && (
               <span
                 aria-hidden="true"
-                className="mr-0.5 inline-block h-1.5 w-1.5 animate-pulse self-center rounded-full bg-accent-600 dark:bg-accent-400"
+                className="mr-0.5 inline-block h-1.5 w-1.5 motion-safe:animate-pulse self-center rounded-full bg-accent-600 dark:bg-accent-400"
               />
             )}
             {guess && "~"}
@@ -241,7 +228,7 @@ export function ContextMeter({
         <div
           role="dialog"
           aria-label={share === null ? "Reply speed" : "Context"}
-          className="absolute top-full right-0 z-30 mt-1 w-64 rounded-lg border border-slate-200 bg-white p-3 text-sm shadow-lg animate-page-in dark:border-slate-700 dark:bg-slate-900"
+          className="absolute top-full z-30 mt-1 w-64 rounded-lg border border-slate-200 bg-white p-3 text-sm shadow-lg animate-page-in max-sm:inset-x-3 max-sm:mx-auto max-sm:max-w-[calc(100%-1.5rem)] sm:right-0 dark:border-slate-700 dark:bg-slate-900"
         >
           {context && share !== null && (
             <>
@@ -279,10 +266,15 @@ export function ContextMeter({
                 {guess ? "~" : ""}
                 {speedText(shown)} tokens a second
               </span>{" "}
-              {live !== null ? "right now" : "last reply"}
+              {live ? "right now" : "last reply average"}
+              {live && (
+                <span className="block text-slate-500 dark:text-slate-400">
+                  {writing ? "Updated over the last second." : "Waiting for more output."}
+                </span>
+              )}
               {guess && (
                 <span className="block text-slate-500 dark:text-slate-400">
-                  A guess from the text, as this engine doesn't count it.
+                  Estimated from streamed output.
                 </span>
               )}
             </p>

@@ -68,6 +68,8 @@ export async function testApp(
   url: string,
   options: {
     watches?: boolean;
+    /** Pace scripted model output for tests of a live stream. */
+    tokensPerSecond?: number;
     discordPort?: DiscordClientPort;
     telegramPort?: TelegramPort;
     slackPort?: SlackPort;
@@ -103,6 +105,7 @@ export async function testApp(
   // "m" and "eyes" see images; "text-only" does not (photos in chat route to a vision model).
   const faux = fauxProvider({
     provider: "faux",
+    ...(options.tokensPerSecond ? { tokensPerSecond: options.tokensPerSecond } : {}),
     models: [{ id: "m" }, { id: "text-only", input: ["text"] }, { id: "eyes" }],
   });
   modelRuntime.registerNativeProvider(faux.provider);

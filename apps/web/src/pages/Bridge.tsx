@@ -1149,7 +1149,7 @@ function Thread({
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+      <div className="relative flex items-center border-b border-slate-200 bg-white py-2 min-[350px]:gap-1 min-[350px]:px-1 max-lg:flex-wrap lg:gap-2 lg:px-3 dark:border-slate-800 dark:bg-slate-900">
         <a
           href={href(task ? `/bridge/${task.parentConversationId}` : "/bridge")}
           className={cx(
@@ -1157,7 +1157,7 @@ function Thread({
             focusRing,
           )}
         >
-          ← Back
+          ← <span className="max-[370px]:sr-only">Back</span>
         </a>
         {renaming !== null ? (
           <form onSubmit={saveTitle} className="flex min-w-0 flex-1 items-center gap-2">
@@ -1182,7 +1182,7 @@ function Thread({
           </form>
         ) : (
           <>
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 md:max-lg:order-first md:max-lg:basis-[calc(100%-6rem)]">
               {member && (
                 <span className="hidden md:contents">
                   <Avatar name={crewName(member.name)} />
@@ -1218,6 +1218,7 @@ function Thread({
               )}
             </div>
             <ContextMeter
+              className="md:max-lg:ml-auto"
               context={chatContext.context}
               speed={chatContext.speed}
               {...(conversation?.surface === "web" && !state.busy
@@ -1229,7 +1230,7 @@ function Thread({
                 size="sm"
                 variant={handsFree ? "primary" : "ghost"}
                 aria-pressed={handsFree}
-                className="shrink-0"
+                className="shrink-0 md:max-lg:order-first"
                 title="Read replies aloud and send what you say right away"
                 onClick={() => setHandsFree(!handsFree)}
               >

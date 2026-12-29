@@ -3243,6 +3243,9 @@ export class Bridge {
         const args = event.args as { url?: unknown };
         if (typeof args?.url === "string") local.evidence.attemptedPage(args.url);
       }
+      // Nested calls (such as a fresh browser snapshot) have no separate result message.
+      if (local && event.type === "tool_execution_end" && event.parentToolCallId)
+        local.tools.result(event.toolCallId, event.isError);
       if (local && event.type === "message_end" && event.message.role === "toolResult") {
         local.evidence.add(event.message);
         if (

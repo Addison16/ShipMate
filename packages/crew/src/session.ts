@@ -19,6 +19,7 @@ import {
 import { CREW_FILES } from "@shipmate/core";
 import { Type } from "typebox";
 import { type ApprovalHost, approvalExtension } from "./approval.js";
+import { withBrowserRecovery } from "./browser-recovery.js";
 import { childEnv } from "./claude-cli.js";
 import type { CrewFolder } from "./folder.js";
 import { guardExtension } from "./guard.js";
@@ -288,16 +289,19 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
   if (mcpServers.length) {
     extensionFactories.push({
       name: "shipmate-mcp",
-      factory: createMcpExtension({
-        loadConfig: () => ({
-          servers: mcpServers.map(([name, config]) => ({ name, config, source: "shipmate" })),
-          autoEnableCodemode: false,
-          errors: [],
+      factory: withBrowserRecovery(
+        createMcpExtension({
+          loadConfig: () => ({
+            servers: mcpServers.map(([name, config]) => ({ name, config, source: "shipmate" })),
+            autoEnableCodemode: false,
+            errors: [],
+          }),
+          createTransport: mcpPool.transports(agentDir),
+          logPath: join(agentDir, "mcp.log"),
+          startupWaitMs: 5000,
         }),
-        createTransport: mcpPool.transports(agentDir),
-        logPath: join(agentDir, "mcp.log"),
-        startupWaitMs: 5000,
-      }),
+        options.mcpServers?.browser,
+      ),
     });
   }
 

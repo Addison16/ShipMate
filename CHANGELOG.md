@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- Local agents can reopen a preview after a temporary connection failure. The Docker image now includes PyYAML and makes validation tools available to both agent accounts. [Release notes for v0.6.29](docs/releases/v0.6.29.md)
+
 - The chat header now tracks live generation speed, including streamed thinking and tool preparation. It drops to zero during pauses and shows the reply average when complete. [Release notes for v0.6.28](docs/releases/v0.6.28.md)
 
 - Failed file reads keep a short explanation when you reopen a chat. Local agents can reread a file after successfully creating or editing it. [Release notes for v0.6.27](docs/releases/v0.6.27.md)

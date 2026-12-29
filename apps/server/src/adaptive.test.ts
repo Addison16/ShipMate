@@ -6,6 +6,104 @@ import { checkMath, compareReadings } from "./measurements.js";
 import { researchFor, TurnEvidence } from "./research.js";
 import { confirmsSolution } from "./solutions.js";
 
+describe("local preview navigation", () => {
+  const page = { url: "http://127.0.0.1:8765/?v=offlinefix3" };
+  const refused = `### Error\nError: browserBackend.callTool: net::ERR_CONNECTION_REFUSED at ${page.url}`;
+
+  it("lets the agent reopen the identical URL after a slow startup and clears the failure on success", () => {
+    const tools = new LocalTools("Check my preview", false);
+    expect(tools.before("visit", browserNavigate, page)).toBeUndefined();
+    tools.result("visit", true, refused);
+    expect(tools.recovery).toContain("retry the same URL");
+    expect(tools.recovery).not.toContain("offlinefix3");
+    expect(tools.before("retry", browserNavigate, page)).toBeUndefined();
+    expect(tools.before("parallel", browserNavigate, page)?.block).toBe(true);
+    tools.result("retry", false);
+    expect(tools.recovery).toBe("");
+    expect(tools.before("reload", browserNavigate, page)).toBeUndefined();
+    tools.result("reload", true, refused);
+    expect(tools.before("recover", browserNavigate, page)).toBeUndefined();
+  });
+
+  it.each(["write", "edit", "bash", "mcp__browser__browser_wait_for"])(
+    "requires progress after two failures and caps retries even with more %s calls",
+    (tool) => {
+      const tools = new LocalTools("Debug my app", false);
+      for (const id of ["first", "second"]) {
+        expect(tools.before(id, browserNavigate, page)).toBeUndefined();
+        tools.result(id, true, refused);
+      }
+      tools.before("miss", tool, { path: "bad" });
+      tools.result("miss", true);
+      expect(tools.before("spin", browserNavigate, { url: `${page.url}4` })?.reason).toMatch(
+        /Preview retry blocked/,
+      );
+      tools.before("fixed", tool, { path: "app.js" });
+      tools.result("fixed", false);
+      expect(tools.before("third", browserNavigate, page)).toBeUndefined();
+      tools.result("third", true, refused);
+      tools.before("more", tool, { path: "app.js" });
+      tools.result("more", false);
+      expect(tools.before("limit", browserNavigate, page)?.reason).toMatch(/Stop visiting/);
+      expect(
+        tools.before("other", browserNavigate, { url: "http://127.0.0.1:9000/" }),
+      ).toBeUndefined();
+    },
+  );
+
+  it("counts preview retries against the existing lookup limit", () => {
+    const tools = new LocalTools("Test my preview", false);
+    for (let i = 0; i < 31; i++) {
+      expect(tools.before("read", "read", { path: `file-${i}` })).toBeUndefined();
+      tools.result("read", false);
+    }
+    tools.before("first", browserNavigate, page);
+    tools.result("first", true, refused);
+    expect(tools.before("retry", browserNavigate, page)).toBeUndefined();
+    tools.result("retry", false);
+    expect(tools.before("over", browserNavigate, page)?.terminate).toBe(true);
+  });
+
+  it.each([
+    ["http://localhost:8765/", "Error: page.goto: net::ERR_CONNECTION_RESET"],
+    [
+      "https://[::1]:8765/",
+      `Error: browserBackend.callTool: Navigation to "${page.url}" is interrupted by another navigation to "chrome-error://chromewebdata/"`,
+    ],
+  ])("allows recovery from a temporary browser error at %s", (url, error) => {
+    const tools = new LocalTools("Test app", false);
+    tools.before("first", browserNavigate, { url });
+    tools.result("first", true, error);
+    expect(tools.before("retry", browserNavigate, { url })).toBeUndefined();
+  });
+
+  it.each([
+    ["https://example.org/", refused],
+    ["http://localhost.example.org/", refused],
+    ["http://localhost@example.org/", refused],
+    ["http://user:pass@localhost/", refused],
+    ["file:///tmp/app.html", refused],
+    ["bad url", refused],
+    [page.url, "The person declined this action."],
+    [page.url, "This tool is never allowed for this crew member."],
+    [
+      page.url,
+      "Error: net::ERR_BLOCKED_BY_CLIENT at http://localhost/?net::ERR_CONNECTION_REFUSED",
+    ],
+    [page.url, "Timeout exceeded"],
+    [page.url, "Navigation interrupted by another navigation"],
+  ])("keeps other failures blocked after an edit (%s, %s)", (url, error) => {
+    const tools = new LocalTools("Test the browser", false);
+    tools.before("first", browserNavigate, { url });
+    tools.result("first", true, error);
+    tools.before("edit", "edit", { path: "index.html" });
+    tools.result("edit", false);
+    expect(tools.before("repeat", browserNavigate, { url })?.reason).toContain(
+      "Navigation blocked",
+    );
+  });
+});
+
 describe("adaptive local guardrails", () => {
   it("qualifies only bare trade terms, never a question with its own subject", () => {
     expect(bareTradeTerm("What does BAS stand for?")).toBe(true);
@@ -103,8 +201,9 @@ describe("adaptive local guardrails", () => {
     const tools = new LocalTools("Edit the app", false);
     const file = { path: "src/app.js" };
     tools.before("first", "read", file);
-    tools.result("first", true, "File not found.");
-    expect(tools.recovery).toBe("File not found.");
+    tools.result("first", true, "ENOENT: no such file or directory, open /private/src/app.js");
+    expect(tools.recovery).toContain("File not found.");
+    expect(tools.recovery).not.toContain("/private/");
     tools.before("elsewhere", "write", { path: "tests/app.js" });
     tools.result("elsewhere", false);
     tools.before("failed", "edit", file);

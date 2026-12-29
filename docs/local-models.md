@@ -103,6 +103,14 @@ After three blocked repeats or 32 lookups it asks the model to finish with the a
 evidence. It never retries a write or command automatically. Extra model calls run
 sequentially, each with a 60-second timeout, and count toward usage.
 
+When a local preview server is still starting, the agent can request the same URL
+again after a connection error. This applies to HTTP and HTTPS previews on
+`localhost`, `127.0.0.1` and `[::1]`. After a second connection failure, a final
+visit requires a successful browser wait, file write, edit or shell command.
+The limit covers all paths and query strings on that origin. A successful visit
+clears the connection failures. Each retry uses a lookup and goes through normal
+approval checks. Shipmate never replays a click or a shell command on its own.
+
 If a step fails, expand **Tool calls** and select **Plan** or **Review**. New replies
 show the reason alongside the model name, including timeouts, output limits and
 invalid responses. A failed plan lets the agent continue. If review cannot finish,

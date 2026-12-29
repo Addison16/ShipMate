@@ -15,6 +15,22 @@ describe("tool summaries", () => {
     ["bash", "Bash found an unmatched quote.", "unmatched quote"],
     ["bash", "This shell has no rg.", "Ripgrep"],
     ["mcp__browser__browser_click", "Click failed because e231 was missing.", "snapshot"],
+    [
+      "mcp__browser__browser_navigate",
+      "Navigation blocked. Check the previous error.",
+      "access restrictions",
+    ],
+    ["mcp__browser__browser_navigate", "Preview already opening.", "already opening"],
+    [
+      "mcp__browser__browser_navigate",
+      "### Error Error: browserBackend.callTool: net::ERR_CONNECTION_REFUSED at http://localhost/",
+      "could not connect",
+    ],
+    [
+      "mcp__browser__browser_navigate",
+      "Preview retry blocked. Check the local server.",
+      "stopped repeated visits",
+    ],
     ["mcp__browser__browser_evaluate", "getCamera is not a function", "method"],
     ["other", "unexpected private output", "does not save"],
   ])("classifies %s errors without copying the text to history", (name, message, expected) => {

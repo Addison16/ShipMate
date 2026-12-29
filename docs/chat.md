@@ -62,7 +62,13 @@ choice while the reply is coming in.
 In **Settings → Chat and apps → Tool calls in chat**, choose **Show summary only**,
 **Expand by default** or **Hide tool calls and summaries**. This affects your view only.
 Questions and approvals stay visible. Live previews are temporary. When you reopen a
-chat, some calls have only a name and status.
+chat, new failed calls include a short explanation where Shipmate recognizes the error.
+For example, a file might be missing, outside an allowed folder, or shorter than the
+requested line number. These explanations use fixed messages so file paths, contents
+and command output stay out of the saved tool list. Older replies may only have a status.
+
+Local agents can read a file again after a successful write or edit to that file.
+Repeated calls on unchanged files and the overall read limit still apply.
 
 | What you see | What it means |
 | --- | --- |

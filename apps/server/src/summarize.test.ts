@@ -1,8 +1,28 @@
 import { safeListener } from "@shipmate/crew";
 import { describe, expect, it, vi } from "vitest";
-import { summarize } from "./summarize.js";
+import { failureReason, summarize } from "./summarize.js";
 
 describe("tool summaries", () => {
+  it.each([
+    ["read", "ENOENT: no such file or directory", "File not found"],
+    ["read", "EACCES: permission denied", "Permission denied"],
+    ["Read", "EISDIR: illegal operation on a directory", "directory"],
+    ["read", "Offset 342 is beyond end of file (41 lines total)", "past the end"],
+    ["read", "Repeated file read blocked.", "repeated call"],
+    ["read", "Only files inside /private-folder are available.", "allowed folders"],
+    ["read", "No more tool calls this turn.", "tool limit"],
+    ["read", "The person declined this action.", "not approved"],
+    ["bash", "Bash found an unmatched quote.", "unmatched quote"],
+    ["bash", "This shell has no rg.", "Ripgrep"],
+    ["mcp__browser__browser_click", "Click failed because e231 was missing.", "snapshot"],
+    ["mcp__browser__browser_evaluate", "getCamera is not a function", "method"],
+    ["other", "unexpected private output", "does not save"],
+  ])("classifies %s errors without copying the text to history", (name, message, expected) => {
+    const reason = failureReason(name, `${message} /private-folder token=private-key`);
+    expect(reason).toContain(expected);
+    expect(reason).not.toMatch(/private|token=|e231|getCamera|342/);
+  });
+
   it("handles every shape of content without throwing", () => {
     expect(summarize({ file_path: "/a.txt", content: "hello\nworld" })).toBe("file_path: /a.txt");
     expect(summarize({ content: [{ type: "text", text: "ok" }] })).toBe("ok");

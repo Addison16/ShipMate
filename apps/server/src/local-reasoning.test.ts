@@ -514,7 +514,11 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     expect(await usage(id)).toHaveLength(4);
     const messages = (await api("GET", `/api/conversations/${id}/messages`)).json().messages;
     expect(messages.at(-1).meta.tools).toEqual([
-      { toolName: "read_document", isError: true },
+      {
+        toolName: "read_document",
+        isError: true,
+        summary: expect.stringContaining("Document not found"),
+      },
       { toolName: "local_plan", summary: "faux/m", isError: false },
       {
         toolName: "answer_review",

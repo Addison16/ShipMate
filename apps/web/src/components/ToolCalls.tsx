@@ -103,7 +103,9 @@ function CallRow({
                 {tool.summary ||
                   (tool.running
                     ? "Waiting for details…"
-                    : "No details were recorded for this call.")}
+                    : tool.isError
+                      ? "Only the failure status was saved for this call. The original error is unavailable."
+                      : "This call finished. Live details were not saved.")}
               </p>
             </div>
           </section>

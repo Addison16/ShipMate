@@ -190,7 +190,7 @@ describe.skipIf(!db)("the coordinator with full access, through the Bridge", () 
     ws.send(JSON.stringify({ type: "send", conversationId: conv.id, text: "go" }));
     await until(() => events.some((e) => e.type === "status" && !e.busy));
     ws.terminate();
-    return { results, events };
+    return { results, events, id: conv.id };
   };
 
   beforeAll(async () => {
@@ -263,6 +263,30 @@ describe.skipIf(!db)("the coordinator with full access, through the Bridge", () 
     // Ordinary tools run without approval cards.
     expect(events.some((e) => e.type === "approval_request")).toBe(false);
     expect(existsSync(join(galley, "CREW.md"))).toBe(true);
+  });
+
+  it("keeps useful failure reasons after reload without preserving private paths or file contents", async () => {
+    const dir = join(t.config.dirs.crew, "captain");
+    writeFileSync(join(dir, "private-note.txt"), "confidential contents");
+    const { id, results } = await tools([
+      ["read", { path: "private-note.txt" }],
+      ["read", { path: "private-missing.txt" }],
+      ["read", { path: "private-note.txt", offset: 999 }],
+      ["read", { path: join(t.config.dirs.root, ".secret") }],
+      ["read", { path: "." }],
+    ]);
+    expect(results[0]).toContain("confidential contents");
+    const messages = (await api("GET", `/api/conversations/${id}/messages`)).json().messages;
+    const saved = messages.at(-1).meta.tools;
+    expect(saved).toEqual([
+      "read",
+      ...["File not found", "past the end", "allowed folders", "directory"].map((reason) => ({
+        toolName: "read",
+        isError: true,
+        summary: expect.stringContaining(reason),
+      })),
+    ]);
+    expect(JSON.stringify(saved)).not.toMatch(/private-|confidential|\.secret|999/);
   });
 
   it("goes back to its own settings when the owner turns it off", async () => {

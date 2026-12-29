@@ -99,6 +99,43 @@ describe("adaptive local guardrails", () => {
     expect(plain.visible("expand_tools")).toBe(false);
   });
 
+  it("allows fresh reads only after a successful change to that file", () => {
+    const tools = new LocalTools("Edit the app", false);
+    const file = { path: "src/app.js" };
+    tools.before("first", "read", file);
+    tools.result("first", true, "File not found.");
+    expect(tools.recovery).toBe("File not found.");
+    tools.before("elsewhere", "write", { path: "tests/app.js" });
+    tools.result("elsewhere", false);
+    tools.before("failed", "edit", file);
+    tools.result("failed", true);
+    expect(tools.before("blocked", "read", file)?.reason).toContain("Repeated file read");
+    tools.before("create", "write", { path: "./src/app.js" });
+    tools.result("create", false);
+    for (const id of ["second", "third"]) {
+      expect(tools.before(id, "read", file)).toBeUndefined();
+      tools.result(id, false);
+    }
+    expect(tools.before("again", "read", file)?.block).toBe(true);
+    tools.before("update", "edit", { ...file, edits: [] });
+    tools.result("update", false);
+    expect(tools.before("fresh", "read", file)).toBeUndefined();
+    expect(tools.before("duplicate", "read", file)?.block).toBe(true);
+  });
+
+  it("keeps the overall read budget across file changes", () => {
+    const tools = new LocalTools("Edit a file", false);
+    for (let i = 0; i < 32; i++) {
+      expect(tools.before("read", "read", { path: "a" })).toBeUndefined();
+      tools.result("read", false);
+      if (i < 31) {
+        tools.before("edit", "edit", { path: "a" });
+        tools.result("edit", false);
+      }
+    }
+    expect(tools.before("over", "read", { path: "a" })?.terminate).toBe(true);
+  });
+
   it("keeps an authorized SSH tool visible for local server checks and follow-ups", () => {
     for (const prompt of [
       "List Docker containers",

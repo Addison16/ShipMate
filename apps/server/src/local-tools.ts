@@ -1,3 +1,4 @@
+import { normalize } from "node:path";
 import {
   appBuildRequest,
   browserClick,
@@ -97,12 +98,13 @@ export function toolsFor(request: string, research: boolean) {
   return tools;
 }
 
-/** At most two identical reads, one if the first failed. Never retry a write,
+/** At most two identical reads of an unchanged file, one if the first failed. Never retry a write,
  * command, delegation or permission decision here. */
 export class LocalTools {
   private expanded = false;
   private readonly seen = new Map<string, number>();
-  private readonly pending = new Map<string, string>();
+  private readonly pending = new Map<string, { key: string; changes?: string }>();
+  private readonly revisions = new Map<string, number>();
   private readonly failed = new Set<string>();
   private readonly selected: Set<string>;
   private stalls = 0;
@@ -160,31 +162,45 @@ export class LocalTools {
       .filter(([k]) => name !== browserClick || k !== "element")
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]);
-    const key = name + JSON.stringify(args);
+    // A successful write or edit makes an earlier read stale. Keep the global budget,
+    // prior failures on other files, and approval checks for each subsequent call.
+    const path = typeof input.path === "string" && input.path ? normalize(input.path) : undefined;
+    const revision = name === "read" && path ? (this.revisions.get(path) ?? 0) : 0;
+    const key = name + JSON.stringify([revision, args]);
     const attempts = this.seen.get(key) ?? 0;
     if (
-      (read && (attempts >= 2 || [...this.pending.values()].includes(key))) ||
+      (read && (attempts >= 2 || [...this.pending.values()].some((call) => call.key === key))) ||
       this.failed.has(key)
     ) {
       this.stalls++;
       this.recovery =
-        "Repeated call blocked. Use a different source, change the query or ask for missing details. Report any uncertainty.";
+        name === "read"
+          ? "Repeated file read blocked. Reuse the last result or check the path and line range. Respect access restrictions."
+          : "Repeated call blocked. Use a different source, change the query or ask for missing details. Report any uncertainty.";
       return { block: true as const, reason: this.recovery };
     }
     if (read) {
       this.reads++;
       this.seen.set(key, attempts + 1);
     }
-    this.pending.set(id, key);
+    this.pending.set(id, {
+      key,
+      ...(path && (name === "write" || name === "edit") ? { changes: path } : {}),
+    });
   }
-  result(id: string, failed: boolean) {
-    const key = this.pending.get(id);
-    if (!key) return;
+  result(id: string, failed: boolean, readReason?: string) {
+    const call = this.pending.get(id);
+    if (!call) return;
     this.pending.delete(id);
     if (failed) {
-      this.failed.add(key);
+      this.failed.add(call.key);
       this.recovery =
+        readReason ??
         "The tool call failed. Respect denials and user restrictions. For a lookup, try a different source or query. Do not repeat the call or claim success.";
-    } else this.recovery = "";
+    } else {
+      if (call.changes)
+        this.revisions.set(call.changes, (this.revisions.get(call.changes) ?? 0) + 1);
+      this.recovery = "";
+    }
   }
 }

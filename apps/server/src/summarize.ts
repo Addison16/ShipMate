@@ -1,4 +1,4 @@
-import { browserClick, browserEvaluate } from "@shipmate/core";
+import { browserClick, browserEvaluate, browserNavigate } from "@shipmate/core";
 
 /**
  * A short one-line summary of tool arguments or results for the UI and the audit log. Never
@@ -40,11 +40,35 @@ const oneLine = (s: string) => {
   return flat.length > 140 ? `${flat.slice(0, 139)}…` : flat;
 };
 
+/** Match the browser's own connection error, never a code embedded in a URL or page. */
+export function navigationConnectionError(text: string) {
+  const error = text.replace(
+    /^(?:### Error\s+)?(?:Error:\s*)?(?:browserBackend\.callTool:\s*)?(?:page\.goto:\s*)?/,
+    "",
+  );
+  return (
+    /^net::ERR_(?:CONNECTION_(?:REFUSED|RESET|CLOSED|TIMED_OUT)|EMPTY_RESPONSE)\b/.test(error) ||
+    /^Navigation to "https?:\/\/[^"\n]+" is interrupted by another navigation to "chrome-error:\/\/chromewebdata\/"/.test(
+      error,
+    )
+  );
+}
+
 /**
  * Live summaries can contain private paths, credentials or command output.
  * Use only fixed messages in chat history and the local model's recovery guidance.
  */
 export function failureReason(name: string, text: string): string {
+  if (name === browserNavigate) {
+    if (navigationConnectionError(text))
+      return "The browser could not connect. Check that the server is running and reachable on the requested port.";
+    if (/^Preview retry blocked/.test(text))
+      return "The local preview did not connect. ShipMate stopped repeated visits. Check the server and port.";
+    if (/^Preview already opening/.test(text))
+      return "The browser was already opening this preview. Wait for that visit to finish.";
+    if (/^Navigation blocked/.test(text))
+      return "ShipMate blocked a repeated navigation. Review the earlier browser error and any access restrictions.";
+  }
   if (/^Repeated (?:file read|call) blocked/i.test(text))
     return "ShipMate blocked a repeated call. Use the previous result or check what changed.";
   if (/^No more tool calls this turn/i.test(text))

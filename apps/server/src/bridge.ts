@@ -3271,8 +3271,8 @@ export class Bridge {
         local.tools.result(
           event.message.toolCallId,
           event.message.isError,
-          event.message.isError && event.message.toolName === "read"
-            ? failureReason("read", summarize(event.message))
+          event.message.isError
+            ? event.message.content.find((c) => c.type === "text")?.text.slice(0, 2048)
             : undefined,
         );
         local.work.observe(event.message.toolName, event.message.isError);

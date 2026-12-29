@@ -6,8 +6,10 @@ import {
   browserRequest,
   browserSnapshot,
 } from "@shipmate/core";
+import { failureReason, navigationConnectionError } from "./summarize.js";
 
-const browser = [browserNavigate, browserSnapshot, "mcp__browser__browser_wait_for", browserClick];
+const browserWait = "mcp__browser__browser_wait_for";
+const browser = [browserNavigate, browserSnapshot, browserWait, browserClick];
 
 /** A request projection, never a permission or registry change. */
 const groups: [RegExp, string][] = [
@@ -98,14 +100,37 @@ export function toolsFor(request: string, research: boolean) {
   return tools;
 }
 
-/** At most two identical reads of an unchanged file, one if the first failed. Never retry a write,
- * command, delegation or permission decision here. */
+/** A stopped preview server affects every path and cache-busting query on its port. */
+function previewOrigin(input: unknown) {
+  if (typeof input !== "string") return;
+  const url = URL.parse(input);
+  if (
+    url &&
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    !url.username &&
+    !url.password &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  )
+    return url.origin;
+}
+
+interface PendingCall {
+  name: string;
+  key: string;
+  changes?: string;
+  preview?: string;
+}
+
+/** At most two identical reads of an unchanged file, one if the first failed. Never replay
+ * a tool automatically. Each new request still goes through the normal approval checks. */
 export class LocalTools {
   private expanded = false;
   private readonly seen = new Map<string, number>();
-  private readonly pending = new Map<string, { key: string; changes?: string }>();
+  private readonly pending = new Map<string, PendingCall>();
   private readonly revisions = new Map<string, number>();
   private readonly failed = new Set<string>();
+  private readonly disconnected = new Map<string, { failures: number; revision: number }>();
+  private previewRevision = 0;
   private readonly selected: Set<string>;
   private stalls = 0;
   private reads = 0;
@@ -145,15 +170,14 @@ export class LocalTools {
   get stopped() {
     return this.stalls >= 4 || this.reads >= 32 || !this.supported;
   }
+  private block(reason: string, terminate = false) {
+    this.stalls++;
+    this.recovery = reason;
+    return { block: true as const, reason, terminate };
+  }
   before(id: string, name: string, input: Record<string, unknown>) {
-    if (!this.supported || this.stalls >= 3 || this.reads >= 32) {
-      this.stalls++;
-      return {
-        block: true as const,
-        terminate: true,
-        reason: "No more tool calls this turn. Report what could not be confirmed.",
-      };
-    }
+    if (!this.supported || this.stalls >= 3 || this.reads >= 32)
+      return this.block("No more tool calls this turn. Report what could not be confirmed.", true);
     // Once browsing starts, the next step can use page controls without expanding everything.
     if (name === browserNavigate || name === browserSnapshot) this.offerBrowser();
     const read = lookups.has(name);
@@ -168,36 +192,70 @@ export class LocalTools {
     const revision = name === "read" && path ? (this.revisions.get(path) ?? 0) : 0;
     const key = name + JSON.stringify([revision, args]);
     const attempts = this.seen.get(key) ?? 0;
+    const preview = name === browserNavigate ? previewOrigin(input.url) : undefined;
+    const retry = preview ? this.disconnected.get(preview) : undefined;
+    if (preview && [...this.pending.values()].some((call) => call.preview === preview))
+      return this.block("Preview already opening. Wait for the current visit to finish.");
+    if (name === browserNavigate && this.failed.has(key))
+      return this.block(
+        "Navigation blocked. Check the previous browser error. Respect access restrictions and inspect a snapshot if permitted.",
+      );
+    // One retry for a slow startup. A final attempt requires intervening work, such as
+    // an edit or a successful server check. Changing the query never resets this limit.
+    if (retry && retry.failures >= 3)
+      return this.block(
+        "Preview retry blocked. Stop visiting this server for this reply and report that the preview was unreachable.",
+      );
+    if (retry?.failures === 2 && retry.revision === this.previewRevision)
+      return this.block(
+        "Preview retry blocked. Wait for the server or fix the preview before trying again. Changing the URL query will not help.",
+      );
     if (
       (read && (attempts >= 2 || [...this.pending.values()].some((call) => call.key === key))) ||
       this.failed.has(key)
     ) {
-      this.stalls++;
-      this.recovery =
+      return this.block(
         name === "read"
           ? "Repeated file read blocked. Reuse the last result or check the path and line range. Respect access restrictions."
-          : "Repeated call blocked. Use a different source, change the query or ask for missing details. Report any uncertainty.";
-      return { block: true as const, reason: this.recovery };
+          : "Repeated call blocked. Use a different source, change the query or ask for missing details. Report any uncertainty.",
+      );
     }
-    if (read) {
-      this.reads++;
-      this.seen.set(key, attempts + 1);
-    }
+    if (read || retry) this.reads++;
+    if (read) this.seen.set(key, attempts + 1);
     this.pending.set(id, {
+      name,
       key,
+      ...(preview ? { preview } : {}),
       ...(path && (name === "write" || name === "edit") ? { changes: path } : {}),
     });
   }
-  result(id: string, failed: boolean, readReason?: string) {
+  result(id: string, failed: boolean, errorText?: string) {
     const call = this.pending.get(id);
     if (!call) return;
     this.pending.delete(id);
     if (failed) {
+      if (call.preview && errorText && navigationConnectionError(errorText)) {
+        const failures = (this.disconnected.get(call.preview)?.failures ?? 0) + 1;
+        this.disconnected.set(call.preview, { failures, revision: this.previewRevision });
+        if (failures >= 3)
+          this.recovery =
+            "Stop trying this local preview for this reply. Report that the browser could not connect.";
+        else if (failures === 2)
+          this.recovery =
+            "The preview still did not connect. Wait for startup or fix the server before one final visit. Keep the same URL.";
+        else
+          this.recovery =
+            "Local preview unavailable. Check that the server is running on the requested port and reachable from the browser. Once ready, retry the same URL without changing its query.";
+        return;
+      }
       this.failed.add(call.key);
       this.recovery =
-        readReason ??
-        "The tool call failed. Respect denials and user restrictions. For a lookup, try a different source or query. Do not repeat the call or claim success.";
+        call.name === "read" && errorText
+          ? failureReason(call.name, errorText)
+          : "The tool call failed. Respect denials and user restrictions. For a lookup, try a different source or query. Do not repeat the call or claim success.";
     } else {
+      if (call.preview) this.disconnected.delete(call.preview);
+      if (call.changes || call.name === "bash" || call.name === browserWait) this.previewRevision++;
       if (call.changes)
         this.revisions.set(call.changes, (this.revisions.get(call.changes) ?? 0) + 1);
       this.recovery = "";

@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxThinking } from "@earendil-works/pi-ai";
 import type { ChatContextDto, LimitsResponse, ServerEvent } from "@shipmate/core";
 import { codexModelList, codexRateLimits, parseRateLimits } from "@shipmate/crew";
 import { usageEvents } from "@shipmate/db";
@@ -136,7 +136,7 @@ describe.skipIf(!db)("context and limit meters", () => {
     });
 
   beforeAll(async () => {
-    t = await testApp(db as string);
+    t = await testApp(db as string, { tokensPerSecond: 160 });
     const res = await t.app.inject({
       method: "POST",
       url: "/api/setup",
@@ -198,6 +198,50 @@ describe.skipIf(!db)("context and limit meters", () => {
     expect((await api("GET", `/api/conversations/${conv.id}/context`)).json().context).toBeNull();
     // Started fresh, then a restart: the old call is not brought back.
     expect(await fresh().context(conv.id)).toBeNull();
+  });
+
+  it("streams rates during thinking, restores them on reconnect and finishes with the counted average", async () => {
+    const { id } = (await api("POST", "/api/conversations", {})).json().conversation;
+    const ws = await t.app.injectWS("/api/ws", { headers: { cookie } });
+    const events: ServerEvent[] = [];
+    ws.on("message", (raw: Buffer) => events.push(JSON.parse(raw.toString())));
+    const waitFor = async (type: ServerEvent["type"]) => {
+      for (let i = 0; i < 250; i++) {
+        if (events.some((e) => e.type === type)) return;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      throw new Error(`Missing ${type} event`);
+    };
+    try {
+      t.faux.setResponses([
+        fauxAssistantMessage([fauxThinking("private draft ".repeat(40)), fauxText("All done.")]),
+      ]);
+      ws.send(JSON.stringify({ type: "send", conversationId: id, text: "Check the meter." }));
+      await waitFor("reply_speed");
+      ws.send(JSON.stringify({ type: "watch", conversationId: id }));
+      await waitFor("live");
+      await waitFor("stream_end");
+      const first = events.find((e) => e.type === "reply_speed");
+      expect(first?.rate.tokensPerSecond).toBeGreaterThan(0);
+      expect(events.findIndex((e) => e.type === "reply_speed")).toBeLessThan(
+        events.findIndex((e) => e.type === "delta"),
+      );
+      expect(events.find((e) => e.type === "live")?.items).toContainEqual(
+        expect.objectContaining({
+          streamId: first?.streamId,
+          rate: expect.objectContaining({ tokensPerSecond: expect.any(Number) }),
+        }),
+      );
+      expect(JSON.stringify(events)).not.toContain("private draft");
+      const measured = events.find((e) => e.type === "context")?.context.speed;
+      expect(measured?.tokensPerSecond).toBeGreaterThan(0);
+      expect(events.find((e) => e.type === "stream_end")?.average).toEqual({
+        tokensPerSecond: measured?.tokensPerSecond,
+        exact: true,
+      });
+    } finally {
+      ws.terminate();
+    }
   });
 
   it("shows members only their own API spend", async () => {

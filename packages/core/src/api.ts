@@ -756,6 +756,12 @@ export interface ReplySpeedDto {
   tokens: number;
   ms: number;
 }
+
+/** A rate from provider counts or, when unavailable, an estimate from streamed characters. */
+export interface TokenRateDto {
+  tokensPerSecond: number;
+  exact: boolean;
+}
 /** GET /api/conversations/:id/context → { context: ChatContextDto | null } */
 
 /** One window of a plan's usage limit. */
@@ -2182,6 +2188,7 @@ export type LiveItemDto =
       tools: LiveToolDto[];
       startedAt?: number;
       progress?: ReplyProgressDto;
+      rate?: TokenRateDto;
     }
   | {
       kind: "handoff";
@@ -2214,6 +2221,7 @@ export type ServerEvent =
       progress: ReplyProgressDto;
     }
   | { type: "delta"; conversationId: string; streamId: string; text: string }
+  | { type: "reply_speed"; conversationId: string; streamId: string; rate: TokenRateDto }
   | {
       type: "tool";
       conversationId: string;
@@ -2225,7 +2233,7 @@ export type ServerEvent =
       summary: string;
       isError?: boolean;
     }
-  | { type: "stream_end"; conversationId: string; streamId: string }
+  | { type: "stream_end"; conversationId: string; streamId: string; average?: TokenRateDto }
   | {
       type: "handoff";
       conversationId: string;

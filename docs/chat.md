@@ -54,6 +54,14 @@ The web app shows the current action and elapsed time in the reply. Reopen the c
 catch up, even if you closed the tab while a tool was running. **Stop** interrupts the
 reply. Actions a tool already completed can still have taken effect.
 
+The **tok/s** meter beside the context ring shows how fast the current reply is being
+generated. A pulsing dot marks live output. The meter samples roughly the last second
+up to four times per second, including streamed thinking and tool preparation. It reads
+zero while a tool runs or after a second without output. A **~** marks an estimate
+based on streamed characters. When the reply finishes, the meter switches to the
+reply average. Tap it to see which reading is on screen. Engines that send the entire
+reply in one block have no live rate.
+
 Each reply starts with one collapsed summary of the work, including counts for running
 and failed calls. Tap it to see the list, then tap a row for the tool's name, status and
 available details. Tap the summary again to hide the entire list. New calls respect your

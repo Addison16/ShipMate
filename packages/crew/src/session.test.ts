@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { browserClick, browserSnapshot } from "@shipmate/core";
+import { browserClick, browserEvaluate, browserSnapshot } from "@shipmate/core";
 import { describe, expect, it } from "vitest";
 import { MemoryStore } from "./memory.js";
 import { CrewRegistry } from "./registry.js";
@@ -30,9 +30,9 @@ async function setup() {
 // Exercise real Pi registration, nested tool calls and approval hooks without a browser download.
 const browserServer = `
 let longPage = false;
-const tools = ["browser_snapshot", "browser_click"].map(name => ({
+const tools = ["browser_snapshot", "browser_click", "browser_evaluate"].map(name => ({
   name, annotations: { readOnlyHint: name === "browser_snapshot" },
-  inputSchema: { type: "object", properties: { target: { type: "string" }, element: { type: "string" } } }
+  inputSchema: { type: "object", properties: { target: { type: "string" }, element: { type: "string" }, function: {type: "string"} } }
 }));
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
   const { id, method, params } = JSON.parse(line);
@@ -44,6 +44,11 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   if (method === "tools/call") {
     const ref = params.arguments.target;
     const answer = (text, isError = false) => send({ content: [{ type: "text", text }], isError });
+    if (params.name === "browser_evaluate") {
+      if (params.arguments.function.includes("getCamera()"))
+        return answer("### Error\\nbrowserBackend.callTool: TypeError: window.__nexusDebug.getCamera is not a function", true);
+      return answer("undefined");
+    }
     if (params.name === "browser_snapshot") {
       const padding = longPage ? '- generic "Other controls"\\n'.repeat(300) : '';
       return answer('### Snapshot\\n' + padding + '- button "Compute Cluster upgrade" [ref=e9]\\n' + padding);
@@ -55,15 +60,17 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   }
 });`;
 
-describe("browser click recovery", () => {
-  async function clicks(targets: string[], denySnapshot = false) {
+describe("browser recovery", () => {
+  async function browserCalls(targets: (string | { function: string })[], denySnapshot = false) {
     const { root, runtime, faux, captain } = await setup();
     if (denySnapshot) captain.manifest.approval = { "never-for": [browserSnapshot] };
     const calls: string[] = [];
     faux.setResponses([
       ...targets.map((target) =>
         fauxAssistantMessage([
-          fauxToolCall(browserClick, { target, element: "Compute Cluster upgrade button" }),
+          typeof target === "string"
+            ? fauxToolCall(browserClick, { target, element: "Compute Cluster upgrade button" })
+            : fauxToolCall(browserEvaluate, target),
         ]),
       ),
       fauxAssistantMessage("Done"),
@@ -97,7 +104,7 @@ describe("browser click recovery", () => {
   }
 
   it("includes a new view in the failure and lets the model explicitly choose the next target", async () => {
-    const { calls, results } = await clicks(["e231", "e9"]);
+    const { calls, results } = await browserCalls(["e231", "e9"]);
     expect(calls).toEqual([
       `${browserClick}:auto`,
       `${browserSnapshot}:auto`,
@@ -111,7 +118,7 @@ describe("browser click recovery", () => {
   });
 
   it("honors a forbidden snapshot and never repeats a failed click", async () => {
-    const { calls, results } = await clicks(["e231"], true);
+    const { calls, results } = await browserCalls(["e231"], true);
     expect(calls).toEqual([`${browserClick}:auto`, `${browserSnapshot}:blocked`]);
     expect(results[0]?.isError).toBe(true);
     expect(results[0]?.content[0]).toMatchObject({
@@ -121,7 +128,7 @@ describe("browser click recovery", () => {
   });
 
   it("leaves timeouts alone and limits refreshes to two distinct missing refs per reply", async () => {
-    const { calls, results } = await clicks(["e8", "e231", "e231", "f1e4", "e5"]);
+    const { calls, results } = await browserCalls(["e8", "e231", "e231", "f1e4", "e5"]);
     expect(calls.filter((c) => c.startsWith(browserClick))).toHaveLength(5);
     expect(calls.filter((c) => c.startsWith(browserSnapshot))).toHaveLength(2);
     expect(results.map((r) => r.content.length)).toEqual([1, 2, 1, 2, 1]);
@@ -129,6 +136,78 @@ describe("browser click recovery", () => {
     expect(preview).toMatchObject({ text: expect.stringContaining("Partial snapshot") });
     expect(preview).toMatchObject({ text: expect.stringContaining("[ref=e9]") });
     expect(results.every((r) => r.isError)).toBe(true);
+  });
+
+  it("warns about partial execution without retrying an evaluation or concealing its error", async () => {
+    const { calls, results } = await browserCalls([
+      { function: "() => { window.scrollBy(0, 10); return window.__nexusDebug.getCamera(); }" },
+      { function: "() => typeof window.__nexusDebug?.getCamera" },
+    ]);
+    expect(calls).toEqual([`${browserEvaluate}:auto`, `${browserEvaluate}:auto`]);
+    expect(results.map((r) => r.isError)).toEqual([true, false]);
+    expect(results[0]?.content[0]).toMatchObject({
+      text: expect.stringContaining("Do not replay"),
+    });
+    expect(results[0]?.content[1]).toMatchObject({
+      text: expect.stringContaining("getCamera is not a function"),
+    });
+    expect(results[1]?.content).toEqual([{ type: "text", text: "undefined" }]);
+  });
+});
+
+describe("shell search recovery", () => {
+  it("keeps Bash errors intact and shows a working pattern without replaying any command", async () => {
+    const { root, runtime, faux, captain } = await setup();
+    writeFileSync(
+      join(captain.dir, "vendor.js"),
+      `export {a} from 'a';import {b} from"b";import('c');`,
+    );
+    const broken = String.raw`grep -oE 'from["'"' ]|import\(' vendor.js | head || true; tail -c 300 vendor.js`;
+    const search = String.raw`grep -oE "from[[:space:]]*['\"]|import[(]" -- `;
+    const commands = [
+      broken,
+      `${search}vendor.js`,
+      "PATH=/nonexistent rg -n import vendor.js",
+      "grep -F nonmatching vendor.js",
+    ];
+    const seen: unknown[] = [];
+    faux.setResponses([
+      ...commands.map((command) => fauxAssistantMessage([fauxToolCall("bash", { command })])),
+      fauxAssistantMessage("Done"),
+    ]);
+    const s = await createCrewSession({
+      crew: captain,
+      agentDir: root,
+      modelRuntime: runtime,
+      inMemory: true,
+      approvals: () => ({
+        request: async () => "allow",
+        remember: async () => {},
+        audit: ({ input }) => seen.push(input.command),
+      }),
+    });
+    try {
+      await s.prompt("Inspect import statements.");
+      const results = s.session.messages.filter((m) => m.role === "toolResult");
+      expect(seen).toEqual(commands);
+      expect(results.map((r) => r.isError)).toEqual([true, false, true, true]);
+      expect(results[0]?.content).toMatchObject([
+        { text: expect.stringContaining(`${search}FILE`) },
+        { text: expect.stringMatching(/unexpected EOF[\s\S]*exited with code 2/) },
+      ]);
+      expect(results[1]?.content).toMatchObject([
+        { text: expect.stringContaining("from '\nfrom\"\nimport(") },
+      ]);
+      expect(results[2]?.content).toMatchObject([
+        { text: expect.stringContaining("grep -rnE") },
+        { text: expect.stringMatching(/rg:[\s\S]*exited with code 127/) },
+      ]);
+      expect(results[3]?.content).toMatchObject([
+        { text: expect.stringContaining("exited with code 1") },
+      ]);
+    } finally {
+      s.dispose();
+    }
   });
 });
 

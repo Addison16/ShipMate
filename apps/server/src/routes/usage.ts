@@ -1,4 +1,4 @@
-import { MAX_BACKUP_MODELS, ModelRef, type SettingsDto } from "@shipmate/core";
+import { LOCAL_LOOKUP_MODES, MAX_BACKUP_MODELS, ModelRef, type SettingsDto } from "@shipmate/core";
 import { CAPTAIN_SLUG } from "@shipmate/crew";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -66,6 +66,7 @@ export async function settingsDto(s: Services): Promise<SettingsDto> {
     mcpEnabled: s.mcp.isEnabled,
     visionModel: settings.visionModel,
     localReasoning: settings.localReasoning,
+    localLookupMode: settings.localLookupMode,
     localReviewer: settings.localReviewer,
     localSimpleModel: settings.localSimpleModel,
     localComplexModel: settings.localComplexModel,
@@ -95,6 +96,7 @@ export async function settingsRoutes(app: FastifyInstance, s: Services) {
           .optional(),
         backupModels: z.array(ModelRef).max(MAX_BACKUP_MODELS).optional(),
         localReasoning: z.enum(["off", "auto", "thorough"]).optional(),
+        localLookupMode: z.enum(LOCAL_LOOKUP_MODES).optional(),
         localReviewer: z.string().trim().max(512).optional(),
         localSimpleModel: z.string().trim().max(512).optional(),
         localComplexModel: z.string().trim().max(512).optional(),

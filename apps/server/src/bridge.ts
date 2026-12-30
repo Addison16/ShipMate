@@ -3158,6 +3158,7 @@ export class Bridge {
         await this.#checkCap(user, slug);
       };
       local = new LocalTurn(options.request, effort, {
+        lookupMode: settings.localLookupMode,
         appSurface: !!app,
         checkApps: async (text, apps, original) => {
           stream.checkedText = text.trim();
@@ -3257,7 +3258,7 @@ export class Bridge {
       }
       // Nested calls (such as a fresh browser snapshot) have no separate result message.
       if (local && event.type === "tool_execution_end" && event.parentToolCallId)
-        local.tools.result(event.toolCallId, event.isError);
+        local.tools.result(event.toolCallId, event.isError, event.result?.content);
       if (local && event.type === "message_end" && event.message.role === "toolResult") {
         local.evidence.add(event.message);
         if (
@@ -3268,13 +3269,7 @@ export class Bridge {
           )
         )
           local.tools.offerBrowser();
-        local.tools.result(
-          event.message.toolCallId,
-          event.message.isError,
-          event.message.isError
-            ? event.message.content.find((c) => c.type === "text")?.text.slice(0, 2048)
-            : undefined,
-        );
+        local.tools.result(event.message.toolCallId, event.message.isError, event.message.content);
         local.work.observe(event.message.toolName, event.message.isError);
       }
       const assistantEnd = event.type === "message_end" && event.message.role === "assistant";
@@ -3589,9 +3584,11 @@ export class Bridge {
       }
       if (local && !final && !run.aborted && (local.tools.limited || local.tools.stopped)) {
         local.unresolved = true;
-        final = local.tools.limited
-          ? "I reached the tool limit before I could confirm the result. Send “Continue” to check the current state and finish any remaining work."
-          : "This model does not support tools. I couldn't verify the result.";
+        final = local.tools.loopDetected
+          ? "I stopped because repeated tool calls made no progress. I couldn't confirm the result."
+          : local.tools.limited
+            ? "I reached the tool limit before I could confirm the result. Send “Continue” to check the current state and finish any remaining work."
+            : "This model does not support tools. I couldn't verify the result.";
         stream.text += final;
         this.emit(user.id, {
           type: "delta",

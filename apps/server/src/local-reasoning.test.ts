@@ -6,6 +6,7 @@ import {
   fauxThinking,
   fauxToolCall,
   fauxAssistantMessage as reply,
+  type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { usageEvents, users } from "@shipmate/db";
@@ -269,7 +270,57 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     }
   });
 
-  it("keeps both edits available to Pi after 32 lookups and verifies the saved files", async () => {
+  it("defaults to Extended, persists owner choices and rejects unknown lookup modes", async () => {
+    const mode = async () => (await api("GET", "/api/settings")).json().localLookupMode;
+    expect(await mode()).toBe("extended");
+    try {
+      for (const localLookupMode of ["standard", "developer", "unlimited", "extended"]) {
+        expect((await settings({ localLookupMode })).json().localLookupMode).toBe(localLookupMode);
+        await settings({ localReasoning: "auto" });
+        expect(await mode()).toBe(localLookupMode);
+      }
+      expect((await settings({ localLookupMode: "invalid" })).statusCode).toBe(400);
+      expect(await mode()).toBe("extended");
+      await t.app.services.settings.setJson("localLookupMode", "invalid");
+      expect(await mode()).toBe("extended");
+    } finally {
+      await settings({ localLookupMode: "extended" });
+    }
+  });
+
+  it("ends a loop of identical successful Pi calls in Unlimited and resets on the next reply", async () => {
+    const id = await create();
+    const prompts: string[] = [];
+    const visible: string[][] = [];
+    try {
+      await settings({ localLookupMode: "unlimited" });
+      const capture = ({ messages }: TranscriptContext) => {
+        prompts.push(JSON.stringify(messages.findLast((m) => m.role === "user")));
+        visible.push(
+          messages.flatMap((m) =>
+            m.role === "system" ? (m.toolsAdded?.map((t) => t.name) ?? []) : [],
+          ),
+        );
+        return reply("The Captain is on the crew.");
+      };
+      t.faux.setResponses([
+        ...Array.from({ length: 7 }, () => reply(fauxToolCall("list_crew", {}))),
+        capture,
+        reply("YES"),
+        capture,
+      ]);
+      await send(id, "List the crew.");
+      await send(id, "Who is on the crew?");
+      expect(prompts[0]).toContain("Repeated calls made no progress");
+      expect(visible[0]).not.toContain("list_crew");
+      expect(prompts[1]).not.toContain("no progress");
+      expect(visible[1]).toContain("list_crew");
+    } finally {
+      await settings({ localLookupMode: "extended" });
+    }
+  });
+
+  it("applies Standard through Pi and verifies both files edited after 32 lookups", async () => {
     const id = await create();
     const dir = t.app.services.crew.folder("captain").dir;
     const source = "camera.js";
@@ -299,9 +350,14 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
       },
       reply("YES"),
     ]);
-    expect(await send(id, "Edit the JavaScript file and its asset version.")).toBe(
-      "Updated both files.",
-    );
+    try {
+      await settings({ localLookupMode: "standard" });
+      expect(await send(id, "Edit the JavaScript file and its asset version.")).toBe(
+        "Updated both files.",
+      );
+    } finally {
+      await settings({ localLookupMode: "extended" });
+    }
     expect(request).toContain("8 finishing calls left");
     expect(request).toContain('"name":"edit"');
     expect(verification).toContain("camera.js?v=7");

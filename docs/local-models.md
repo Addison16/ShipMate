@@ -97,17 +97,39 @@ BAS, VAV and VFD. Naming a field in the question takes priority.
 Private chats, groups and file uploads skip this hint. A separate reviewer
 does not receive the extra profile hint. The answer itself can reveal the topic.
 
-Auto reviews a turn after a failed tool call or three results, even if it started as
-a simple question. Shipmate blocks identical failed calls and limits repeated reads.
-After three blocked calls or 32 lookups, general research ends. During coding work,
-Shipmate warns the agent as it approaches either limit and reserves up to eight
-calls for pending edits and verification. A saved change allows checks with the
+### Lookup limits and loop detection
+
+The owner can change **Settings → General → Lookup limit per local reply** for
+everyone on the instance. The choice applies to the next reply with local reasoning
+set to **Auto** or **Thorough** on the built-in Pi engine. New and upgraded
+installations start on **Extended** until the owner chooses another mode.
+
+| Mode | Lookups per reply |
+|---|---:|
+| Standard | 32 |
+| Extended (default) | 128 |
+| Developer | 512 |
+| Unlimited | No fixed limit |
+
+File reads, searches, document lookups and local preview retries count toward the
+limit. Edits and shell commands do not use lookups. **Stop** is always available.
+
+All four modes check for loops. Shipmate compares each successful tool request
+and result with the last 12 successes. That catches an agent alternating between
+the same two checks. A new request that succeeds or a new result from the same
+command resets the streak. Shipmate still blocks identical failed calls and
+limits repeated reads of the same file. Three blocks without progress or six
+calls in a row that fail, get blocked or repeat earlier results end general lookups.
+
+During coding work, Shipmate warns the agent as it approaches a limit and reserves
+up to eight calls for pending edits and verification. A saved change allows checks with the
 available shell or browser tools and delivery through an available `publish_app`.
 During those eight calls the agent can reread files it just changed. Failed calls
 also use the allowance. Steering and saving changes do not refill it.
 
 The usual folder restrictions, approvals and duplicate checks still apply.
-Shipmate never retries a write or command automatically. Extra planning and review
+Shipmate never retries a write or command automatically. Auto reviews a turn after
+a failed tool call or three results, even if it started as a simple question. Extra planning and review
 calls run sequentially, each with a 60-second timeout, and count toward usage.
 On the built-in Pi engine, the bundled Playwright browser can go up to three
 minutes without reporting progress. If a check times out, inspect the current

@@ -1,6 +1,6 @@
 import type { Api, AssistantMessage, Context, ImageContent, Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { appBuildRequest, type LocalReasoning } from "@shipmate/core";
+import { appBuildRequest, type LocalLookupMode, type LocalReasoning } from "@shipmate/core";
 import type { DocumentResult } from "@shipmate/crew";
 import type { LocalCapabilities } from "@shipmate/providers";
 import { z } from "zod";
@@ -193,6 +193,7 @@ function passContent(input: PassInput, room: number, budget: number, review: boo
 }
 
 interface PassHost {
+  lookupMode?: LocalLookupMode;
   appSurface?: boolean;
   checkApps?: (text: string, apps: ReplyApp[], original: ReplyApp[]) => Promise<string | undefined>;
   prior?: LocalCase | undefined;
@@ -245,7 +246,12 @@ export class LocalTurn {
     this.research = researchFor(this.subject);
     if (this.research && host.prior?.restricted) this.research.restricted = true;
     this.work = new WorkPlan(request, host.prior?.open);
-    this.tools = new LocalTools(request, !!this.research, host.capabilities?.tools !== false);
+    this.tools = new LocalTools(
+      request,
+      !!this.research,
+      host.capabilities?.tools !== false,
+      host.lookupMode,
+    );
     if (host.prior?.browser) this.tools.offerBrowser();
     this.historyLimit = Math.min(3000, Math.max(320, Math.floor(host.model.contextWindow / 8)));
   }

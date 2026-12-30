@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { normalize } from "node:path";
+import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import {
   appBuildRequest,
   browserClick,
@@ -6,13 +8,17 @@ import {
   browserNavigate,
   browserRequest,
   browserSnapshot,
+  DEFAULT_LOCAL_LOOKUP_MODE,
+  LOCAL_LOOKUP_LIMITS,
+  type LocalLookupMode,
 } from "@shipmate/core";
 import { browserRequestTimeout, failureReason, navigationConnectionError } from "./summarize.js";
 
 const browserWait = "mcp__browser__browser_wait_for";
 const browser = [browserNavigate, browserSnapshot, browserWait, browserClick];
-const MAX_LOOKUPS = 32;
 const MAX_BLOCKS = 3;
+const MAX_NO_PROGRESS = 6;
+const RECENT_RESULTS = 12;
 const FINISH_CALLS = 8;
 const verification = new Set([
   "bash",
@@ -127,9 +133,25 @@ function previewOrigin(input: unknown) {
 
 interface PendingCall {
   name: string;
+  action: string;
   key: string;
+  finishing: boolean;
   changes?: string;
   preview?: string;
+}
+
+type Output = ToolResultMessage["content"] | string;
+
+/** Compare the whole result, including images, without keeping a copy of tool output. */
+function observation(action: string, output: Output) {
+  const hash = createHash("sha256").update(action);
+  if (typeof output === "string") hash.update(output);
+  else
+    for (const part of output) {
+      const value = part.type === "text" ? part.text : part.data;
+      hash.update(`${part.type}:${value.length}:`).update(value);
+    }
+  return hash.digest("base64url");
 }
 
 /** At most two identical reads of an unchanged file, one if the first failed. Never replay
@@ -143,7 +165,11 @@ export class LocalTools {
   private readonly disconnected = new Map<string, { failures: number; revision: number }>();
   private previewRevision = 0;
   private readonly selected: Set<string>;
-  private stalls = 0;
+  private readonly lookupLimit: number | null;
+  private readonly recent: string[] = [];
+  private readonly repeated = new Set<string>();
+  private blocks = 0;
+  private noProgress = 0;
   private reads = 0;
   private fileWork = false;
   private finishRemaining = FINISH_CALLS;
@@ -153,7 +179,9 @@ export class LocalTools {
     request: string,
     research: boolean,
     private readonly supported = true,
+    mode: LocalLookupMode = DEFAULT_LOCAL_LOOKUP_MODE,
   ) {
+    this.lookupLimit = LOCAL_LOOKUP_LIMITS[mode];
     this.selected = toolsFor(request, research);
   }
   /** A correction may call for different tools. Retain the turn's limits and failure history. */
@@ -166,8 +194,11 @@ export class LocalTools {
   offerBrowser() {
     for (const name of browser) this.selected.add(name);
   }
+  get loopDetected() {
+    return this.blocks >= MAX_BLOCKS || this.noProgress >= MAX_NO_PROGRESS;
+  }
   get limited() {
-    return this.stalls >= MAX_BLOCKS || this.reads >= MAX_LOOKUPS;
+    return this.loopDetected || (this.lookupLimit !== null && this.reads >= this.lookupLimit);
   }
   private get coding() {
     return this.selected.has("edit") || (this.expanded && this.fileWork);
@@ -175,19 +206,22 @@ export class LocalTools {
   get stopped() {
     return (
       !this.supported ||
-      (this.limited && (!this.coding || this.finishRemaining === 0 || this.stalls > MAX_BLOCKS))
+      (this.limited && (!this.coding || this.finishRemaining === 0 || this.blocks > MAX_BLOCKS))
     );
   }
   get budgetHint() {
     if (!this.supported) return "";
+    const reason = this.loopDetected ? "Repeated calls made no progress. " : "";
     if (this.stopped)
-      return "Stop using tools. Report which changes and checks actually completed.";
+      return `${reason}Stop using tools. Report which changes and checks actually completed.`;
     if (this.limited)
-      return `Lookups ended. ${this.finishRemaining} finishing call${this.finishRemaining === 1 ? "" : "s"} left. Finish requested edits and verify saved changes. Only reread files changed during these calls. Report unfinished steps. Do not repeat failed actions.`;
-    if (this.coding && this.stalls === MAX_BLOCKS - 1)
+      return `${reason}Lookups ended. ${this.finishRemaining} finishing call${this.finishRemaining === 1 ? "" : "s"} left. Finish requested edits and verify saved changes. Only reread files changed during these calls. Report unfinished steps. Do not repeat failed actions.`;
+    if (this.blocks === MAX_BLOCKS - 1)
       return "One more blocked call will end lookups. Reuse available results and finish any requested edits.";
-    if (this.coding && this.reads >= MAX_LOOKUPS - 4) {
-      const left = MAX_LOOKUPS - this.reads;
+    if (this.noProgress >= MAX_NO_PROGRESS - 2)
+      return "Recent calls made no progress. Change approach, finish pending edits or report what is missing.";
+    if (this.coding && this.lookupLimit !== null && this.reads >= this.lookupLimit - 4) {
+      const left = this.lookupLimit - this.reads;
       return `${left} lookup${left === 1 ? "" : "s"} left. Avoid repeated calls. Save pending edits now and verify the result.`;
     }
     return "";
@@ -214,7 +248,8 @@ export class LocalTools {
     return this.expanded || this.selected.has(name);
   }
   private block(reason: string, terminate = false) {
-    this.stalls++;
+    this.blocks++;
+    this.noProgress++;
     this.recovery = reason;
     return { block: true as const, reason, terminate };
   }
@@ -222,7 +257,8 @@ export class LocalTools {
     const path = typeof input.path === "string" && input.path ? normalize(input.path) : undefined;
     if (this.stopped)
       return this.block("No more tool calls this turn. Report what could not be confirmed.", true);
-    if (this.limited) {
+    const finishing = this.limited;
+    if (finishing) {
       // Charge at dispatch, including denials and parallel requests. Neither an edit
       // nor a steering message replenishes this turn's allowance.
       const allowed =
@@ -245,7 +281,15 @@ export class LocalTools {
     // A successful write or edit makes an earlier read stale. Keep the global budget,
     // prior failures on other files, and approval checks for each subsequent call.
     const revision = name === "read" && path ? (this.revisions.get(path) ?? 0) : 0;
-    const key = name + JSON.stringify([revision, args]);
+    const action = createHash("sha256")
+      .update(JSON.stringify([name, args]))
+      .digest("base64url");
+    const key = `${action}:${revision}`;
+    if (this.loopDetected && this.repeated.has(action))
+      return this.block(
+        "Repeated call blocked. This action returned the same result without progress.",
+        true,
+      );
     const attempts = this.seen.get(key) ?? 0;
     const preview = name === browserNavigate ? previewOrigin(input.url) : undefined;
     const retry = preview ? this.disconnected.get(preview) : undefined;
@@ -280,16 +324,43 @@ export class LocalTools {
     if (read) this.seen.set(key, attempts + 1);
     this.pending.set(id, {
       name,
+      action,
       key,
+      finishing,
       ...(preview ? { preview } : {}),
       ...(path && (name === "write" || name === "edit") ? { changes: path } : {}),
     });
   }
-  result(id: string, failed: boolean, errorText?: string) {
+  /** A new observation breaks a streak, including a changed result from the same command.
+   * A revision permits a fresh read, but rewriting identical data cannot disguise a loop.
+   * Once finishing starts, even a late parallel result cannot reopen general lookups. */
+  private observe(action: string, failed: boolean, output: Output) {
+    if (this.limited) return;
+    if (failed) {
+      this.noProgress++;
+      return;
+    }
+    const result = observation(action, output);
+    if (this.recent.includes(result)) {
+      this.noProgress++;
+      this.repeated.add(action);
+    } else {
+      this.blocks = 0;
+      this.noProgress = 0;
+      this.repeated.clear();
+    }
+    this.recent.push(result);
+    if (this.recent.length > RECENT_RESULTS) this.recent.shift();
+  }
+  result(id: string, failed: boolean, output: Output = "") {
     const call = this.pending.get(id);
     if (!call) return;
     this.pending.delete(id);
+    this.observe(call.action, failed, output);
     if (failed) {
+      const errorText = (
+        typeof output === "string" ? output : output.find((c) => c.type === "text")?.text
+      )?.slice(0, 2048);
       if (call.preview && errorText && navigationConnectionError(errorText)) {
         const failures = (this.disconnected.get(call.preview)?.failures ?? 0) + 1;
         this.disconnected.set(call.preview, { failures, revision: this.previewRevision });
@@ -314,7 +385,10 @@ export class LocalTools {
       if (call.changes || call.name === "bash" || call.name === browserWait) this.previewRevision++;
       if (call.changes) {
         this.revisions.set(call.changes, (this.revisions.get(call.changes) ?? 0) + 1);
-        if (this.limited) this.finalFiles.add(call.changes);
+        if (call.finishing) {
+          this.finalFiles.add(call.changes);
+          this.repeated.clear();
+        }
       }
       this.recovery = "";
     }

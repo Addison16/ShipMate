@@ -5,6 +5,7 @@
  * All JSON. Timestamps are ISO strings. Auth is a `shipmate_session` http-only cookie set by
  * `/api/setup` and `/api/auth/login`. Errors are `{ error: string }` with a 4xx/5xx status.
  */
+import type { LocalLookupMode } from "./local-lookups.js";
 import type { CaptainVoice, OnboardingDto } from "./onboarding.js";
 import type { PetDto } from "./pets.js";
 import type { GitHubWatchEvent } from "./routine.js";
@@ -828,6 +829,8 @@ export interface SettingsDto {
   visionModel: string;
   /** Extra planning and review for chats on the owner's model servers. */
   localReasoning: LocalReasoning;
+  /** Lookup allowance per local reply. Loop detection applies to all modes. */
+  localLookupMode: LocalLookupMode;
   /** Optional provider/model for evidence checks. Empty uses the answering model. */
   localReviewer: string;
   localSimpleModel: string;
@@ -841,7 +844,8 @@ export interface SettingsDto {
 /**
  * GET /api/settings → SettingsDto.
  * PUT /api/settings (owner) Partial<captainName, defaultModel, backupModels, visionModel,
- *   localReasoning, localReviewer, localSimpleModel, localComplexModel, learnSolutions, tasksAtOnce, appSizeMb>
+ *   localReasoning, localLookupMode, localReviewer, localSimpleModel, localComplexModel,
+ *   learnSolutions, tasksAtOnce, appSizeMb>
  *   → SettingsDto
  */
 

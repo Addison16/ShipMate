@@ -62,6 +62,8 @@ describe("searchDestinations", () => {
     expect(ids(searchDestinations(all, "api key"))[0]).toBe("providers");
     expect(ids(searchDestinations(all, "dark"))[0]).toBe("appearance");
     expect(ids(searchDestinations(all, "github"))[0]).toBe("shipyard");
+    expect(ids(searchDestinations(all, "loop detection"))[0]).toBe("general");
+    expect(ids(searchDestinations(all, "tool call limit"))[0]).toBe("general");
   });
 
   it("exposes server management only to the owner in quick jump and navigation", () => {

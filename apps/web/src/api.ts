@@ -330,6 +330,7 @@ export const api = {
         | "defaultModel"
         | "backupModels"
         | "localReasoning"
+        | "localLookupMode"
         | "localReviewer"
         | "localSimpleModel"
         | "localComplexModel"

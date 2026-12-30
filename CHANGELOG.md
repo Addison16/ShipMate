@@ -6,7 +6,7 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
-- Local coding agents can finish edits and verify saved files after reaching the lookup limit. ShipMate gives long Playwright checks up to three minutes without progress and guides agents through timeouts without replaying actions.
+- Choose Standard (32), Extended (128, default), Developer (512) or Unlimited under **Settings → General** for local lookups per reply. All four modes detect repeated failures and unchanged results. Local coding agents can finish edits and verify saved files after reaching a limit. Playwright checks can go up to three minutes without reporting progress.
 
 - Local agents can reopen a preview after a temporary connection failure. The Docker image now includes PyYAML and makes validation tools available to both agent accounts. [Release notes for v0.6.29](docs/releases/v0.6.29.md)
 

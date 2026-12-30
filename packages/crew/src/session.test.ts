@@ -354,6 +354,40 @@ describe("createCrewSession", () => {
     }
   });
 
+  it("delivers steering during a text-only response before closing the OpenCode run", async () => {
+    const { root, runtime, faux, captain } = await setup();
+    const s = await createCrewSession({
+      crew: captain,
+      agentDir: root,
+      modelRuntime: runtime,
+      inMemory: true,
+    });
+    const order: string[] = [];
+    let second = "";
+    s.subscribe((event) => {
+      if (event.type === "agent_end") order.push("ended");
+    });
+    faux.setResponses([
+      async () => {
+        await s.session.steer("Use Denver instead.");
+        return fauxAssistantMessage("Seattle");
+      },
+      (context) => {
+        order.push("corrected");
+        second = JSON.stringify(context.messages.filter((m) => m.role === "user"));
+        return fauxAssistantMessage("Denver");
+      },
+    ]);
+    try {
+      await s.prompt("Which city?");
+      expect(second.split("Use Denver instead.")).toHaveLength(2);
+      expect(order).toEqual(["corrected", "ended"]);
+      expect(s.session.getSteeringMessages()).toEqual([]);
+    } finally {
+      s.dispose();
+    }
+  });
+
   it("persists to a session file and reopens it", async () => {
     const { root, runtime, faux, captain } = await setup();
     faux.setResponses([fauxAssistantMessage("first"), fauxAssistantMessage("second")]);

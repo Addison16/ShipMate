@@ -394,16 +394,26 @@ export class OpenCodeAgent extends Agent {
         },
       });
       const provider = Provider.make({ id: "shipmate", apis: { language: api } });
-      const user = this.state.messages.findLast((m) => m.role === "user");
-      const events = ai.loop({
-        model: provider().model(this.state.model.id),
-        prompt: user ? contentText(user.content) : "",
-        tools,
-      });
-      // Consuming the stream drives OpenCode dispatch. Shipmate receives the original
-      // provider deltas above, including thinking and argument deltas, exactly once.
-      for await (const event of events) {
-        if (event.type === "finish" && step) await this.#finish(step, added, signal);
+      // OpenCode continues automatically after tools. A text-only answer ends its stream,
+      // so consume any queued input here before signaling agent_end to Shipmate.
+      while (!signal.aborted) {
+        const user = this.state.messages.findLast((m) => m.role === "user");
+        const events = ai.loop({
+          model: provider().model(this.state.model.id),
+          prompt: user ? contentText(user.content) : "",
+          tools,
+        });
+        let next: AgentTurnContext | undefined;
+        for await (const event of events) {
+          if (event.type === "finish" && step) {
+            next = await this.#finish(step, added, signal);
+            step = undefined;
+          }
+        }
+        if (next?.message.stopReason !== "stop" || !this.hasQueuedMessages() || signal.aborted)
+          break;
+        const update = await this.prepareNextTurnWithContext?.(next, signal);
+        await this.#begin([...(update?.messages ?? []), ...this.#drain(true)], added);
       }
     } catch (error) {
       const model = this.state.model;

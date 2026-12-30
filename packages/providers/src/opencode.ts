@@ -26,6 +26,7 @@ function userPart(part: TextContent | ImageContent) {
 function toMessages(context: TranscriptContext, vision: boolean) {
   const messages: Message[] = [];
   const pending = new Set<string>();
+  const attachments: ImageContent[] = [];
   for (const m of context.messages) {
     switch (m.role) {
       case "user":
@@ -68,7 +69,12 @@ function toMessages(context: TranscriptContext, vision: boolean) {
             resultType: "text",
           }),
         );
-        if (vision && images.length) messages.push(Message.user(images.map(userPart)));
+        // A user message between tool results breaks the batch on strict Chat Completions servers.
+        if (vision) attachments.push(...images);
+        if (!pending.size && attachments.length) {
+          messages.push(Message.user(attachments.map(userPart)));
+          attachments.length = 0;
+        }
         break;
       }
     }

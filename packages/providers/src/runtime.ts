@@ -1,5 +1,6 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { SELF_HOSTED_KINDS } from "./kinds.js";
+import { openCodeStream } from "./opencode.js";
 
 /** A configured provider with its key already decrypted from the vault. */
 export interface ProviderRecord {
@@ -37,7 +38,7 @@ export function localVision(
  */
 export const DEFAULT_LOCAL_CONTEXT = 32768;
 
-/** The context size pi is told a self-hosted model has: the owner's, the server's, or the default. */
+/** The context size OpenCode is told a self-hosted model has: the owner's, the server's, or the default. */
 export function localContextWindow(
   record: Pick<ProviderRecord, "contextWindow" | "modelContexts">,
   model: string,
@@ -46,7 +47,7 @@ export function localContextWindow(
 }
 
 /**
- * With no owner override, let Pi request all remaining space. Pi subtracts the
+ * With no owner override, request all remaining space. The adapter subtracts the
  * prompt, tool schemas and its safety margin on each call. Never send Infinity
  * or a server-specific sentinel through the OpenAI-compatible API.
  */
@@ -112,7 +113,8 @@ export class ProviderBinder {
           name: r.label,
           baseUrl: normalizeBaseUrl(r.baseUrl ?? defaultBaseUrl(r.kind)),
           api: "openai-completions",
-          // Ollama ignores the key; a dummy one marks the provider as configured for pi.
+          streamSimple: openCodeStream,
+          // Ollama ignores the key; a dummy one marks the provider as configured in the registry.
           apiKey: r.apiKey || "none",
           models: r.models.map((id) => {
             const contextWindow = localContextWindow(r, id);

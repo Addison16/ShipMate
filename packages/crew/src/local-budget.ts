@@ -16,7 +16,7 @@ import { appBuildRequest, browserNavigate, browserRequest, browserSnapshot } fro
 
 type Messages = ContextWithSystemEvent["messages"];
 
-/** Pi's static list advertises hidden tools like bash and omits direct MCP tools.
+/** A static list advertises hidden tools like bash and omits direct MCP tools.
  * Use only names from the final request. Never grow the prompt after budgeting. */
 export function describeLocalTools(messages: Messages): Messages {
   const names = getCurrentTools(messages).map((t) => t.name);

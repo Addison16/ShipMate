@@ -54,7 +54,7 @@ Select a default model in **Settings → General**. Pick one with tool support i
 the Assistant to search, read files, update lists, or hand off work.
 
 **Check permissions before adding integrations.** The Assistant starts with
-[Full access](docs/agents.md#full-access) on the Shipmate and Claude Code engines. It can
+[Full access](docs/agents.md#full-access) on the OpenCode and Claude Code engines. It can
 run its own tools without asking first. Turn that off in the Assistant's **Settings**
 to choose its tools and approvals individually.
 
@@ -159,7 +159,7 @@ The server applies migrations on startup. See [.env.example](.env.example) for o
 Run `pnpm check` and `pnpm typecheck` before contributing. Server integration tests **wipe**
 `TEST_DATABASE_URL`, so only use a disposable database for them.
 
-Built on the [Pi agent harness](https://pi.dev). See the [architecture and build plan](docs/BUILD_PLAN.md).
+[OpenCode](https://github.com/anomalyco/opencode) runs the default agent loop inside Shipmate. See [models and engines](docs/models-and-engines.md).
 
 ## License
 

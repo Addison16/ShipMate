@@ -148,7 +148,7 @@ describe("local effort", () => {
 
 const db = TEST_DATABASE_URL;
 
-describe.skipIf(!db)("local reasoning through Pi", () => {
+describe.skipIf(!db)("local reasoning through OpenCode", () => {
   let t: Awaited<ReturnType<typeof testApp>>;
   let owner: UserRow;
   let cookie = "";
@@ -288,7 +288,7 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     }
   });
 
-  it("ends a loop of identical successful Pi calls in Unlimited and resets on the next reply", async () => {
+  it("ends a loop of identical successful OpenCode calls in Unlimited and resets on the next reply", async () => {
     const id = await create();
     const prompts: string[] = [];
     const visible: string[][] = [];
@@ -320,7 +320,7 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     }
   });
 
-  it("applies Standard through Pi and verifies both files edited after 32 lookups", async () => {
+  it("applies Standard through OpenCode and verifies both files edited after 32 lookups", async () => {
     const id = await create();
     const dir = t.app.services.crew.folder("captain").dir;
     const source = "camera.js";

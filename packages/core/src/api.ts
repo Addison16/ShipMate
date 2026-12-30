@@ -355,10 +355,10 @@ export interface CrewDto {
   model: string;
   captain: boolean;
   /**
-   * What runs it: Shipmate's own harness (pi), or the official Claude Code, Codex, Cursor or
+   * What runs it: OpenCode with Shipmate providers, or the official Claude Code, Codex, Cursor or
    * Gemini CLI.
    */
-  backend: "pi" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
+  backend: "opencode" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
   visibility: "shared" | "private";
   status: CrewStatus;
   tools: string[];
@@ -733,7 +733,7 @@ export interface UsageResponse {
 // ---------- context and limits ----------
 
 /** The engine that ran a chat's last reply. */
-export type MeterEngine = "pi" | "claude-code" | "codex" | "cursor" | "gemini";
+export type MeterEngine = "opencode" | "claude-code" | "codex" | "cursor" | "gemini";
 
 /**
  * How full a chat's context is, after its last reply. `tokens` and `window` are null when the
@@ -747,7 +747,7 @@ export interface ChatContextDto {
   tokens: number | null;
   window: number | null;
   at: string;
-  /** How fast the last reply was written, when the engine counts its tokens (pi only for now). */
+  /** How fast the last reply was written, when the engine counts its tokens (OpenCode only for now). */
   speed?: ReplySpeedDto | null;
 }
 
@@ -2097,7 +2097,7 @@ export interface CrewImportPreviewDto {
   model: string;
   /** The bundle asked for a model this instance cannot use, so the default replaces it. */
   modelReplaced: string | null;
-  backend: "pi" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
+  backend: "opencode" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
   tools: string[];
   mcp: Array<{ id: string; known: boolean; installed: boolean }>;
   skills: Array<{ name: string; description: string }>;

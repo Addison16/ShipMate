@@ -190,7 +190,7 @@ export function CrewModelSelect({
       const res = await api.updateCrew(crew.slug, {
         manifestYaml: withBackend(
           withModel(crew.manifestYaml, next),
-          cli ? "claude-code-cli" : "pi",
+          cli ? "claude-code-cli" : "opencode",
         ),
       });
       onSaved(res.crew);
@@ -214,9 +214,9 @@ export function CrewModelSelect({
         hint={t(
           running === "claude-code-cli"
             ? "Runs on your Claude subscription through Claude Code."
-            : running !== "pi"
+            : running !== "opencode"
               ? `Runs on ${engineName(running)}. Not available in Shipyard projects.`
-              : "Crew default follows the model picked in Settings → General. Pick a provider and model to give this crew member its own.",
+              : "Runs on OpenCode. Crew default follows the model picked in Settings → General. Pick a provider and model to give this crew member its own.",
         )}
       />
       <ErrorText>{error}</ErrorText>

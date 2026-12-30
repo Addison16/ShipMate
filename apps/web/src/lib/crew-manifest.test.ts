@@ -34,7 +34,7 @@ describe("readManifestForm", () => {
   it("fills in defaults", () => {
     const f = form("name: A\nrole: r\nmodel: faux/m\n");
     expect(f).toMatchObject({
-      backend: "pi",
+      backend: "opencode",
       cliPermissionMode: "dontAsk",
       tools: [],
       approval: "ask",
@@ -158,34 +158,34 @@ describe("helper agents and engine", () => {
   });
 
   it("switches engines without leaving a model the engine cannot run", () => {
-    const pi = form("name: A\nrole: r\nmodel: faux/m\n");
-    expect(switchEngine(pi, "pi")).toEqual({});
-    expect(switchEngine(pi, "claude-code-cli")).toEqual({ backend: "claude-code-cli" });
+    const opencode = form("name: A\nrole: r\nmodel: faux/m\n");
+    expect(switchEngine(opencode, "opencode")).toEqual({});
+    expect(switchEngine(opencode, "claude-code-cli")).toEqual({ backend: "claude-code-cli" });
     const cli = form("name: A\nrole: r\nmodel: claude-code/opus\nbackend: claude-code-cli\n");
-    expect(switchEngine(cli, "pi")).toEqual({ backend: "pi", model: "default" });
+    expect(switchEngine(cli, "opencode")).toEqual({ backend: "opencode", model: "default" });
     const cliOnDefault = form("name: A\nrole: r\nmodel: default\nbackend: claude-code-cli\n");
-    expect(switchEngine(cliOnDefault, "pi")).toEqual({ backend: "pi" });
+    expect(switchEngine(cliOnDefault, "opencode")).toEqual({ backend: "opencode" });
   });
 
   it("moves to and from Codex, and picks the engine from the model", () => {
-    const pi = form("name: A\nrole: r\nmodel: default\n");
-    expect(switchEngine(pi, "codex-cli")).toEqual({ backend: "codex-cli" });
+    const opencode = form("name: A\nrole: r\nmodel: default\n");
+    expect(switchEngine(opencode, "codex-cli")).toEqual({ backend: "codex-cli" });
     const codex = form("name: A\nrole: r\nmodel: codex/gpt-6.1-sol\nbackend: codex-cli\n");
     expect(codex.codexSandbox).toBe("read-only");
-    expect(switchEngine(codex, "pi")).toEqual({ backend: "pi", model: "default" });
+    expect(switchEngine(codex, "opencode")).toEqual({ backend: "opencode", model: "default" });
     expect(engineFor("codex/gpt-6.1-sol")).toBe("codex-cli");
     expect(engineFor("claude-code/opus")).toBe("claude-code-cli");
-    expect(engineFor("chatgpt/gpt-6.1-sol")).toBe("pi");
+    expect(engineFor("chatgpt/gpt-6.1-sol")).toBe("opencode");
   });
 
   it("runs crew on the crew default's CLI when the default is a subscription model", () => {
-    const onDefault = { backend: "pi" as const, model: "default" };
+    const onDefault = { backend: "opencode" as const, model: "default" };
     expect(effectiveEngine(onDefault, "claude-code/sonnet")).toBe("claude-code-cli");
     expect(effectiveEngine(onDefault, "codex/gpt-6.1-sol")).toBe("codex-cli");
-    expect(effectiveEngine(onDefault, "chatgpt/gpt-6.1-sol")).toBe("pi");
+    expect(effectiveEngine(onDefault, "chatgpt/gpt-6.1-sol")).toBe("opencode");
     expect(
-      effectiveEngine({ backend: "pi", model: "chatgpt/gpt-6.1-sol" }, "claude-code/sonnet"),
-    ).toBe("pi");
+      effectiveEngine({ backend: "opencode", model: "chatgpt/gpt-6.1-sol" }, "claude-code/sonnet"),
+    ).toBe("opencode");
     expect(engineName("claude-code-cli")).toBe("Claude Code");
   });
 
@@ -197,12 +197,12 @@ describe("helper agents and engine", () => {
   });
 
   it("moves to and from Cursor, and writes its mode into crew.yaml", () => {
-    const pi = form("name: A\nrole: r\nmodel: default\n");
-    expect(switchEngine(pi, "cursor-cli")).toEqual({ backend: "cursor-cli" });
+    const opencode = form("name: A\nrole: r\nmodel: default\n");
+    expect(switchEngine(opencode, "cursor-cli")).toEqual({ backend: "cursor-cli" });
     const yaml = "name: A\nrole: r\nmodel: cursor/composer-2.5\nbackend: cursor-cli\n";
     const cursor = form(yaml);
     expect(cursor.cursorMode).toBe("read-only");
-    expect(switchEngine(cursor, "pi")).toEqual({ backend: "pi", model: "default" });
+    expect(switchEngine(cursor, "opencode")).toEqual({ backend: "opencode", model: "default" });
     expect(switchEngine(cursor, "codex-cli")).toEqual({ backend: "codex-cli" });
     expect(engineFor("cursor/composer-2.5")).toBe("cursor-cli");
     const out = applyManifestForm(yaml, { ...cursor, cursorMode: "edit" });
@@ -211,15 +211,15 @@ describe("helper agents and engine", () => {
   });
 
   it("moves to and from Gemini CLI, and writes its mode into crew.yaml", () => {
-    const pi = form("name: A\nrole: r\nmodel: default\n");
-    expect(switchEngine(pi, "gemini-cli")).toEqual({ backend: "gemini-cli" });
+    const opencode = form("name: A\nrole: r\nmodel: default\n");
+    expect(switchEngine(opencode, "gemini-cli")).toEqual({ backend: "gemini-cli" });
     const yaml = "name: A\nrole: r\nmodel: gemini-cli/flash\nbackend: gemini-cli\n";
     const gemini = form(yaml);
     expect(gemini.geminiMode).toBe("read-only");
-    expect(switchEngine(gemini, "pi")).toEqual({ backend: "pi", model: "default" });
+    expect(switchEngine(gemini, "opencode")).toEqual({ backend: "opencode", model: "default" });
     expect(engineFor("gemini-cli/flash")).toBe("gemini-cli");
-    // pi's own Google provider stays on pi.
-    expect(engineFor("google/gemini-2.5-flash")).toBe("pi");
+    // opencode's own Google provider stays on opencode.
+    expect(engineFor("google/gemini-2.5-flash")).toBe("opencode");
     const out = applyManifestForm(yaml, { ...gemini, geminiMode: "anything" });
     expect(out).toContain("gemini:\n  mode: anything");
     expect(form(out).geminiMode).toBe("anything");

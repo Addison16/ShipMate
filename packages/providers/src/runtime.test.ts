@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { ProviderBinder, piProviderId, probeModels, probeServer } from "./runtime.js";
@@ -33,7 +34,72 @@ describe("ProviderBinder", () => {
     expect(rt.getModel("ollama", "qwen3:32b")).toBeUndefined();
   });
 
-  it("tells pi each local model's context size: the owner's, the server's, or 32K", async () => {
+  it("sends all tool results before screenshot attachments in a single batch", async () => {
+    const rt = await runtime();
+    await new ProviderBinder(rt).sync([
+      {
+        id: "local",
+        kind: "openai-compatible",
+        label: "Local",
+        enabled: true,
+        baseUrl: "http://localhost:8000/v1",
+        apiKey: null,
+        models: ["vision"],
+        vision: true,
+      },
+    ]);
+    const model = rt.getModel("local", "vision");
+    if (!model) throw new Error("missing model");
+    const image = { type: "image" as const, mimeType: "image/png", data: "AQID" };
+    let sent: { role: string; tool_call_id?: string; content: unknown }[] = [];
+    const response = await rt.completeSimple(
+      model,
+      {
+        messages: [
+          { role: "user", content: "Check the page", timestamp: 1 },
+          fauxAssistantMessage([
+            fauxToolCall("screenshot", {}, { id: "shot" }),
+            fauxToolCall("read", {}, { id: "read" }),
+          ]),
+          {
+            role: "toolResult",
+            toolCallId: "shot",
+            toolName: "screenshot",
+            content: [image],
+            isError: false,
+            timestamp: 2,
+          },
+          {
+            role: "toolResult",
+            toolCallId: "read",
+            toolName: "read",
+            content: [{ type: "text", text: "Page loaded" }],
+            isError: false,
+            timestamp: 3,
+          },
+        ],
+      },
+      {
+        fetch: async (_, init) => {
+          sent = JSON.parse(String(init?.body)).messages;
+          const chunk = {
+            choices: [
+              { index: 0, delta: { role: "assistant", content: "Done" }, finish_reason: "stop" },
+            ],
+          };
+          return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+            headers: { "content-type": "text/event-stream" },
+          });
+        },
+      },
+    );
+    expect(response.stopReason).toBe("stop");
+    expect(sent.slice(-4).map((m) => m.role)).toEqual(["assistant", "tool", "tool", "user"]);
+    expect(sent.slice(-3, -1).map((m) => m.tool_call_id)).toEqual(["shot", "read"]);
+    expect(JSON.stringify(sent.at(-1)?.content)).toContain("data:image/png;base64,AQID");
+  });
+
+  it("tells OpenCode each local model's context size: the owner's, the server's, or 32K", async () => {
     const rt = await runtime();
     const binder = new ProviderBinder(rt);
     const local = {

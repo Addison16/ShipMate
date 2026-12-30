@@ -32,7 +32,7 @@ and skips the web in private and group chats or when you specify **offline** or 
 With missing or inaccessible references, the notes flag the gaps and the agent is asked to
 clarify important unknowns. The app itself still runs offline.
 
-On Shipmate's built-in engine, a successful read can add one short, metered call to the answering
+On OpenCode, a successful read can add one short, metered call to the answering
 model to connect evidence with design decisions and tests. CLI engines and local models with
 reasoning **Off** use excerpts and built-in checks directly. Source matches can be incomplete.
 Check important assumptions and calculations against the original references.
@@ -180,7 +180,7 @@ A failed check leaves the previous version alone.
 - Asked for its own page (for example "so I can add it to my home screen"), the agent publishes
   with `link`, and the app's link is made as soon as you see the reply: **Its own page** under
   the app has Copy link and Open. It is the same link as **Share** makes.
-- Works on every engine, as long as the agent may write files. Shipmate's own engine and Claude
+- Works on every engine, as long as the agent may write files. OpenCode and Claude
   Code can; Codex only when its crew settings let it change files (it is read-only by default).
 
 ## What apps can do

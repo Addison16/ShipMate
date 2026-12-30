@@ -35,7 +35,7 @@ screen below a divider.
 - To change the current reply, choose **Steer** on your draft or a queued text message. For example,
   “Use the second quote instead” reaches the agent before its next model call. A tool that's
   already running can finish first. Steer keeps the same conversation and permissions.
-- Steer is available to the person who started a live Shipmate (Pi) reply. Use Queue for
+- Steer is available to the person who started a live OpenCode reply. Use Queue for
   attachments, slash commands and engines without live steering.
 - Replies show tables, checklists, colored code and links. Every message and every code block
   has **Copy**.

@@ -233,7 +233,7 @@ const forChat = <T extends { name: string }>(conv: { privateChat: boolean }, too
   conv.privateChat ? tools.filter((t) => !MEMORY_WRITES.has(t.name)) : tools;
 
 /**
- * Remove the session files pi kept for a deleted chat. Values that are not files (the session
+ * Remove the session files Shipmate kept for a deleted chat. Values that are not files (the session
  * ids of the CLI engines, which keep their own records) are left alone.
  */
 async function removeSessionRecords(files: Iterable<string>): Promise<void> {
@@ -327,7 +327,7 @@ export const MAX_UNPROMPTED_TASKS = 8;
 export const MAX_HELPERS_PER_TURN = 8;
 
 /**
- * What a pi session is for besides a crew member's own turn: answering a crew member's
+ * What an OpenCode session is for besides a crew member's own turn: answering a crew member's
  * `ask_captain`, or one helper agent's task (the id keeps side-by-side helpers apart).
  */
 type SessionMode = { consultFor: { slug: string; name: string } } | { helper: string };
@@ -369,7 +369,7 @@ interface TurnOptions extends RunTurnOptions {
   backup?: { model: string; takeover?: string };
 }
 
-/** Live state of one conversation: a pi session per crew member taking part. */
+/** Live state of one conversation: an OpenCode session per crew member taking part. */
 interface Run {
   sessions: Map<string, CrewSession>;
   /** Per crew slug, the context of the turn in progress. */
@@ -378,7 +378,7 @@ interface Run {
   /** A session being opened ahead of the first message (see warm); turns wait for it. */
   warming?: Promise<void> | undefined;
   aborted: boolean;
-  /** Present only during a person's active Pi reply. Never point at a cached or helper session. */
+  /** Present only during a person's active OpenCode reply. Never point at a cached or helper session. */
   steering?: {
     userId: string;
     role: UserRow["role"];
@@ -387,7 +387,7 @@ interface Run {
     queue: (text: string) => Promise<void>;
     saving?: Promise<MessageDto>;
   };
-  /** Side calls run outside Pi's normal session abort controller. */
+  /** Side calls run outside the normal session abort controller. */
   assistance?: AbortController;
   /** Usage rows being written; a turn is not over until they are stored. */
   writes: Set<Promise<void>>;
@@ -404,7 +404,7 @@ interface Run {
 
 /**
  * The Bridge: conversations between people and the crew. Each message from a person runs the
- * Captain (or, in a direct chat, one crew member) as a pi session; the Captain's `delegate`
+ * Captain (or, in a direct chat, one crew member) as an OpenCode session; the Captain's `delegate`
  * tool runs other crew members in the same conversation. Every event streams to the person's
  * open sockets, every reply is stored, and every model call is metered to that person.
  */
@@ -1385,7 +1385,7 @@ export class Bridge {
       onCrewDefault(this.deps.crew.folder(slug), settings.defaultModel),
     );
     // The CLI engines start a process per turn; there is nothing to open ahead.
-    if (folder.manifest.backend !== "pi") return;
+    if (folder.manifest.backend !== "opencode") return;
     // A missing model is explained in the chat, which belongs to the turn.
     if ((await this.#model(folder)).missing) return;
     const crewRow = await this.deps.crew.row(slug);
@@ -1765,7 +1765,7 @@ export class Bridge {
 
   /**
    * Run one prompt with a crew member in an existing conversation, without a person's message
-   * (watch runs). Returns the final reply and the pi session file.
+   * (watch runs). Returns the final reply and the session file.
    */
   async runTurn(
     user: UserRow,
@@ -1841,13 +1841,13 @@ export class Bridge {
       crewDefault: await this.deps.settings.backupModels(),
       defaultModel: settings.defaultModel,
     });
-    // A backup on pi must be set up (a Providers page model); one on a CLI says itself if not.
+    // A backup on OpenCode must be set up (a Providers page model); one on a CLI says itself if not.
     const available = await this.deps.providers.available();
     for (let i = chain.length - 1; i > 0; i--) {
       const ref = chain[i] as string;
       const r = splitModelRef(ref);
       if (
-        backendForModel(ref) === "pi" &&
+        backendForModel(ref) === "opencode" &&
         !available.some((m) => m.provider === r?.provider && m.id === r?.id)
       ) {
         chain.splice(i, 1);
@@ -2129,14 +2129,14 @@ export class Bridge {
         if (clean.model !== undefined) {
           await this.#checkModel(clean.model);
           const provider = splitModelRef(clean.model)?.provider;
-          // A Claude Code, Codex, Cursor or Gemini CLI model only runs on its own engine; any other model on pi.
+          // A Claude Code, Codex, Cursor or Gemini CLI model only runs on its own engine; any other model on OpenCode.
           if (!clean.backend && provider === "claude-code") clean.backend = "claude-code-cli";
           if (!clean.backend && provider === CODEX_PROVIDER) clean.backend = "codex-cli";
           if (!clean.backend && provider === CURSOR_PROVIDER) clean.backend = "cursor-cli";
           if (!clean.backend && provider === GEMINI_PROVIDER) clean.backend = "gemini-cli";
           if (
             !clean.backend &&
-            now.backend !== "pi" &&
+            now.backend !== "opencode" &&
             provider &&
             provider !== "claude-code" &&
             provider !== CODEX_PROVIDER &&
@@ -2144,7 +2144,7 @@ export class Bridge {
             provider !== GEMINI_PROVIDER &&
             !(provider === "anthropic" && now.backend === "claude-code-cli")
           ) {
-            clean.backend = "pi";
+            clean.backend = "opencode";
           }
         }
         if (cli || (clean.model !== undefined && now.cli?.model)) {
@@ -2832,7 +2832,7 @@ export class Bridge {
         prompt = `${prompt}\n\n(${user.displayName} attached photos you cannot see: ${(options.imageNames ?? []).join(", ")}.)`;
       }
       const isCaptain = folder.manifest.captain && conv.kind === "bridge" && !options.consultFor;
-      // A consult is a one-off answer without tools, like the pi Captain's consult session.
+      // A consult is a one-off answer without tools, like the OpenCode Captain's consult session.
       const allowed = new Set(folder.manifest.allow);
       // The crew member's installed MCP servers run inside Claude Code, behind the same
       // approvals. Codex, Cursor and Gemini have no hook to ask Shipmate first, so they get only
@@ -3106,7 +3106,7 @@ export class Bridge {
           : effortFor(settings.localReasoning, options.request, options.prior)
         : "direct";
     const learn = eligible && !options.attached && personal && settings.learnSolutions;
-    // Automatic reads and writes go through the same tool policy and audit log as Pi.
+    // Automatic reads and writes go through the same tool policy and audit log as OpenCode.
     const allowed = async (toolName: string, input: Record<string, unknown>) =>
       !run.aborted &&
       session.session.getActiveToolNames().includes(toolName) &&
@@ -3230,7 +3230,7 @@ export class Bridge {
         (event.type === "message_update" || event.type === "message_end") &&
         event.message.role === "assistant"
       ) {
-        // Pi keeps the requested ID in model. Only a different response model identifies
+        // The provider adapter keeps the requested ID in model. Only a different response model identifies
         // the upstream model behind a router. Never infer it from the answer text.
         const resolved =
           active.provider === "openrouter" && reportedModel(event.message.responseModel, active.id);
@@ -3277,7 +3277,7 @@ export class Bridge {
       if (event.type === "turn_start" || (event.type === "message_end" && !assistantEnd)) {
         requestedAt = now;
       }
-      // Reviewed answers are finalized by the Pi extension before message_end. Do
+      // Reviewed answers are finalized by the review hook before message_end. Do
       // not briefly show a rejected draft or store it alongside its replacement.
       if (local?.needsReview()) {
         if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta")
@@ -3436,7 +3436,7 @@ export class Bridge {
           slug,
           streamId: () => (stream.closed ? undefined : stream.id),
           queue: async (text) => {
-            // Pi consumes steering before the next model call, including after tool work.
+            // OpenCode consumes steering before the next model call, including after tool work.
             if ((await session.session.steer(text)) !== "queued") {
               throw new HttpError(
                 409,
@@ -3611,7 +3611,7 @@ export class Bridge {
       cut = run.aborted || options.consultFor ? undefined : this.#cutOff(session);
       const failure = lastError(session);
       if (failure && !run.aborted) {
-        // pi has already retried temporary failures (see MODEL_RETRY in @shipmate/crew).
+        // The session has already retried temporary failures (see MODEL_RETRY in @shipmate/crew).
         throw toModelError(
           new Error(failure),
           serviceName((session.session.model ?? own).provider),
@@ -3660,7 +3660,7 @@ export class Bridge {
         if (used || replySpeed) {
           this.#meter(user, conv, {
             crew: { slug, name: crew.name },
-            engine: "pi",
+            engine: "opencode",
             model: `${m.provider}/${m.id}`,
             tokens: used?.tokens ?? null,
             window: used?.contextWindow || null,
@@ -4090,7 +4090,7 @@ export class Bridge {
       agentDir: this.deps.agentDir,
       modelRuntime: this.deps.providers.runtime,
       model,
-      // A cached Pi session can switch from a cloud model to a local backup. Install the
+      // A cached OpenCode session can switch from a cloud model to a local backup. Install the
       // hooks up front and let #turnOn enable them only for the model answering this turn.
       assistedTurns: !mode,
       isSelfHosted: (provider) => this.deps.providers.isSelfHosted(provider),
@@ -4161,7 +4161,7 @@ export class Bridge {
           : []),
         ...(workspace ? [workspace.prompt] : []),
         ...(!mode && context.servers ? [HOST_NOTE] : []),
-        ...(files ? [this.#fullAccessNote("pi")] : []),
+        ...(files ? [this.#fullAccessNote("opencode")] : []),
         ...(importRecap ? [importRecap] : []),
         ...(APP_SURFACES.has(conv.surface) && !helperId ? [APPS_NOTE] : []),
         ...(conv.privateChat ? [PRIVATE_CHAT_NOTE] : []),
@@ -4525,9 +4525,9 @@ export class Bridge {
   }
 
   /** What a full-access coordinator is told about its access. */
-  #fullAccessNote(engine: "pi" | "claude-code"): string {
+  #fullAccessNote(engine: "opencode" | "claude-code"): string {
     const root = this.deps.crew.registry.root;
-    const bash = engine === "pi" ? "`bash`" : `\`mcp__${CLI_MCP_SERVER}__bash\``;
+    const bash = engine === "opencode" ? "`bash`" : `\`mcp__${CLI_MCP_SERVER}__bash\``;
     return [
       "## Your access",
       "",
@@ -4605,7 +4605,7 @@ export class Bridge {
       this.deps.settings.get(),
       this.#roster(user),
     ]);
-    // The Claude subscription is not a pi provider; list its models once something uses it.
+    // The Claude subscription is not an API provider; list its models once something uses it.
     const refs = [
       settings.defaultModel,
       ...crew.map((c) => this.#effectiveModel(c.slug, settings.defaultModel)),
@@ -4875,7 +4875,7 @@ function textOf(message: AssistantMessage): string {
     .trim();
 }
 
-/** Where a run keeps a crew member's pi session for `mode` (see SessionMode). */
+/** Where a run keeps a crew member's session for `mode` (see SessionMode). */
 function sessionKey(slug: string, mode: SessionMode | undefined): string {
   if (!mode) return slug;
   // A consult is the Captain's second session in the run, so it never collides with the main
@@ -4954,7 +4954,7 @@ function toMessageDto(
 
 const usd = (dollars: number) => `$${dollars.toFixed(2)}`;
 
-/** pi's own estimate of the session's context use; undefined when it cannot say. */
+/** Shipmate's estimate of the session's context use; undefined when it cannot say. */
 function contextUsage(session: {
   getContextUsage?: () => { tokens: number | null; contextWindow: number } | undefined;
 }): { tokens: number | null; contextWindow: number } | undefined {

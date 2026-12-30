@@ -200,7 +200,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
 
   const crewList = crew.data ?? [];
   // A Captain on Claude Code, Codex, Cursor or Gemini CLI answers without a provider.
-  const captainOnCli = crewList.some((m) => m.captain && m.backend !== "pi");
+  const captainOnCli = crewList.some((m) => m.captain && m.backend !== "opencode");
   const noModels = models.data !== null && !models.data.some((m) => m.available) && !captainOnCli;
   const current =
     conversations.data?.find((c) => c.id === conversationId) ??

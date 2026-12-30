@@ -657,7 +657,7 @@ function ModelStep({ nav }: { nav: StepNav }) {
       const yaml = withModel(withBackend(skipper.manifestYaml, "claude-code-cli"), claudeModel);
       if (yaml !== skipper.manifestYaml) await api.updateCrew(CAPTAIN, { manifestYaml: yaml });
     } else if (isCli) {
-      const yaml = withModel(withBackend(skipper.manifestYaml, "pi"), CREW_DEFAULT);
+      const yaml = withModel(withBackend(skipper.manifestYaml, "opencode"), CREW_DEFAULT);
       await api.updateCrew(CAPTAIN, { manifestYaml: yaml });
     }
     if (available.length === 0) {
@@ -1200,7 +1200,7 @@ function CrewStep({ nav }: { nav: StepNav }) {
   const [pending, setPending] = useState<InstallStartersResponse | null>(null);
 
   // A Captain on the Claude subscription (picked on the model step) brings its crew along. The
-  // roster shows only once every switch is saved, so leaving early never strands one on pi.
+  // roster shows only once every switch is saved, so leaving early never strands one on OpenCode.
   async function installed(r: InstallStartersResponse) {
     setSwitching(true);
     setPending(r);

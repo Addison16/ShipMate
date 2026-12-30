@@ -65,7 +65,7 @@ existing ones on their first start after updating). That means:
   files, memories, chats or project checkouts. Outside the Docker image (no limited user) each command
   still asks first. In a project, commands run in the project's sandbox as before.
 
-This applies on the Shipmate and Claude Code engines. Codex, Cursor and Gemini CLI keep their own
+This applies on the OpenCode and Claude Code engines. Codex, Cursor and Gemini CLI keep their own
 "What it may do" setting.
 
 The trade-off: the Assistant acts without asking for anything that only touches its own work

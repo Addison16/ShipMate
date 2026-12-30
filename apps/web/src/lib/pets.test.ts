@@ -10,7 +10,7 @@ function member(slug: string, pet: PetDto | null, captain = false): CrewDto {
     role: "role",
     model: "default",
     captain,
-    backend: "pi",
+    backend: "opencode",
     visibility: "shared",
     status: "active",
     tools: [],

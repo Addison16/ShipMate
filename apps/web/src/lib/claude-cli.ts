@@ -5,10 +5,15 @@ export const claudeCliApi = {
   status: () => request<{ claudeCli: ClaudeCliStatusDto }>("GET", "/api/claude-cli"),
 };
 
-export type CrewBackendName = "pi" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
+export type CrewBackendName =
+  | "opencode"
+  | "claude-code-cli"
+  | "codex-cli"
+  | "cursor-cli"
+  | "gemini-cli";
 
 export const BACKEND_LABEL: Record<CrewBackendName, string> = {
-  pi: "Shipmate (pi) with the instance's providers",
+  opencode: "OpenCode with the instance's providers",
   "claude-code-cli": "Claude subscription (Claude Code CLI)",
   "codex-cli": "ChatGPT plan (Codex CLI)",
   "cursor-cli": "Cursor plan (Cursor CLI)",
@@ -17,12 +22,12 @@ export const BACKEND_LABEL: Record<CrewBackendName, string> = {
 
 const BACKEND_LINE = /^backend:[ \t]*["']?([A-Za-z0-9-]+)["']?[ \t]*(#.*)?$/m;
 
-/** The `backend` of a crew.yaml (pi when absent). */
+/** The `backend` of a crew.yaml (OpenCode when absent). */
 export function readBackend(yaml: string): CrewBackendName {
   const b = BACKEND_LINE.exec(yaml)?.[1];
   return b === "claude-code-cli" || b === "codex-cli" || b === "cursor-cli" || b === "gemini-cli"
     ? b
-    : "pi";
+    : "opencode";
 }
 
 /** crew.yaml with its top-level `backend` set, other lines untouched. */

@@ -189,9 +189,9 @@ const until = async (check: () => Promise<boolean> | boolean, ms = 8000) => {
 };
 
 describe("claude-code-cli backend: manifest and runner", () => {
-  it("keeps existing manifests valid and defaults to pi", () => {
+  it("keeps existing manifests valid and defaults to OpenCode", () => {
     const m = CrewManifest.parse({ name: "A", role: "b", model: "faux/m" });
-    expect(m.backend).toBe("pi");
+    expect(m.backend).toBe("opencode");
     expect(m.cli).toBeUndefined();
     const c = CrewManifest.parse({
       name: "A",
@@ -218,7 +218,7 @@ describe("claude-code-cli backend: manifest and runner", () => {
   });
 
   it("runs crew on the crew default where the default does", () => {
-    const folder = (model: string, backend?: "pi" | "claude-code-cli") =>
+    const folder = (model: string, backend?: "opencode" | "claude-code-cli") =>
       ({
         slug: "galley",
         dir: "/tmp/galley",
@@ -228,7 +228,7 @@ describe("claude-code-cli backend: manifest and runner", () => {
     const moved = onCrewDefault(folder("default"), "claude-code/sonnet").manifest;
     expect(moved).toMatchObject({ backend: "claude-code-cli", model: "claude-code/sonnet" });
     // A provider default leaves them on pi; a crew member with its own model is left alone.
-    expect(onCrewDefault(folder("default"), "openai/gpt-5.5").manifest.backend).toBe("pi");
+    expect(onCrewDefault(folder("default"), "openai/gpt-5.5").manifest.backend).toBe("opencode");
     const own = folder("openai/gpt-5.5");
     expect(onCrewDefault(own, "claude-code/sonnet")).toBe(own);
     // A CLI crew member on the default takes a Claude default's model.

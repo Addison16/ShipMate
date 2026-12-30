@@ -233,7 +233,7 @@ export class CrewService {
     const changed: string[] = [];
     for (const folder of this.registry.list()) {
       const m = folder.manifest;
-      if (m.backend !== "pi" || m.model === DEFAULT_MODEL) continue;
+      if (m.backend !== "opencode" || m.model === DEFAULT_MODEL) continue;
       await this.#mirror(
         this.#validated(() => this.registry.patchManifest(folder.slug, { model: DEFAULT_MODEL })),
       );

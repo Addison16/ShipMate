@@ -166,7 +166,7 @@ describe.skipIf(!db)("context and limit meters", () => {
       else await new Promise((r) => setTimeout(r, 20));
     }
     ws.terminate();
-    expect(live).toMatchObject({ engine: "pi", model: "faux/m" });
+    expect(live).toMatchObject({ engine: "opencode", model: "faux/m" });
     expect(live?.window).toBeGreaterThan(0);
     expect(live?.tokens).toBeGreaterThan(0);
     for (let i = 0; i < 100; i++) {
@@ -192,7 +192,10 @@ describe.skipIf(!db)("context and limit meters", () => {
         providers: t.app.services.providers,
         file: join(dir, "limits.json"),
       });
-    expect(await fresh().context(conv.id)).toMatchObject({ engine: "pi", tokens: live?.tokens });
+    expect(await fresh().context(conv.id)).toMatchObject({
+      engine: "opencode",
+      tokens: live?.tokens,
+    });
 
     expect((await api("POST", `/api/conversations/${conv.id}/reset`)).statusCode).toBe(200);
     expect((await api("GET", `/api/conversations/${conv.id}/context`)).json().context).toBeNull();

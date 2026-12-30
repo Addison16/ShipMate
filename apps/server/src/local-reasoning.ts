@@ -217,7 +217,7 @@ interface PassHost {
   reviewer: () => Promise<Model<Api> | undefined>;
 }
 
-/** One short-lived, strictly serial plan → normal Pi turn → optional critique. */
+/** One short-lived, strictly serial plan → normal OpenCode turn → optional critique. */
 export class LocalTurn {
   readonly evidence = new TurnEvidence();
   topic: "HVAC" | undefined;
@@ -389,7 +389,7 @@ export class LocalTurn {
     return source || this.evidence.claimGap(answer, this.subject) || this.work.gap(answer);
   }
 
-  // Each pass gets its own single user message. Only the ordinary Pi turn has tools.
+  // Each pass gets its own single user message. Only the ordinary OpenCode turn has tools.
   async #pass<T>(
     phase: Phase,
     model: Model<Api>,
@@ -419,7 +419,7 @@ export class LocalTurn {
     if (remaining < (short ? Math.min(MIN_PASS_TOKENS, budget) : budget))
       return { issue: "Not enough context for the full input." };
     // Replacements can become the entire visible reply. Give them the same
-    // output ceiling as the main turn. Pi fits it to the remaining context.
+    // output ceiling as the main turn. OpenCode fits it to the remaining context.
     const maxTokens = short ? Math.min(budget, remaining) : model.maxTokens;
     const images =
       !planning && model === this.host.model && model.input.includes("image")
@@ -446,7 +446,7 @@ export class LocalTurn {
         ],
       };
       const options = { signal: passSignal, maxTokens, maxRetries: 0, temperature: 0.1 };
-      // Pi's simple adapter reserves another 4096 tokens, leaving one token on
+      // OpenCode's simple adapter reserves another 4096 tokens, leaving one token on
       // a 4K server. Only these tool-free, text-only local calls already have a
       // bounded output, a conservative byte allowance and a template margin.
       const boundedLocalText =
@@ -574,7 +574,7 @@ export class LocalTurn {
   ): Promise<string | undefined> {
     if (this.reviewed || !answer || this.host.signal.aborted) return;
     this.reviewed = true;
-    // Live Pi turns already skip these and surface Continue. Keep offline
+    // Live OpenCode turns already skip these and surface Continue. Keep offline
     // callers from sending partial text to a reviewer as a complete answer.
     if (stopReason !== "stop") {
       this.unresolved = true;

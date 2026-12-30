@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type Api,
+  fauxText,
   fauxThinking,
   fauxToolCall,
   fauxAssistantMessage as reply,
@@ -270,9 +271,9 @@ describe.skipIf(!db)("local reasoning through OpenCode", () => {
     }
   });
 
-  it("defaults to Extended, persists owner choices and rejects unknown lookup modes", async () => {
+  it("defaults to Standard, persists owner choices and rejects unknown lookup modes", async () => {
     const mode = async () => (await api("GET", "/api/settings")).json().localLookupMode;
-    expect(await mode()).toBe("extended");
+    expect(await mode()).toBe("standard");
     try {
       for (const localLookupMode of ["standard", "developer", "unlimited", "extended"]) {
         expect((await settings({ localLookupMode })).json().localLookupMode).toBe(localLookupMode);
@@ -282,10 +283,24 @@ describe.skipIf(!db)("local reasoning through OpenCode", () => {
       expect((await settings({ localLookupMode: "invalid" })).statusCode).toBe(400);
       expect(await mode()).toBe("extended");
       await t.app.services.settings.setJson("localLookupMode", "invalid");
-      expect(await mode()).toBe("extended");
+      expect(await mode()).toBe("standard");
     } finally {
-      await settings({ localLookupMode: "extended" });
+      await settings({ localLookupMode: "standard" });
     }
+  });
+
+  it("reports an unrecovered context refusal even after a progress message and tool expansion", async () => {
+    const id = await create();
+    t.faux.setResponses([
+      reply([fauxText("I’ll check the files."), fauxToolCall("expand_tools", {})]),
+      reply([], {
+        stopReason: "error",
+        errorMessage:
+          "request exceeds the context window: Send a smaller max_tokens (at most 8192 here)",
+      }),
+    ]);
+    expect(await send(id, "Read the file.")).toContain("server rejected the reply length");
+    expect(t.app.services.bridge.isBusy(id)).toBe(false);
   });
 
   it("ends a loop of identical successful OpenCode calls in Unlimited and resets on the next reply", async () => {
@@ -316,7 +331,7 @@ describe.skipIf(!db)("local reasoning through OpenCode", () => {
       expect(prompts[1]).not.toContain("no progress");
       expect(visible[1]).toContain("list_crew");
     } finally {
-      await settings({ localLookupMode: "extended" });
+      await settings({ localLookupMode: "standard" });
     }
   });
 
@@ -350,14 +365,9 @@ describe.skipIf(!db)("local reasoning through OpenCode", () => {
       },
       reply("YES"),
     ]);
-    try {
-      await settings({ localLookupMode: "standard" });
-      expect(await send(id, "Edit the JavaScript file and its asset version.")).toBe(
-        "Updated both files.",
-      );
-    } finally {
-      await settings({ localLookupMode: "extended" });
-    }
+    expect(await send(id, "Edit the JavaScript file and its asset version.")).toBe(
+      "Updated both files.",
+    );
     expect(request).toContain("8 finishing calls left");
     expect(request).toContain('"name":"edit"');
     expect(verification).toContain("camera.js?v=7");

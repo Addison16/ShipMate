@@ -1,6 +1,6 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { answerBy, TEST_DATABASE_URL, tasksSettled, testApp } from "./testing.js";
 
 const db = TEST_DATABASE_URL;
@@ -284,6 +284,52 @@ describe.skipIf(!db)("Shipmate server", () => {
     expect(kinds.find((k: { kind: string }) => k.kind === "claude-code-cli").auth).toBe("external");
     const cli = await api("POST", "/api/providers", { kind: "claude-code-cli" });
     expect(cli.statusCode).toBe(400);
+  });
+
+  it("keeps each model’s maximum on refresh and restores it after removing an owner cap", async () => {
+    let limit: number | undefined = 8192;
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({
+        data: [
+          {
+            id: "small",
+            context_length: 65536,
+            max_output_tokens: limit,
+            capabilities: ["completion", "tools"],
+          },
+          { id: "large", context_length: 131072, capabilities: ["completion", "tools"] },
+        ],
+      }),
+    );
+    const { providers } = t.app.services;
+    const info = await providers.create({
+      kind: "openai-compatible",
+      label: "LocalLimits",
+      baseUrl: "http://localhost:9876/v1",
+    });
+    try {
+      await providers.probe(info.id);
+      const saved = async () => (await providers.list()).find((p) => p.id === info.id);
+      expect(await saved()).toMatchObject({
+        maxOutput: null,
+        modelMaxOutputs: { small: 8192, large: 131072 },
+      });
+      const small = () => providers.runtime.getModel("locallimits", "small")?.maxTokens;
+      expect(small()).toBe(8192);
+      await providers.update(info.id, { maxOutput: 4096 });
+      expect(small()).toBe(4096);
+      limit = 16384;
+      await providers.refreshContexts(info.id);
+      expect(small()).toBe(4096);
+      await providers.update(info.id, { maxOutput: null });
+      expect(small()).toBe(16384);
+      limit = undefined;
+      await providers.refreshContexts(info.id);
+      expect(small()).toBe(65536);
+    } finally {
+      fetch.mockRestore();
+      await providers.remove(info.id);
+    }
   });
 
   it("stores app agents only for an owner's selected local model and preserves other limits", async () => {

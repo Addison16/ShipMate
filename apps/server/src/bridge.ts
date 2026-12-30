@@ -3217,6 +3217,7 @@ export class Bridge {
     // result message) to the end of the assistant's message.
     let requestedAt = performance.now();
     const speed = new ReplySpeed();
+    let lastReply: AssistantMessage | undefined;
     const waiting = () =>
       progress("waiting", active.provider === "openrouter" ? { requested: active.id } : undefined);
     const unsubscribe = session.subscribe((event) => {
@@ -3308,6 +3309,7 @@ export class Bridge {
         reviewAt !== undefined,
       );
       if (event.type === "message_end" && event.message.role === "assistant") {
+        lastReply = event.message;
         reviewAt = undefined;
         const t = textOf(event.message);
         if (t) final = t;
@@ -3606,17 +3608,13 @@ export class Bridge {
         local.work.steps.length
       )
         stream.localProgress = local.work.persist();
-      const full = contextFull(session);
-      if (full && !run.aborted) throw full;
-      cut = run.aborted || options.consultFor ? undefined : this.#cutOff(session);
-      const failure = lastError(session);
+      const failure = turnError(session, lastReply);
       if (failure && !run.aborted) {
         // The session has already retried temporary failures (see MODEL_RETRY in @shipmate/crew).
-        throw toModelError(
-          new Error(failure),
-          serviceName((session.session.model ?? own).provider),
-        );
+        throw toModelError(failure, serviceName((session.session.model ?? own).provider));
       }
+      if (!run.aborted && !options.consultFor && lastReply)
+        cut = cutOffNote(lastReply, active, this.deps.providers.isSelfHosted(active.provider));
       if (
         learn &&
         !steered &&
@@ -3688,15 +3686,6 @@ export class Bridge {
     // Below the reply, so the chat reads in order; Continue on it asks for the rest.
     if (cut) await this.#note(conv, cut.content, { cutOff: true, detail: cut.detail });
     return final;
-  }
-
-  /** The note for a reply that stopped at its length limit (see cutOffNote), if it did. */
-  #cutOff(session: CrewSession): { content: string; detail: string } | undefined {
-    const last = [...session.session.messages].reverse().find((m) => m.role === "assistant");
-    if (last?.role !== "assistant") return undefined;
-    const model = session.session.model ?? session.model;
-    const selfHosted = this.deps.providers.isSelfHosted(model.provider);
-    return cutOffNote(last, model, selfHosted);
   }
 
   /**
@@ -4195,8 +4184,10 @@ export class Bridge {
     const key = sessionKey(folder.slug, mode);
     const session = await this.#session(user, conv, run, folder, context, mode);
     let final = "";
+    let lastReply: AssistantMessage | undefined;
     const unsubscribe = session.subscribe((event) => {
       if (event.type !== "message_end" || event.message.role !== "assistant") return;
+      lastReply = event.message;
       this.#recordUsage(
         run,
         { userId: user.id, crewMemberId, conversationId: conv.id, routineId: usage.watchId },
@@ -4212,10 +4203,8 @@ export class Bridge {
     try {
       if (signal?.aborted) throw new Error("stopped");
       await session.prompt(task);
-      const full = contextFull(session);
-      if (full && !run.aborted) throw full;
-      const failure = lastError(session);
-      if (failure && !run.aborted) throw new Error(failure);
+      const failure = turnError(session, lastReply);
+      if (failure && !run.aborted) throw failure;
       return final;
     } finally {
       signal?.removeEventListener("abort", stop);
@@ -4883,19 +4872,14 @@ function sessionKey(slug: string, mode: SessionMode | undefined): string {
   return "consultFor" in mode ? `${slug}#consult` : `${slug}#helper:${mode.helper}`;
 }
 
-/** The turn ended blank because the chat outgrew the model's context (see contextFullError). */
-function contextFull(session: CrewSession): ModelError | undefined {
-  const last = [...session.session.messages].reverse().find((m) => m.role === "assistant");
-  if (last?.role !== "assistant") return undefined;
-  return contextFullError(last, session.session.model ?? session.model);
-}
-
-function lastError(session: CrewSession): string | undefined {
-  const last = [...session.session.messages].reverse().find((m) => m.role === "assistant");
-  if (last && last.role === "assistant" && last.stopReason === "error") {
-    return last.errorMessage || "the model returned an error";
-  }
-  return undefined;
+/** Recovery can remove a failed response from the saved history before it knows
+ * whether compaction is possible. A successful retry replaces the last event. */
+function turnError(session: CrewSession, last: AssistantMessage | undefined): Error | undefined {
+  if (!last) return;
+  const full = contextFullError(last, session.session.model ?? session.model);
+  if (full) return full;
+  if (last.stopReason === "error")
+    return new Error(last.errorMessage || "the model returned an error");
 }
 
 function toConversationDto(

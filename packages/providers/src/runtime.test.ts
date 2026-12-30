@@ -144,6 +144,33 @@ describe("ProviderBinder", () => {
     expect(rt.getModel("local", "strata")?.maxTokens).toBe(524288);
   });
 
+  it("uses each advertised output limit for both local provider types and honors lower owner limits", async () => {
+    const rt = await runtime();
+    const binder = new ProviderBinder(rt);
+    const local = {
+      id: "1",
+      label: "Local",
+      baseUrl: "http://localhost:8000/v1",
+      apiKey: null,
+      enabled: true,
+      models: ["a", "b", "c"],
+      modelContexts: { a: 1048576, b: 65536, c: 8192 },
+      modelOutputLimits: { a: 65536, c: 16384 },
+    };
+    const providers = [
+      { ...local, kind: "openai-compatible" },
+      { ...local, kind: "ollama", id: "2" },
+    ];
+    for (const maxOutput of [null, 16384, 131072]) {
+      await binder.sync(providers.map((p) => ({ ...p, maxOutput })));
+      for (const pid of ["local", "ollama"]) {
+        expect(rt.getModel(pid, "a")?.maxTokens).toBe(Math.min(maxOutput ?? Infinity, 65536));
+        expect(rt.getModel(pid, "b")?.maxTokens).toBe(Math.min(maxOutput ?? Infinity, 65536));
+        expect(rt.getModel(pid, "c")?.maxTokens).toBe(8192);
+      }
+    }
+  });
+
   it("sets runtime keys for API-key kinds", async () => {
     const rt = await runtime();
     const binder = new ProviderBinder(rt);
@@ -227,6 +254,25 @@ describe("probeServer", () => {
       models: ["llama", "lms", "vllm"],
       contexts: { llama: 65536, vllm: 524288, lms: 32768 },
       vision: {},
+    });
+  });
+
+  it("reads separate per-model output limits and ignores sampling defaults and invalid sizes", async () => {
+    const fake = server({
+      "http://x/v1/models": {
+        data: [
+          { id: "a", max_output_tokens: 8192 },
+          { id: "b", max_completion_tokens: "4096" },
+          { id: "c", max_tokens: 1024, num_predict: 256, max_output_tokens: -1 },
+          { id: "d", max_output_tokens: 0, max_completion_tokens: 0.5 },
+          { id: "e", max_output_tokens: 32768, top_provider: { max_completion_tokens: 16384 } },
+        ],
+      },
+    });
+    expect((await probeServer("http://x/v1", null, fake)).outputLimits).toEqual({
+      a: 8192,
+      b: 4096,
+      e: 16384,
     });
   });
 

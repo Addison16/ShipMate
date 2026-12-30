@@ -6,13 +6,16 @@ import {
   type Model,
   normalizeContext,
 } from "@earendil-works/pi-ai";
-import {
-  clampMaxTokensToContext,
-  MIN_ANSWER_TOKENS,
-} from "@earendil-works/pi-ai/api/simple-options";
-import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { MIN_ANSWER_TOKENS } from "@earendil-works/pi-ai/api/simple-options";
+import { estimateContextTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { type ContextWithSystemEvent, convertToLlm } from "@earendil-works/pi-coding-agent";
-import { appBuildRequest, browserNavigate, browserRequest, browserSnapshot } from "@shipmate/core";
+import {
+  appBuildRequest,
+  browserNavigate,
+  browserRequest,
+  browserSnapshot,
+  localReplyRoom,
+} from "@shipmate/core";
 
 type Messages = ContextWithSystemEvent["messages"];
 
@@ -67,10 +70,9 @@ export function fitLocalTools(messages: Messages, model: Model<Api>): Messages {
   const tools = system?.toolsAdded;
   if (!system || !tools?.length) return messages;
   const available = (candidate: Messages) =>
-    clampMaxTokensToContext(
-      model,
-      normalizeContext({ messages: convertToLlm(candidate) }),
+    localReplyRoom(
       model.contextWindow,
+      estimateContextTokens(normalizeContext({ messages: convertToLlm(candidate) })).tokens,
     );
   // A previous usage report may describe a much smaller, different set of
   // tools. Estimate the new set too, including any expand_tools result.

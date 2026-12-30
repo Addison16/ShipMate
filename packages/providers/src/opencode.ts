@@ -1,6 +1,7 @@
 import {
   type Api,
   type AssistantMessage,
+  collapseSystemMessages,
   contentText,
   createAssistantMessageEventStream,
   getCurrentSystemPrompt,
@@ -12,9 +13,51 @@ import {
   type ToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
-import { AI, Media, Message, tool } from "@opencode/ai";
+import { estimateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { AI, AIError, Media, Message, tool } from "@opencode/ai";
 import { openaiCompatible } from "@opencode/ai/providers/openai-compatible";
+import { localReplyRoom } from "@shipmate/core";
+
+/** Usage from the last response can describe a smaller tool set. Recount the
+ * current prompt as well, even if the caller supplied its own output ceiling. */
+function replyLimit(model: Model<Api>, context: TranscriptContext, requested?: number) {
+  const ceiling = Math.min(model.maxTokens, requested || model.maxTokens);
+  if (model.contextWindow <= 0) return ceiling;
+  const previous = estimateContextTokens(context).tokens;
+  const current = collapseSystemMessages(context).messages.reduce(
+    (sum, message) => sum + estimateMessageTokens(message),
+    0,
+  );
+  return Math.min(ceiling, localReplyRoom(model.contextWindow, Math.max(previous, current)));
+}
+
+/** Basalt knows the exact token count after applying the model's chat template.
+ * Retry only a rejected HTTP request, before streaming anything or running a tool. */
+async function* fitCompletion<T>(
+  send: (limit: number) => AsyncIterable<T>,
+  limit: number,
+  signal?: AbortSignal,
+) {
+  let started = false;
+  try {
+    for await (const event of send(limit)) {
+      started = true;
+      yield event;
+    }
+  } catch (error) {
+    if (
+      started ||
+      !(error instanceof AIError) ||
+      error.status !== 400 ||
+      error.reason._tag !== "ContextOverflow"
+    )
+      throw error;
+    const room = Number(/max_tokens\s*\(at most (\d+) here\)/i.exec(error.message)?.[1]);
+    if (!Number.isSafeInteger(room) || room < 1 || room >= limit) throw error;
+    signal?.throwIfAborted();
+    yield* send(room);
+  }
+}
 
 function userPart(part: TextContent | ImageContent) {
   return part.type === "text"
@@ -120,35 +163,33 @@ export function openCodeStream(
       ),
     });
     const local = provider.model(model.id);
-    const maxTokens =
-      options.maxTokens && options.maxTokens < model.maxTokens
-        ? options.maxTokens
-        : clampMaxTokensToContext(model, context, model.maxTokens);
-    const events = ai.stream(
-      {
-        model: {
-          ...local,
-          compatibility: { ...local.compatibility, maxTokensField: "max_tokens" },
+    const limit = replyLimit(model, context, options.maxTokens);
+    const send = (maxTokens: number) =>
+      ai.stream(
+        {
+          model: {
+            ...local,
+            compatibility: { ...local.compatibility, maxTokensField: "max_tokens" },
+          },
+          messages: toMessages(context, model.input.includes("image")),
+          system: getCurrentSystemPrompt(context.messages),
+          tools: getCurrentTools(context.messages).map((t) =>
+            tool({
+              name: t.name,
+              description: t.description,
+              input: { ...t.parameters, type: "object" as const },
+            }),
+          ),
+          maxTokens,
+          ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
         },
-        messages: toMessages(context, model.input.includes("image")),
-        system: getCurrentSystemPrompt(context.messages),
-        tools: getCurrentTools(context.messages).map((t) =>
-          tool({
-            name: t.name,
-            description: t.description,
-            input: { ...t.parameters, type: "object" as const },
-          }),
-        ),
-        maxTokens,
-        ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
-      },
-      options.signal ? { signal: options.signal } : {},
-    );
+        options.signal ? { signal: options.signal } : {},
+      );
     stream.push({ type: "start", partial });
     const indices = new Map<string, number>();
     const incomplete = new Set<string>();
     const completed = new Set<string>();
-    for await (const event of events) {
+    for await (const event of fitCompletion(send, limit, options.signal)) {
       options.signal?.throwIfAborted();
       const contentIndex =
         "id" in event && event.id ? (indices.get(event.id) ?? partial.content.length) : -1;

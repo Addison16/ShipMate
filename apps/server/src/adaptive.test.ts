@@ -106,7 +106,7 @@ describe("local preview navigation", () => {
 
 describe("local lookup modes and loop detection", () => {
   it.each([
-    [undefined, 128],
+    [undefined, 32],
     ["standard", 32],
     ["extended", 128],
     ["developer", 512],
@@ -126,23 +126,26 @@ describe("local lookup modes and loop detection", () => {
     },
   );
 
-  it("allows productive work beyond Developer in Unlimited, then stops an alternating loop", () => {
-    const tools = new LocalTools("Look up a manual", true, true, "unlimited");
-    for (let i = 0; i < 1024; i++) {
-      expect(tools.before("doc", "read_document", { part: i })).toBeUndefined();
-      tools.result("doc", false);
-    }
-    expect(tools.budgetHint).toBe("");
-    for (let i = 0; i < 8; i++) {
-      const name = i % 2 ? browserNavigate : browserSnapshot;
-      expect(tools.before("browser", name, {})).toBeUndefined();
-      tools.result("browser", false, "same page");
-      if (i === 5) expect(tools.budgetHint).toContain("no progress");
-    }
-    expect(tools.loopDetected).toBe(true);
-    expect(tools.stopped).toBe(true);
-    expect(tools.before("next", browserSnapshot, {})?.terminate).toBe(true);
-  });
+  it.each([undefined, "unlimited"] as const)(
+    "stops alternating loops in %s mode after productive work",
+    (mode) => {
+      const tools = new LocalTools("Look up a manual", true, true, mode);
+      for (let i = 0; i < (mode === "unlimited" ? 1024 : 8); i++) {
+        expect(tools.before("doc", "read_document", { part: i })).toBeUndefined();
+        tools.result("doc", false);
+      }
+      expect(tools.budgetHint).toBe("");
+      for (let i = 0; i < 8; i++) {
+        const name = i % 2 ? browserNavigate : browserSnapshot;
+        expect(tools.before("browser", name, {})).toBeUndefined();
+        tools.result("browser", false, "same page");
+        if (i === 5) expect(tools.budgetHint).toContain("no progress");
+      }
+      expect(tools.loopDetected).toBe(true);
+      expect(tools.stopped).toBe(true);
+      expect(tools.before("next", browserSnapshot, {})?.terminate).toBe(true);
+    },
+  );
 
   it.each(["standard", "extended", "developer", "unlimited"] as const)(
     "allows changed results in %s and stops repeated commands with unchanged results",

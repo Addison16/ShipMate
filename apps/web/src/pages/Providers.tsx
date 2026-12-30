@@ -558,9 +558,9 @@ function ContextSize({
         <TextField
           className="max-w-xs"
           label="Longest reply (tokens)"
-          hint="Leave blank for unlimited replies within the model’s remaining context. Thinking counts too."
+          hint="Leave blank to use each model’s maximum after the prompt and tools. Thinking counts too."
           inputMode="numeric"
-          placeholder="Unlimited"
+          placeholder="Model maximum (default)"
           value={replyText}
           onChange={(e) => setReplyText(e.target.value.replace(/[^0-9]/g, ""))}
         />
@@ -577,7 +577,7 @@ function ContextSize({
               disabled={busy}
               onClick={() => setReplyText("")}
             >
-              Use unlimited
+              Use model maximum
             </Button>
           )}
         </div>
@@ -606,9 +606,9 @@ function ContextSize({
                 return (
                   <li key={m} className="break-words">
                     <span className="font-mono text-xs">{m}</span>: {tokenSize(size)} ({source})
-                    {provider.maxOutput && longest
+                    {longest && (provider.maxOutput || longest < size)
                       ? `, replies up to ${tokenSize(longest)}`
-                      : ", no reply cap"}
+                      : ", replies use available space"}
                   </li>
                 );
               })}
@@ -618,8 +618,8 @@ function ContextSize({
               chat; too low and long chats end early.
             </p>
             <p>
-              Unlimited lets the model use the space left after chat history, tools and a safety
-              margin. The server can still enforce its own output limit.
+              ShipMate recalculates the space left after chat history, tools and a safety margin on
+              each request. A model’s own output limit still applies.
             </p>
           </div>
         </details>

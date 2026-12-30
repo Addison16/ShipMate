@@ -56,7 +56,7 @@ export function withBrowserRecovery(
           return pi.registerTool({
             ...tool,
             executionMode: "sequential",
-            description: `${tool.description} Verify page methods with typeof before calling them. Keep actions and observations in separate calls.`,
+            description: `${tool.description} Verify page methods with typeof. Separate actions from short observations. After a view change, wait for a rendered frame (requestAnimationFrame) and stable coordinates. Check viewport bounds and document.elementFromPoint before clicking.`,
             async execute(...args) {
               const result = await tool.execute(...args);
               const first = result.content[0];

@@ -99,9 +99,19 @@ does not receive the extra profile hint. The answer itself can reveal the topic.
 
 Auto reviews a turn after a failed tool call or three results, even if it started as
 a simple question. Shipmate blocks identical failed calls and limits repeated reads.
-After three blocked repeats or 32 lookups it asks the model to finish with the available
-evidence. It never retries a write or command automatically. Extra model calls run
-sequentially, each with a 60-second timeout, and count toward usage.
+After three blocked calls or 32 lookups, general research ends. During coding work,
+Shipmate warns the agent as it approaches either limit and reserves up to eight
+calls for pending edits and verification. A saved change allows checks with the
+available shell or browser tools and delivery through an available `publish_app`.
+During those eight calls the agent can reread files it just changed. Failed calls
+also use the allowance. Steering and saving changes do not refill it.
+
+The usual folder restrictions, approvals and duplicate checks still apply.
+Shipmate never retries a write or command automatically. Extra planning and review
+calls run sequentially, each with a 60-second timeout, and count toward usage.
+On the built-in Pi engine, the bundled Playwright browser can go up to three
+minutes without reporting progress. If a check times out, inspect the current
+page before doing anything else. The action may already have run.
 
 When a local preview server is still starting, the agent can request the same URL
 again after a connection error. This applies to HTTP and HTTPS previews on

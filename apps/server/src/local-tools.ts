@@ -2,14 +2,25 @@ import { normalize } from "node:path";
 import {
   appBuildRequest,
   browserClick,
+  browserEvaluate,
   browserNavigate,
   browserRequest,
   browserSnapshot,
 } from "@shipmate/core";
-import { failureReason, navigationConnectionError } from "./summarize.js";
+import { browserRequestTimeout, failureReason, navigationConnectionError } from "./summarize.js";
 
 const browserWait = "mcp__browser__browser_wait_for";
 const browser = [browserNavigate, browserSnapshot, browserWait, browserClick];
+const MAX_LOOKUPS = 32;
+const MAX_BLOCKS = 3;
+const FINISH_CALLS = 8;
+const verification = new Set([
+  "bash",
+  ...browser,
+  browserEvaluate,
+  "mcp__browser__browser_take_screenshot",
+  "publish_app",
+]);
 
 /** A request projection, never a permission or registry change. */
 const groups: [RegExp, string][] = [
@@ -134,6 +145,9 @@ export class LocalTools {
   private readonly selected: Set<string>;
   private stalls = 0;
   private reads = 0;
+  private fileWork = false;
+  private finishRemaining = FINISH_CALLS;
+  private readonly finalFiles = new Set<string>();
   recovery = "";
   constructor(
     request: string,
@@ -152,8 +166,40 @@ export class LocalTools {
   offerBrowser() {
     for (const name of browser) this.selected.add(name);
   }
+  get limited() {
+    return this.stalls >= MAX_BLOCKS || this.reads >= MAX_LOOKUPS;
+  }
+  private get coding() {
+    return this.selected.has("edit") || (this.expanded && this.fileWork);
+  }
+  get stopped() {
+    return (
+      !this.supported ||
+      (this.limited && (!this.coding || this.finishRemaining === 0 || this.stalls > MAX_BLOCKS))
+    );
+  }
+  get budgetHint() {
+    if (!this.supported) return "";
+    if (this.stopped)
+      return "Stop using tools. Report which changes and checks actually completed.";
+    if (this.limited)
+      return `Lookups ended. ${this.finishRemaining} finishing call${this.finishRemaining === 1 ? "" : "s"} left. Finish requested edits and verify saved changes. Only reread files changed during these calls. Report unfinished steps. Do not repeat failed actions.`;
+    if (this.coding && this.stalls === MAX_BLOCKS - 1)
+      return "One more blocked call will end lookups. Reuse available results and finish any requested edits.";
+    if (this.coding && this.reads >= MAX_LOOKUPS - 4) {
+      const left = MAX_LOOKUPS - this.reads;
+      return `${left} lookup${left === 1 ? "" : "s"} left. Avoid repeated calls. Save pending edits now and verify the result.`;
+    }
+    return "";
+  }
   visible(name: string) {
-    if (!this.supported || this.stalls >= 3 || this.reads >= 32) return false;
+    if (this.stopped) return false;
+    // Narrow the existing tool selection. A lookup loop cannot spend the reserve on
+    // commands or browser actions without first saving a change.
+    if (this.limited && name !== "edit" && name !== "write") {
+      if (name === "read") return this.finalFiles.size > 0;
+      if (!this.revisions.size || !verification.has(name)) return false;
+    }
     // Keep the two basic actions discoverable even on terse follow-ups. Only tools
     // already registered for this agent reach this filter.
     if (name === browserNavigate || name === browserSnapshot) return true;
@@ -167,17 +213,27 @@ export class LocalTools {
     if (name === "expand_tools") return !this.expanded;
     return this.expanded || this.selected.has(name);
   }
-  get stopped() {
-    return this.stalls >= 4 || this.reads >= 32 || !this.supported;
-  }
   private block(reason: string, terminate = false) {
     this.stalls++;
     this.recovery = reason;
     return { block: true as const, reason, terminate };
   }
   before(id: string, name: string, input: Record<string, unknown>) {
-    if (!this.supported || this.stalls >= 3 || this.reads >= 32)
+    const path = typeof input.path === "string" && input.path ? normalize(input.path) : undefined;
+    if (this.stopped)
       return this.block("No more tool calls this turn. Report what could not be confirmed.", true);
+    if (this.limited) {
+      // Charge at dispatch, including denials and parallel requests. Neither an edit
+      // nor a steering message replenishes this turn's allowance.
+      const allowed =
+        this.visible(name) && (name !== "read" || (path && this.finalFiles.has(path)));
+      this.finishRemaining--;
+      if (!allowed)
+        return this.block(
+          "Only pending edits and verification of saved changes remain available.",
+          true,
+        );
+    }
     // Once browsing starts, the next step can use page controls without expanding everything.
     if (name === browserNavigate || name === browserSnapshot) this.offerBrowser();
     const read = lookups.has(name);
@@ -188,7 +244,6 @@ export class LocalTools {
       .map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]);
     // A successful write or edit makes an earlier read stale. Keep the global budget,
     // prior failures on other files, and approval checks for each subsequent call.
-    const path = typeof input.path === "string" && input.path ? normalize(input.path) : undefined;
     const revision = name === "read" && path ? (this.revisions.get(path) ?? 0) : 0;
     const key = name + JSON.stringify([revision, args]);
     const attempts = this.seen.get(key) ?? 0;
@@ -221,6 +276,7 @@ export class LocalTools {
       );
     }
     if (read || retry) this.reads++;
+    if (name === "read" || name === "edit" || name === "write") this.fileWork = true;
     if (read) this.seen.set(key, attempts + 1);
     this.pending.set(id, {
       name,
@@ -250,14 +306,16 @@ export class LocalTools {
       }
       this.failed.add(call.key);
       this.recovery =
-        call.name === "read" && errorText
+        errorText && (call.name === "read" || browserRequestTimeout(call.name, errorText))
           ? failureReason(call.name, errorText)
           : "The tool call failed. Respect denials and user restrictions. For a lookup, try a different source or query. Do not repeat the call or claim success.";
     } else {
       if (call.preview) this.disconnected.delete(call.preview);
       if (call.changes || call.name === "bash" || call.name === browserWait) this.previewRevision++;
-      if (call.changes)
+      if (call.changes) {
         this.revisions.set(call.changes, (this.revisions.get(call.changes) ?? 0) + 1);
+        if (this.limited) this.finalFiles.add(call.changes);
+      }
       this.recovery = "";
     }
   }

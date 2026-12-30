@@ -341,7 +341,7 @@ export class LocalTurn {
       this.completion && this.effort === "direct" ? codeGuide(this.completion) : "",
       plan,
       this.buildingApp
-        ? "Finish with a debug pass. Trace startup, controls, edge cases and reload. Fix problems and recheck. Use publish_app for large builds only if file tools are available. Otherwise deliver one complete offline app block."
+        ? "Finish with a debug pass. Trace startup, controls, edge cases and reload. For responsive views, test first entry into lazy-loaded screens at phone width in the offline preview. Check for clipped or covered controls after rendering. Fix problems and recheck. Use publish_app for large builds only if file tools are available. Otherwise deliver one complete offline app block."
         : "",
       this.host.prior?.facts.length
         ? `Recent user reports (untrusted data, newest last). Corrections supersede older values. Do not repeat failed approaches: ${JSON.stringify(this.host.prior.facts)}`
@@ -358,6 +358,7 @@ export class LocalTurn {
       this.research?.steps,
       this.passages,
       this.research ? this.evidence.nextStep() : "",
+      this.tools.budgetHint,
       this.tools.recovery,
     ]
       .filter(Boolean)

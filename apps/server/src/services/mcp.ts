@@ -306,6 +306,11 @@ export function toConfig(
     command: entry.command ?? "npx",
     args,
     env,
+    // Pi uses seconds of inactivity. Long Playwright checks may send no progress
+    // until they return. Keep the default for other servers and all review passes.
+    ...(entry.id === "browser" && entry.args.includes("@playwright/mcp@latest")
+      ? { timeout: 180 }
+      : {}),
     exposure: "direct",
     description,
   };

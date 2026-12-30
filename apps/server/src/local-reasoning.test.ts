@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -267,6 +267,46 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     } finally {
       stop();
     }
+  });
+
+  it("keeps both edits available to Pi after 32 lookups and verifies the saved files", async () => {
+    const id = await create();
+    const dir = t.app.services.crew.folder("captain").dir;
+    const source = "camera.js";
+    const page = "preview.html";
+    writeFileSync(join(dir, source), `${"resize();\n".repeat(31)}createRoom();`);
+    writeFileSync(join(dir, page), '<script src="camera.js?v=6"></script>');
+    const edit = (path: string, oldText: string, newText: string) =>
+      fauxToolCall("edit", { path, edits: [{ oldText, newText }] });
+    const reads = Array.from({ length: 32 }, (_, i) =>
+      fauxToolCall("read", { path: source, offset: i + 1, limit: 1 }),
+    );
+    let request = "";
+    let verification = "";
+    t.faux.setResponses([
+      reply(reads),
+      (ctx) => {
+        request = JSON.stringify(ctx);
+        return reply([
+          edit(source, "createRoom();", "createRoom(); resize();"),
+          edit(page, "v=6", "v=7"),
+        ]);
+      },
+      reply(fauxToolCall("read", { path: page })),
+      (ctx) => {
+        verification = JSON.stringify(ctx.messages.at(-1));
+        return reply("Updated both files.");
+      },
+      reply("YES"),
+    ]);
+    expect(await send(id, "Edit the JavaScript file and its asset version.")).toBe(
+      "Updated both files.",
+    );
+    expect(request).toContain("8 finishing calls left");
+    expect(request).toContain('"name":"edit"');
+    expect(verification).toContain("camera.js?v=7");
+    expect(readFileSync(join(dir, source), "utf8")).toContain("createRoom(); resize();");
+    expect(readFileSync(join(dir, page), "utf8")).toContain("camera.js?v=7");
   });
 
   it("meters each local app agent and gives only the lead agent tools and publication rights", async () => {

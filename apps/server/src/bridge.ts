@@ -3587,10 +3587,11 @@ export class Bridge {
           hint ? { guide: hint, review: async () => undefined } : undefined,
         );
       }
-      if (local?.tools.stopped && !final && !run.aborted) {
+      if (local && !final && !run.aborted && (local.tools.limited || local.tools.stopped)) {
         local.unresolved = true;
-        final =
-          "I stopped repeated lookups. I couldn't verify the result. Please provide a different source or a more specific identifier.";
+        final = local.tools.limited
+          ? "I reached the tool limit before I could confirm the result. Send “Continue” to check the current state and finish any remaining work."
+          : "This model does not support tools. I couldn't verify the result.";
         stream.text += final;
         this.emit(user.id, {
           type: "delta",

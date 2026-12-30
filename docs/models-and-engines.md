@@ -208,8 +208,9 @@ toward it, so a long answer with a lot of thinking can run out of room partway.
 
 - Cloud models on OpenCode use the limit from the provider catalog (for example 128K for
   Claude Fable 5).
-- Local models default to **Unlimited**. Shipmate lets a reply use the available context
-  after the prompt, tools and a safety margin. The server can still limit output. To remove
+- Local models default to **Model maximum**. Each request uses the smaller of the model’s
+  reported output ceiling and the space left after the prompt, tools and a safety margin.
+  When the server gives no output ceiling, ShipMate uses the available space. To remove
   a previously saved limit, clear **Longest reply (tokens)** under **Providers** and choose
   **Save sizes**. Enter a number if you want a shorter limit for that server.
 - When a reply stops at the limit, the chat says so with a **Continue** button that asks for

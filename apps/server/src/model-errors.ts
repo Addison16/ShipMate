@@ -116,6 +116,11 @@ export function contextFullError(
     (message.stopReason === "length" && nothingSaid && squeezed) ||
     (message.stopReason === "error" && isContextOverflow(message, model?.contextWindow));
   if (!full) return undefined;
+  if (message.errorMessage && /send a smaller max_tokens/i.test(message.errorMessage))
+    return new ModelError(
+      "The server rejected the reply length. Check the model’s context size or lower Longest reply under Providers.",
+      message.errorMessage,
+    );
   const size = model?.contextWindow
     ? ` (it holds about ${tokenSize(model.contextWindow)} tokens)`
     : "";
@@ -141,7 +146,7 @@ export function cutOffNote(
   const limit = output || model?.maxTokens || 0;
   const name = model?.name ?? "The model";
   const fix = selfHosted
-    ? " Clear any Longest reply setting on the Providers page for unlimited replies within the available context. The server may impose its own limit."
+    ? " Clear any Longest reply setting on the Providers page to use the model’s maximum within the available context."
     : " That is the most this model can write at once.";
   return {
     content: "This reply hit its length limit and stopped early.",

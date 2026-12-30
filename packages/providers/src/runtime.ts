@@ -15,6 +15,8 @@ export interface ProviderRecord {
   contextWindow?: number | null;
   /** Context size per model id as the server reported it. */
   modelContexts?: Record<string, number>;
+  /** An optional output limit reported by the server for each model. */
+  modelOutputLimits?: Record<string, number>;
   /** Longest reply (tokens) the owner set for every model on this provider; null means no owner limit. */
   maxOutput?: number | null;
   appAgentLimits?: Record<string, number>;
@@ -51,8 +53,16 @@ export function localContextWindow(
  * prompt, tool schemas and its safety margin on each call. Never send Infinity
  * or a server-specific sentinel through the OpenAI-compatible API.
  */
-export function localMaxTokens(contextWindow: number, owner?: number | null): number {
-  return owner ? Math.min(contextWindow, Math.max(256, owner)) : contextWindow;
+export function localMaxTokens(
+  contextWindow: number,
+  owner?: number | null,
+  reported?: number,
+): number {
+  return Math.min(
+    contextWindow,
+    owner ? Math.max(256, owner) : contextWindow,
+    tokens(reported) ?? contextWindow,
+  );
 }
 
 /** Built-in pi provider ids for the API-key kinds. */
@@ -124,7 +134,7 @@ export class ProviderBinder {
               input: localVision(r, id) ? ["text", "image"] : ["text"],
               reasoning: false,
               contextWindow,
-              maxTokens: localMaxTokens(contextWindow, r.maxOutput),
+              maxTokens: localMaxTokens(contextWindow, r.maxOutput, r.modelOutputLimits?.[id]),
               cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             };
           }),
@@ -182,6 +192,7 @@ export function capabilitiesOf(model: unknown): LocalCapabilities | undefined {
 
 export interface ServerProbe {
   capabilities?: Record<string, LocalCapabilities>;
+  outputLimits?: Record<string, number>;
   models: string[];
   /** Context size per model id, for the models the server said it for. */
   contexts: Record<string, number>;
@@ -210,6 +221,7 @@ export async function probeServer(
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} from ${baseUrl}/models`);
   const body = (await res.json()) as { data?: unknown[]; models?: unknown[] };
   const contexts: Record<string, number> = {};
+  const outputLimits: Record<string, number> = Object.create(null);
   const trained: Record<string, number> = {};
   const vision: Record<string, boolean> = {};
   const ids: string[] = [];
@@ -232,6 +244,17 @@ export async function probeServer(
     }
     const ctx = contextOf(m);
     if (ctx) contexts[id] = ctx;
+    // A generic max_tokens or num_predict may just be a sampling default.
+    // Only use explicit output ceilings, including a router's provider-specific limit.
+    const top = entry.top_provider as { max_completion_tokens?: unknown } | undefined;
+    for (const value of [
+      entry.max_output_tokens,
+      entry.max_completion_tokens,
+      top?.max_completion_tokens,
+    ]) {
+      const limit = tokens(value);
+      if (limit) outputLimits[id] = Math.min(limit, outputLimits[id] ?? limit);
+    }
     const train = trainedContextOf(m);
     if (train) trained[id] = train;
     const sees = visionOf(m);
@@ -301,6 +324,7 @@ export async function probeServer(
   return {
     models,
     contexts,
+    ...(Object.keys(outputLimits).length ? { outputLimits } : {}),
     vision,
     ...(Object.keys(capabilities).length ? { capabilities } : {}),
   };

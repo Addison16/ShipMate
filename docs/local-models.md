@@ -94,6 +94,12 @@ or your configured output limit, whichever is lower. This also applies in **Off*
 mode. It leaves your saved history and permissions intact. A long message or
 history can still fill the window without any tools.
 
+**Longest reply (tokens)** defaults to the maximum each model can use. ShipMate
+checks the available space on every call, including after **More tools**.
+If Basalt rejects a request before generation and gives an exact smaller
+allowance, ShipMate resends that request once with the smaller limit. It keeps
+the completed tool results. No Basalt configuration change is required.
+
 For a single model on llama.cpp, Shipmate checks the active chat template
 when the model listing is incomplete. An explicit per-model tool setting
 takes priority. Refresh the model list under **Providers** after changing templates.
@@ -114,13 +120,13 @@ does not receive the extra profile hint. The answer itself can reveal the topic.
 
 The owner can change **Settings → General → Lookup limit per local reply** for
 everyone on the instance. The choice applies to the next reply with local reasoning
-set to **Auto** or **Thorough** on OpenCode. New and upgraded
-installations start on **Extended** until the owner chooses another mode.
+set to **Auto** or **Thorough** on OpenCode. The default is **Standard**.
+Upgrades preserve the owner’s saved choice.
 
 | Mode | Lookups per reply |
 |---|---:|
-| Standard | 32 |
-| Extended (default) | 128 |
+| Standard (default) | 32 |
+| Extended | 128 |
 | Developer | 512 |
 | Unlimited | No fixed limit |
 

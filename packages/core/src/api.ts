@@ -229,7 +229,7 @@ export interface ProviderDto {
   defaultContextWindow: number;
   /** Self-hosted kinds: longest reply (tokens, thinking included) the owner set; null = no owner limit. */
   maxOutput: number | null;
-  /** Self-hosted kinds: longest reply per model id as Shipmate asks for it. */
+  /** Self-hosted kinds: per-model ceiling before accounting for the prompt and tools. */
   modelMaxOutputs: Record<string, number>;
   /** Per local model. Missing means off. A limit of 1 runs sequentially. */
   appAgentLimits?: Record<string, number>;

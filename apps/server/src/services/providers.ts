@@ -133,6 +133,7 @@ export class ProviderService {
     if (patch.label?.trim()) values.label = patch.label.trim();
     if (patch.baseUrl !== undefined && SELF_HOSTED_KINDS.includes(row.kind)) {
       values.baseUrl = patch.baseUrl?.trim() || defaultBaseUrl(row.kind);
+      if (values.baseUrl !== row.baseUrl) values.modelOutputLimits = {};
     }
     if (patch.enabled !== undefined) values.enabled = patch.enabled;
     if (patch.models !== undefined) values.models = cleanModels(patch.models);
@@ -203,7 +204,12 @@ export class ProviderService {
     }
     await this.db
       .update(providers)
-      .set({ models: found.models, modelContexts: found.contexts, modelVision: found.vision })
+      .set({
+        models: found.models,
+        modelContexts: found.contexts,
+        modelOutputLimits: { ...found.outputLimits },
+        modelVision: found.vision,
+      })
       .where(eq(providers.id, id));
     await this.sync();
     this.capabilities.set(piProviderId(row) ?? "", found.capabilities ?? {});
@@ -226,22 +232,32 @@ export class ProviderService {
     let changed = false;
     for (const row of rows) {
       try {
-        const { contexts, vision, capabilities } = await probeServer(
-          row.baseUrl ?? defaultBaseUrl(row.kind),
-          await this.#key(row),
-        );
+        const {
+          contexts,
+          vision,
+          capabilities,
+          outputLimits = {},
+          models,
+        } = await probeServer(row.baseUrl ?? defaultBaseUrl(row.kind), await this.#key(row));
         this.capabilities.set(piProviderId(row) ?? "", capabilities ?? {});
         const merged = { ...row.modelContexts, ...contexts };
         const sees = { ...row.modelVision, ...vision };
+        // Retain the last known limit for offline models. A model that is listed
+        // again without a separate output ceiling can use its available context.
+        const limits = { ...row.modelOutputLimits, ...outputLimits };
+        for (const id of models) {
+          if (!Object.hasOwn(outputLimits, id)) delete limits[id];
+        }
         if (
           JSON.stringify(merged) === JSON.stringify(row.modelContexts) &&
+          JSON.stringify(limits) === JSON.stringify(row.modelOutputLimits) &&
           JSON.stringify(sees) === JSON.stringify(row.modelVision)
         ) {
           continue;
         }
         await this.db
           .update(providers)
-          .set({ modelContexts: merged, modelVision: sees })
+          .set({ modelContexts: merged, modelOutputLimits: limits, modelVision: sees })
           .where(eq(providers.id, row.id));
         changed = true;
       } catch {
@@ -266,6 +282,7 @@ export class ProviderService {
         enabled: r.enabled,
         contextWindow: r.contextWindow,
         modelContexts: r.modelContexts,
+        modelOutputLimits: r.modelOutputLimits,
         maxOutput: r.maxOutput,
         appAgentLimits: r.appAgentLimits,
         vision: r.vision,
@@ -430,7 +447,10 @@ function toDto(r: ProviderRow): ProviderDto {
     defaultContextWindow: DEFAULT_LOCAL_CONTEXT,
     maxOutput: r.maxOutput,
     modelMaxOutputs: Object.fromEntries(
-      r.models.map((m) => [m, localMaxTokens(localContextWindow(r, m), r.maxOutput)]),
+      r.models.map((m) => [
+        m,
+        localMaxTokens(localContextWindow(r, m), r.maxOutput, r.modelOutputLimits[m]),
+      ]),
     ),
     vision: r.vision,
     modelVision: r.modelVision,

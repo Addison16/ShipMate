@@ -1,0 +1,1 @@
+ALTER TABLE "providers" ADD COLUMN "model_output_limits" jsonb DEFAULT '{}'::jsonb NOT NULL;

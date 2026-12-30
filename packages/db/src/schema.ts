@@ -173,6 +173,11 @@ export const providers = pgTable("providers", {
   contextWindow: integer("context_window"),
   /** Self-hosted kinds: context size per model id, as the server last reported it. */
   modelContexts: jsonb("model_contexts").$type<Record<string, number>>().notNull().default({}),
+  /** Explicit output limits per local model, separate from the loaded context size. */
+  modelOutputLimits: jsonb("model_output_limits")
+    .$type<Record<string, number>>()
+    .notNull()
+    .default({}),
   /** Self-hosted kinds: longest reply (tokens, thinking included) the owner set; null = no owner limit. */
   maxOutput: integer("max_output"),
   /** Per local model. Missing means off, 1 runs in sequence, 2–6 permit parallel app agents. */

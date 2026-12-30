@@ -17,9 +17,9 @@ picks one.
 
 | What you have | Pick on the Providers page | Engine it runs on |
 | --- | --- | --- |
-| An API key from Anthropic, OpenAI, Google, xAI or OpenRouter | Add a provider, paste the key | Shipmate's own (pi) |
-| A model on your own hardware (Ollama, vLLM, LM Studio, llama.cpp, LocalAI) | **Local model**, or Add a provider → Ollama / Any OpenAI-compatible server | Shipmate's own (pi) |
-| A ChatGPT plan (Plus, Pro, Business) | **ChatGPT plan** (Sign in with ChatGPT) | Shipmate's own (pi) |
+| An API key from Anthropic, OpenAI, Google, xAI or OpenRouter | Add a provider, paste the key | OpenCode |
+| A model on your own hardware (Ollama, vLLM, LM Studio, llama.cpp, LocalAI) | **Local model**, or Add a provider → Ollama / Any OpenAI-compatible server | OpenCode |
+| A ChatGPT plan (Plus, Pro, Business) | **ChatGPT plan** (Sign in with ChatGPT) | OpenCode |
 | A ChatGPT plan, through OpenAI's own app | **Codex** card | Codex |
 | A Claude plan (Pro, Max) | **Claude subscription** card | Claude Code |
 | A Cursor plan | **Cursor** card | Cursor |
@@ -38,9 +38,11 @@ No AI at all yet? `docker compose --profile local-ai up -d` starts a bundled Oll
 An engine is the program that actually runs an agent's turn: reads your message, calls tools
 and writes the reply. Each agent's **Settings** tab has an **Engine** field.
 
-- **Shipmate (pi)** is the default. It is built on the [pi agent harness](https://pi.dev) and
-  works with every API key, local model and the ChatGPT plan sign-in. It has every Shipmate
-  feature: MCP servers, helper agents, the context meter, project (Shipyard) work.
+- **OpenCode** is the default for local models, API keys and ChatGPT plan sign-in.
+  Shipmate embeds the [OpenCode AI library](https://www.npmjs.com/package/@opencode/ai)
+  to run each turn and dispatch tools. It uses Shipmate's own tool permissions, sandbox,
+  MCP servers, helper agents, context meter and Shipyard projects. There is no extra
+  daemon, CLI login or OpenCode configuration file to set up.
 - **Claude Code** runs the official `claude` app that ships unmodified in the image, signed in
   to your Claude plan. It can use the MCP servers you give it and work on projects; every shell
   command still runs in the project's sandbox with the usual approvals.
@@ -58,13 +60,19 @@ the app may do: **read only**, **edit its own folder**, or **anything**. In the 
 only its own folder, not the rest of `/data`. Codex, Cursor and Gemini CLI can't use Shipmate's
 MCP servers or work on projects yet, and don't report how full their context is.
 
+On upgrade, an omitted backend and `backend: pi` both select OpenCode. Use `backend: opencode`
+in new crew files. Your chosen provider, model, backup models, permissions and sessions stay in place.
+Shipmate retains the Pi libraries for reading and writing existing transcripts, managing
+credentials and extensions, and running individual guarded tools. OpenCode runs the agent loop
+and sends self-hosted model requests. Cloud models keep their existing provider connections.
+
 Picking a model can move an agent to another engine. The model picker marks those choices, for
 example "Claude subscription · switches to Claude Code", and the Engine field always shows the
 engine the agent really runs on.
 
-**Why not my Claude plan inside pi?** Anthropic's terms don't allow other apps to use Claude
+**Why not my Claude plan inside OpenCode?** Anthropic's terms don't allow other apps to use Claude
 plan logins, so Claude plans always run through the official Claude Code app. To use Claude
-models on Shipmate's own engine, add an Anthropic API key.
+models on OpenCode, add an Anthropic API key.
 
 ## Signing in to a plan
 
@@ -83,7 +91,7 @@ docker exec -it shipmate env NO_OPEN_BROWSER=1 cursor-agent login   # Cursor
 docker exec -it shipmate env NO_BROWSER=true gemini      # Gemini Code Assist
 ```
 
-The **ChatGPT plan** card (for Shipmate's own engine) uses Sign in with ChatGPT in the browser.
+The **ChatGPT plan** card (for OpenCode) uses Sign in with ChatGPT in the browser.
 Its tokens are stored encrypted and renewed only right before a model call that needs one.
 Shipmate never sends requests just to keep a plan login alive.
 
@@ -184,13 +192,13 @@ No key saved yet? The page has an "Add your OpenRouter key" box.
 Every model has a context window: how much of the chat it can read at once. Shipmate matches it
 for you.
 
-- Cloud models on Shipmate's engine use the size from pi's model list.
+- Cloud models on OpenCode use the size from the provider catalog.
 - Local models use the size the server reports (llama.cpp, vLLM, LM Studio and Ollama say so).
   If yours doesn't, set **Context size** on its provider card; otherwise Shipmate assumes 32K.
 - Claude Code, Codex, Cursor and Gemini CLI manage their own.
 
 Long chats are summarised before they overflow. A small ring in the chat header shows how full
-the chat is (Shipmate's engine and Claude Code only); tap it for the numbers and a
+the chat is (OpenCode and Claude Code only); tap it for the numbers and a
 **Start fresh** link.
 
 ## How long a reply can be
@@ -198,7 +206,7 @@ the chat is (Shipmate's engine and Claude Code only); tap it for the numbers and
 Every model also has a longest reply (its output limit). A thinking model's thinking counts
 toward it, so a long answer with a lot of thinking can run out of room partway.
 
-- Cloud models on Shipmate's engine use the limit from pi's model list (for example 128K for
+- Cloud models on OpenCode use the limit from the provider catalog (for example 128K for
   Claude Fable 5).
 - Local models default to **Unlimited**. Shipmate lets a reply use the available context
   after the prompt, tools and a safety margin. The server can still limit output. To remove

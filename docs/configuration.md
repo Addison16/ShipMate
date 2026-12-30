@@ -136,7 +136,7 @@ Shipmate needs one writable folder, `/data`. Map it to a host folder you back up
 | `/data/skills/` | Skills made by you or the crew. |
 | `/data/workspaces/` | Shipyard project checkouts, bind-mounted into sandbox containers. Can grow large. |
 | `/data/files/` | Photos and files people attach in chat. |
-| `/data/pi/` | The agent harness's own files: model sign-ins, model lists, MCP logs. |
+| `/data/pi/` | Existing model sign-ins, model lists and MCP logs. Keep this directory when upgrading to OpenCode. |
 | `/data/claude/` | The Claude Code CLI's sign-in. |
 | `/data/codex/` | The Codex CLI's sign-in and threads. |
 | `/data/cursor/` | The Cursor CLI (downloaded by `docker exec -it shipmate install-cursor`), its sign-in and chats. |

@@ -290,7 +290,7 @@ function Section({
 }
 
 /**
- * Which model answers messages with photos, shown on pi when this crew member's own model can't
+ * Which model answers messages with photos, shown on OpenCode when this crew member's own model can't
  * see images (or a pick is saved). Empty follows Settings → Photos.
  */
 function PhotoModelField({
@@ -486,7 +486,7 @@ function ManifestFields({
                 : undefined
           }
         >
-          <option value="pi">Shipmate (pi)</option>
+          <option value="opencode">OpenCode</option>
           <option value="claude-code-cli" disabled={!claudeCode && !cli}>
             Claude Code (your Claude subscription)
           </option>
@@ -557,7 +557,7 @@ function ManifestFields({
               : "None yet."
           }
         />
-        {running === "pi" && (
+        {running === "opencode" && (
           <PhotoModelField
             form={form}
             models={models}
@@ -723,7 +723,7 @@ function ManifestFields({
               <p className="mt-2">
                 Its tools run without approval cards. Shell commands run as a limited user that
                 can't reach Shipmate's keys, sign-ins, database or people's chats and memories (on
-                the Shipmate and Claude Code engines). Untick to choose its tools one by one.
+                the OpenCode and Claude Code engines). Untick to choose its tools one by one.
               </p>
             </details>
           )}
@@ -750,7 +750,7 @@ function ManifestFields({
             title="Tools"
             description={
               cli || codex || cursor || gemini
-                ? t("Used when this crew member runs on Shipmate (pi).")
+                ? t("Used when this crew member runs on OpenCode.")
                 : "Shipmate's own tools and its MCP servers are always added."
             }
           >
@@ -877,7 +877,7 @@ function ManifestFields({
           <Section
             title="Approvals"
             description={t(
-              "When this crew member has to ask before running a tool (Shipmate backend only).",
+              "When this crew member has to ask before running a tool (OpenCode only).",
             )}
           >
             <SelectField

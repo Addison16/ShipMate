@@ -27,7 +27,7 @@ export const ApprovalPolicy = z.union([
 ]);
 
 /**
- * What runs a crew member's turns: `pi` (default; Shipmate's own agent with the instance's
+ * What runs a crew member's turns: `opencode` (default, OpenCode with the instance's
  * providers), `claude-code-cli` (the unmodified official `claude` binary, signed in by the user
  * with their own Claude subscription), `codex-cli` (the unmodified official `codex` binary,
  * signed in by the user with their own ChatGPT plan), `cursor-cli` (the unmodified official
@@ -36,7 +36,7 @@ export const ApprovalPolicy = z.union([
  * work login). Shipmate never touches any CLI's credentials (§11/§12).
  */
 export const CrewBackend = z.enum([
-  "pi",
+  "opencode",
   "claude-code-cli",
   "codex-cli",
   "cursor-cli",
@@ -44,7 +44,7 @@ export const CrewBackend = z.enum([
 ]);
 export type CrewBackend = z.infer<typeof CrewBackend>;
 
-/** Settings for the `claude-code-cli` backend (ignored by `pi`). */
+/** Settings for the `claude-code-cli` backend (ignored by `opencode`). */
 export const ClaudeCliSettings = z.object({
   /** Passed to `claude --model`: an alias (sonnet, opus, haiku) or a full model name. */
   model: z
@@ -132,14 +132,18 @@ export const GEMINI_PROVIDER = "gemini-cli";
 
 /**
  * `crew.yaml` — the manifest of one crew member. The folder it lives in is the
- * crew member's working directory for its pi session.
+ * crew member's working directory for its OpenCode session.
  */
 export const CrewManifest = z.object({
   name: z.string().min(1).max(60),
   role: z.string().min(1).max(200),
   model: ModelRef,
   /** What runs this crew member's turns (see CrewBackend). */
-  backend: CrewBackend.default("pi"),
+  // Read existing manifests in place. Only a new or edited manifest needs the new name.
+  backend: z.preprocess(
+    (value) => (value === "pi" ? "opencode" : value),
+    CrewBackend.default("opencode"),
+  ),
   /** Options for the claude-code-cli backend. */
   cli: ClaudeCliSettings.optional(),
   /** Options for the codex-cli backend. */
@@ -149,7 +153,7 @@ export const CrewManifest = z.object({
   /** Options for the gemini-cli backend. */
   gemini: GeminiCliSettings.optional(),
   /**
-   * pi only: the model that answers a message with photos when `model` can't see images.
+   * OpenCode only: the model that answers a message with photos when `model` can't see images.
    * Empty or missing uses Settings → Photos.
    */
   visionModel: z.union([ModelRef, z.literal("")]).optional(),
@@ -158,7 +162,7 @@ export const CrewManifest = z.object({
    * limit, credits used up), on any engine. Empty uses the crew default's backups (Settings).
    */
   backupModels: z.array(ModelRef).max(MAX_BACKUP_MODELS).default([]),
-  /** Built-in pi tools this crew member may use. */
+  /** Built-in Shipmate tools this crew member may use. */
   tools: z.array(z.string().min(1)).default([]),
   /** MCP server ids from the catalog or custom servers. */
   mcp: z.array(z.string().min(1)).default([]),
@@ -169,7 +173,7 @@ export const CrewManifest = z.object({
   allow: z.array(z.string().min(1)).default([]),
   /**
    * Let it start helper agents: short-lived copies of itself that work on part of a task and
-   * report back. On pi this adds the `helper` tool; on Claude Code it allows Claude Code's own
+   * report back. On OpenCode this adds the `helper` tool; on Claude Code it allows Claude Code's own
    * sub agent tool. Helpers spend from the same caps.
    */
   helpers: z.boolean().default(false),
@@ -248,7 +252,7 @@ export const CREW_FILES = {
   manifest: "crew.yaml",
   persona: "CREW.md",
   skillsDir: "skills",
-  /** Bot-made skills awaiting approval; pi does not load these. */
+  /** Bot-made skills awaiting approval. Shipmate does not load these. */
   pendingSkillsDir: "skills-pending",
   memoryDir: "memory",
   promptsDir: "prompts",

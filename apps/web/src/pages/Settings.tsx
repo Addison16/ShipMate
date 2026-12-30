@@ -284,7 +284,9 @@ function InstanceSettings() {
   const gemini = useResource(() => geminiCliApi.status().then((r) => r.geminiCli));
   const geminiModels = geminiChoices(gemini.data);
   const crew = useResource(() => api.listCrew().then((r) => r.crew));
-  const ownModel = (crew.data ?? []).filter((c) => c.backend === "pi" && c.model !== CREW_DEFAULT);
+  const ownModel = (crew.data ?? []).filter(
+    (c) => c.backend === "opencode" && c.model !== CREW_DEFAULT,
+  );
   const [moving, setMoving] = useState(false);
   const [captainName, setCaptainName] = useState("");
   const [defaultModel, setDefaultModel] = useState("");

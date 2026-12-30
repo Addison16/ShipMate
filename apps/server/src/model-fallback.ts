@@ -151,14 +151,14 @@ export class ModelLimits {
   }
 }
 
-/** The engine a model runs on: its own CLI for subscription models, else pi. */
+/** The engine a model runs on: its own CLI for subscription models, else OpenCode. */
 export function backendForModel(ref: string): CrewBackend {
   const provider = splitModelRef(ref)?.provider;
   if (provider === "claude-code") return "claude-code-cli";
   if (provider === CODEX_PROVIDER) return "codex-cli";
   if (provider === CURSOR_PROVIDER) return "cursor-cli";
   if (provider === GEMINI_PROVIDER) return "gemini-cli";
-  return "pi";
+  return "opencode";
 }
 
 /** The crew member's folder as it runs on `ref` (a backup): that model, on that model's engine. */

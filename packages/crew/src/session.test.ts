@@ -1,10 +1,11 @@
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Agent } from "@earendil-works/pi-agent-core";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { browserClick, browserEvaluate, browserSnapshot } from "@shipmate/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "./memory.js";
 import { CrewRegistry } from "./registry.js";
 import { createCrewSession, MODEL_RETRY } from "./session.js";
@@ -27,7 +28,7 @@ async function setup() {
   return { root, runtime, faux, registry, captain };
 }
 
-// Exercise real Pi registration, nested tool calls and approval hooks without a browser download.
+// Exercise real OpenCode tool registration, nested tool calls and approval hooks without a browser download.
 const browserServer = `
 let longPage = false;
 const tools = ["browser_snapshot", "browser_click", "browser_evaluate"].map(name => ({
@@ -313,6 +314,44 @@ describe("createCrewSession", () => {
     expect(asked).toEqual(["bash"]);
     // The guard blocks the outside read before the approval gate sees it.
     expect(audit).toEqual(["bash:denied", "read:auto"]);
+  });
+
+  it("resumes a legacy transcript without invoking either Pi loop entry point", async () => {
+    const { root, runtime, faux, captain } = await setup();
+    const old = SessionManager.create(captain.dir, join(captain.dir, "sessions"));
+    old.appendModelChange("faux", "m");
+    old.appendMessage({ role: "user", content: "remember 42", timestamp: Date.now() });
+    old.appendMessage(fauxAssistantMessage("remembered"));
+    const sessionFile = old.getSessionFile();
+    if (!sessionFile) throw new Error("missing test session");
+    const prompt = vi.spyOn(Agent.prototype, "prompt");
+    const resume = vi.spyOn(Agent.prototype, "continue");
+    const session = await createCrewSession({
+      crew: captain,
+      agentDir: root,
+      modelRuntime: runtime,
+      sessionFile,
+    });
+    try {
+      let context = "";
+      faux.setResponses([
+        (request) => {
+          context = JSON.stringify(request.messages);
+          return fauxAssistantMessage("42");
+        },
+      ]);
+      await session.prompt("What number?");
+      expect(context).toContain("remember 42");
+      expect(context).toContain("remembered");
+      expect(context).toContain("OpenCode");
+      expect(prompt).not.toHaveBeenCalled();
+      expect(resume).not.toHaveBeenCalled();
+      expect(session.sessionFile).toBe(sessionFile);
+    } finally {
+      session.dispose();
+      prompt.mockRestore();
+      resume.mockRestore();
+    }
   });
 
   it("persists to a session file and reopens it", async () => {

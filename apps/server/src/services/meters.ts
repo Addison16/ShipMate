@@ -72,7 +72,7 @@ export class MeterService {
   }
 
   /**
-   * The chat's context after its last reply. Kept in memory; after a restart, a chat on pi is
+   * The chat's context after its last reply. Kept in memory; after a restart, a chat on OpenCode is
    * worked out from its last recorded model call (its prompt plus reply is the context size).
    */
   async context(conversationId: string): Promise<ChatContextDto | null> {
@@ -113,7 +113,7 @@ export class MeterService {
     }
     const engine = engineOf(row.model);
     // CLI rows add up a whole run, which is not the context size; wait for the next reply.
-    if (engine !== "pi") return null;
+    if (engine !== "opencode") return null;
     const model = (await this.deps.providers.available()).find(
       (m) => `${m.provider}/${m.id}` === row.model,
     );
@@ -301,7 +301,7 @@ export function engineOf(model: string): ChatContextDto["engine"] {
   if (provider === CODEX_PROVIDER) return "codex";
   if (provider === CURSOR_PROVIDER) return "cursor";
   if (provider === GEMINI_PROVIDER) return "gemini";
-  return "pi";
+  return "opencode";
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());

@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { describeStatus, readBackend, usableModels, withBackend } from "./claude-cli.js";
 
 describe("claude-cli helpers", () => {
-  it("reads the backend, defaulting to pi", () => {
-    expect(readBackend("name: A\nmodel: faux/m\n")).toBe("pi");
+  it("reads the backend, defaulting to OpenCode and accepting old Pi manifests", () => {
+    expect(readBackend("backend: pi\n")).toBe("opencode");
+    expect(readBackend("backend: opencode\n")).toBe("opencode");
+    expect(readBackend("name: A\nmodel: faux/m\n")).toBe("opencode");
     expect(readBackend("name: A\nbackend: claude-code-cli\n")).toBe("claude-code-cli");
     expect(readBackend('backend: "claude-code-cli" # sub\n')).toBe("claude-code-cli");
     expect(readBackend("name: A\nbackend: codex-cli\n")).toBe("codex-cli");
@@ -14,8 +16,10 @@ describe("claude-cli helpers", () => {
     expect(withBackend("name: A\nmodel: faux/m\ntools: []\n", "claude-code-cli")).toBe(
       "name: A\nmodel: faux/m\nbackend: claude-code-cli\ntools: []\n",
     );
-    expect(withBackend("name: A\nbackend: claude-code-cli\n", "pi")).toBe("name: A\nbackend: pi\n");
-    expect(withBackend("name: A", "pi")).toBe("name: A\nbackend: pi\n");
+    expect(withBackend("name: A\nbackend: claude-code-cli\n", "opencode")).toBe(
+      "name: A\nbackend: opencode\n",
+    );
+    expect(withBackend("name: A", "opencode")).toBe("name: A\nbackend: opencode\n");
   });
   it("describes the CLI status", () => {
     const base = { version: null, authMethod: null, configDir: "/data/claude", docs: "" };

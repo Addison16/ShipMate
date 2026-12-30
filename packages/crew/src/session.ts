@@ -1,15 +1,17 @@
 import { join } from "node:path";
 import type { Api, AssistantMessage, ImageContent, Model } from "@earendil-works/pi-ai";
+import { clampThinkingLevel } from "@earendil-works/pi-ai/compat";
 import {
-  type AgentSession,
+  AgentSession,
   type AgentSessionEvent,
   type BashOperations,
   type BashToolOptions,
-  createAgentSession,
+  convertToLlm,
   createBashToolDefinition,
   createMcpExtension,
   DefaultResourceLoader,
   defineTool,
+  type ExtensionRunner,
   type InlineExtension,
   type McpServerConfig,
   ModelRuntime,
@@ -26,12 +28,13 @@ import type { CrewFolder } from "./folder.js";
 import { guardExtension } from "./guard.js";
 import { describeLocalTools, fitLocalTools } from "./local-budget.js";
 import { mcpPool } from "./mcp-pool.js";
+import { OpenCodeAgent } from "./opencode.js";
 import { withSearchGuidance } from "./shell-recovery.js";
 
 export interface CreateCrewSessionOptions {
   crew: CrewFolder;
   /**
-   * Shared pi config directory (auth.json, models.json) for the whole instance.
+   * Shared provider config directory (auth.json, models.json) for the whole instance.
    * Shipmate keeps it under /data/pi so every crew member uses the owner's providers (Q4).
    */
   agentDir: string;
@@ -45,7 +48,7 @@ export interface CreateCrewSessionOptions {
   isSelfHosted?: (provider: string) => boolean;
   /** Continue the most recent session in this crew member's folder instead of starting fresh. */
   continueRecent?: boolean;
-  /** Reopen this pi session file (a conversation resuming). Takes precedence over continueRecent. */
+  /** Reopen this saved session file (a conversation resuming). Takes precedence over continueRecent. */
   sessionFile?: string;
   /** Keep the session out of disk storage (tests, one-off routines). */
   inMemory?: boolean;
@@ -112,10 +115,10 @@ export interface CrewSession {
 }
 
 /**
- * How pi retries a model call that failed for a temporary reason (an outage like a Cloudflare
+ * How Shipmate retries a model call that failed for a temporary reason (an outage like a Cloudflare
  * 520, a rate limit, a dropped connection): waits of 2, 4, 8, 16, 30 and 30 seconds, so about
  * 90 seconds in all. That rides out a provider's usual "retry after 60 seconds" without leaving
- * a chat hanging. pi's default (3 tries, 14 seconds) gave up during short OpenAI outages.
+ * a chat hanging. The previous default (3 tries, 14 seconds) gave up during short OpenAI outages.
  */
 export const MODEL_RETRY = {
   enabled: true,
@@ -125,7 +128,7 @@ export const MODEL_RETRY = {
 } as const;
 
 /**
- * When pi summarises the older part of a long chat. Its defaults (compact 16K before the end,
+ * When Shipmate summarises the older part of a long chat. Its defaults (compact 16K before the end,
  * keep the last 20K) suit large windows; on a small local one they leave a summarised chat still
  * too full to reply, so both scale down to a quarter of the window there.
  */
@@ -144,8 +147,8 @@ export function splitModelRef(ref: string): { provider: string; id: string } | u
 }
 
 /**
- * One crew member = one pi AgentSession rooted at the crew folder.
- * pi discovers skills and prompt templates in that folder; CREW.md is injected as the
+ * Each crew member has an OpenCode tool loop and a Shipmate session.
+ * The resource loader discovers skills and prompt templates in that folder; CREW.md is injected as the
  * project context file, so the on-disk layout is the configuration.
  */
 export async function createCrewSession(options: CreateCrewSessionOptions): Promise<CrewSession> {
@@ -164,20 +167,47 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
   }
   if (!model) throw new Error(`crew ${crew.slug}: model ${crew.manifest.model} is not configured`);
 
-  const extensionFactories: InlineExtension[] = [];
+  const extensionFactories: InlineExtension[] = [
+    {
+      name: "shipmate-opencode",
+      factory(extensions) {
+        extensions.on("before_agent_start", ({ systemPromptOptions: prompt }) => {
+          if (prompt.customPrompt) return;
+          prompt.customPrompt = [
+            "You are an agent in ShipMate running on OpenCode. Follow your assigned role.",
+            "Use the tools supplied with this request. Respect the user's approvals and workspace boundaries.",
+            "For code edits, inspect the relevant files, make targeted changes, and verify the result.",
+            "Report what you tested and anything you could not verify.",
+          ].join(" ");
+          const visible = prompt.selectedTools.filter((name) => !prompt.hiddenTools.includes(name));
+          prompt.sections.tools = visible
+            .map((name) =>
+              prompt.toolSnippets[name] ? `${name}: ${prompt.toolSnippets[name]}` : name,
+            )
+            .join("\n");
+          prompt.sections.rules = [
+            ...new Set([
+              ...visible.flatMap((name) => prompt.toolGuidelines[name] ?? []),
+              ...prompt.promptGuidelines,
+            ]),
+          ].join("\n");
+        });
+      },
+    },
+  ];
   let assistance: TurnAssistance | undefined;
   if (options.assistedTurns) {
     extensionFactories.push({
       name: "shipmate-turn-assistance",
-      factory(pi) {
-        pi.on("tool_call", (event) => {
+      factory(extensions) {
+        extensions.on("tool_call", (event) => {
           const input = event.input as Record<string, unknown>;
           const block = assistance?.tools?.before(event.toolCallId, event.toolName, input);
           if (block)
             options.approvals?.().audit({ toolName: event.toolName, input, decision: "blocked" });
           return block;
         });
-        pi.on("context_with_system", ({ messages: original }) => {
+        extensions.on("context_with_system", ({ messages: original }) => {
           // Project declarations without modifying the session's active tools or
           // persisted history. Reopening a conversation restores the same permissions.
           const visible = (name: string) =>
@@ -214,7 +244,7 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
             return m;
           });
           if (!assistance?.guide) return { messages };
-          // Copy the request Pi sends. Keep the stored user text intact and never give a
+          // Copy the provider request. Keep the stored user text intact and never give a
           // model-generated checklist system privileges.
           const i = messages.findLastIndex((m) => m.role === "user");
           const user = messages[i];
@@ -234,7 +264,7 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
                 ];
           return { messages: messages.with(i, { ...user, content }) };
         });
-        pi.on("message_end", async ({ message }) => {
+        extensions.on("message_end", async ({ message }) => {
           if (
             !assistance ||
             message.role !== "assistant" ||
@@ -242,7 +272,7 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
             message.content.some((c) => c.type === "toolCall")
           )
             return;
-          // Finalize the same message before Pi persists it. Do not queue another user
+          // Finalize the same message before the transcript stores it. Do not queue another user
           // turn, retain the discarded draft or allow a second tool execution.
           const text = await assistance.review(message);
           if (!text) return;
@@ -254,8 +284,8 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
   if (options.isSelfHosted) {
     extensionFactories.push({
       name: "shipmate-local-budget",
-      factory(pi) {
-        pi.on("context_with_system", ({ messages }, ctx) => {
+      factory(extensions) {
+        extensions.on("context_with_system", ({ messages }, ctx) => {
           if (ctx.model && options.isSelfHosted?.(ctx.model.provider)) {
             const fitted = fitLocalTools(messages, ctx.model);
             return { messages: assistance?.tools ? describeLocalTools(fitted) : fitted };
@@ -361,7 +391,7 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
           }),
         ]
       : []),
-    // Replaces pi's built-in bash, so commands go to the sandbox, or on the Shipmate host run
+    // Replaces the built-in bash, so commands go to the sandbox, or on the Shipmate host run
     // without Shipmate's secrets and its NODE_ENV (see childEnv).
     ...(workspace || shell
       ? [
@@ -380,19 +410,48 @@ export async function createCrewSession(options: CreateCrewSessionOptions): Prom
       ]
     : undefined;
 
-  const { session } = await createAgentSession({
+  const settingsManager = SettingsManager.inMemory({
+    retry: MODEL_RETRY,
+    compaction: compactionFor(model.contextWindow),
+  });
+  const previous = sessionManager.buildSessionContext();
+  const hasLevel = sessionManager
+    .getBranch()
+    .some((entry) => entry.type === "thinking_level_change");
+  const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+  const restored = hasLevel && levels.find((level) => level === previous.thinkingLevel);
+  const thinkingLevel = clampThinkingLevel(model, restored || "medium");
+  if (!previous.messages.length) sessionManager.appendModelChange(model.provider, model.id);
+  if (!hasLevel) sessionManager.appendThinkingLevelChange(thinkingLevel);
+
+  // Keep the existing on-disk transcript and approval extensions. The provider transport
+  // resolves stored credentials per call, including after a model switch or token refresh.
+  const extensionRunnerRef: { current?: ExtensionRunner } = {};
+  const agent = new OpenCodeAgent({
+    initialState: { model, thinkingLevel, messages: previous.messages },
+    convertToLlm,
+    sessionId: sessionManager.getSessionId(),
+    transformContext: async (messages) =>
+      extensionRunnerRef.current?.emitContext(messages) ?? messages,
+    streamFn: (selected, context, request) =>
+      modelRuntime.streamSimple(selected, context, {
+        ...settingsManager.getProviderRetrySettings(),
+        timeoutMs: settingsManager.getHttpIdleTimeoutMs() || 2_147_483_647,
+        ...request,
+      }),
+  });
+  const session = new AgentSession({
+    agent,
     cwd,
-    agentDir,
     modelRuntime,
-    model,
-    ...(tools ? { tools } : {}),
     customTools,
     resourceLoader,
     sessionManager,
-    settingsManager: SettingsManager.inMemory({
-      retry: MODEL_RETRY,
-      compaction: compactionFor(model.contextWindow),
-    }),
+    settingsManager,
+    extensionRunnerRef,
+    initialActiveToolNames: tools ?? ["read", "bash", "edit", "write"],
+    usesDefaultTools: !tools,
+    ...(tools ? { allowedToolNames: tools } : {}),
   });
   if (mcpServers.length) await session.bindExtensions({});
 

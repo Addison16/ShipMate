@@ -26,7 +26,7 @@ export function contextShare(c: ChatContextDto | null): number | null {
 }
 
 const ENGINE_NOTE: Record<ChatContextDto["engine"], string> = {
-  pi: "When it fills up, older messages get summed up to make room.",
+  opencode: "When it fills up, older messages get summed up to make room.",
   "claude-code": "When it fills up, Claude Code sums up older messages to make room.",
   codex: "Codex handles its own context and doesn't say how full it is.",
   cursor: "Cursor handles its own context and doesn't say how full it is.",

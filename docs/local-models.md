@@ -1,8 +1,21 @@
-# Local models with Ollama
+# Local models with OpenCode
 
 Shipmate can run entirely on your own hardware, with no API key and no cost per message, using
 [Ollama](https://ollama.com). The `docker-compose.yml` ships an optional `ollama` service that
 is off until you ask for it.
+
+## Using an existing model server
+
+OpenCode uses the local provider already saved in Shipmate. For a new llama.cpp, vLLM or
+LM Studio server, choose **Providers → Add a provider → Any OpenAI-compatible server**.
+Enter its base URL ending in `/v1`, using an address the Shipmate container can reach.
+Choose the exact model ID the server lists, then select it for the crew member or as the
+default under **Settings → General**. For a local Mistral 5 Nano Preview build, the model ID
+can depend on the server alias and the file you loaded.
+
+Use a chat template that supports tool calls. Ask the agent to read a known file in its
+workspace and confirm you see the tool run before asking it to edit files. Set the context
+size to the window actually loaded on the server if automatic detection is unavailable.
 
 ## One command
 
@@ -48,7 +61,7 @@ scheduled watch) the local one by setting `model: ollama/qwen3:4b` in their crew
 ## Planning and checking answers
 
 An owner can change **Settings → General → Local reasoning**. This applies to messages and
-attachments in Pi chats on Ollama and custom OpenAI-compatible servers. Those servers
+attachments in OpenCode chats on Ollama and custom OpenAI-compatible servers. Those servers
 can include hosted endpoints that charge per request. Routines, delegated jobs, CLI engines and
 chats using built-in cloud providers keep their normal behavior.
 
@@ -101,7 +114,7 @@ does not receive the extra profile hint. The answer itself can reveal the topic.
 
 The owner can change **Settings → General → Lookup limit per local reply** for
 everyone on the instance. The choice applies to the next reply with local reasoning
-set to **Auto** or **Thorough** on the built-in Pi engine. New and upgraded
+set to **Auto** or **Thorough** on OpenCode. New and upgraded
 installations start on **Extended** until the owner chooses another mode.
 
 | Mode | Lookups per reply |
@@ -131,7 +144,7 @@ The usual folder restrictions, approvals and duplicate checks still apply.
 Shipmate never retries a write or command automatically. Auto reviews a turn after
 a failed tool call or three results, even if it started as a simple question. Extra planning and review
 calls run sequentially, each with a 60-second timeout, and count toward usage.
-On the built-in Pi engine, the bundled Playwright browser can go up to three
+On OpenCode, the bundled Playwright browser can go up to three
 minutes without reporting progress. If a check times out, inspect the current
 page before doing anything else. The action may already have run.
 

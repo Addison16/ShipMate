@@ -1,7 +1,7 @@
 import { CrewManifest } from "@shipmate/core";
 import { parse, parseDocument } from "yaml";
 
-/** pi's built-in tools; an empty `tools` list means all of them. */
+/** Shipmate's built-in tools. An empty `tools` list means all of them. */
 export const BUILTIN_TOOLS: Array<{ id: string; label: string }> = [
   { id: "read", label: "Read files" },
   { id: "write", label: "Write files" },
@@ -73,7 +73,7 @@ export interface ManifestForm {
   visionModel: string;
   /** Tried in order when `model` hits a usage or rate limit; empty uses the crew default's. */
   backupModels: string[];
-  backend: "pi" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
+  backend: "opencode" | "claude-code-cli" | "codex-cli" | "cursor-cli" | "gemini-cli";
   codexSandbox: CodexSandbox;
   cursorMode: CursorMode;
   geminiMode: GeminiMode;
@@ -227,14 +227,14 @@ export type Engine = ManifestForm["backend"];
 
 /**
  * Move a crew member to another engine. Claude Code, Codex, Cursor and Gemini CLI run on their
- * own sign-ins, so a model from another provider is left for the CLI's own default; back on pi, a
+ * own sign-ins, so a model from another provider is left for the CLI's own default; back on OpenCode, a
  * Claude subscription, Codex, Cursor or Gemini CLI model makes way for the crew default.
  */
 export function switchEngine(form: ManifestForm, engine: Engine): Partial<ManifestForm> {
   if (engine === form.backend) return {};
-  const cliModel = engineFor(form.model) !== "pi";
-  return engine === "pi"
-    ? { backend: "pi", ...(cliModel ? { model: "default" } : {}) }
+  const cliModel = engineFor(form.model) !== "opencode";
+  return engine === "opencode"
+    ? { backend: "opencode", ...(cliModel ? { model: "default" } : {}) }
     : { backend: engine };
 }
 
@@ -247,13 +247,13 @@ export function engineFor(model: string): Engine {
   if (model.startsWith("codex/")) return "codex-cli";
   if (model.startsWith("cursor/")) return "cursor-cli";
   if (model.startsWith("gemini-cli/")) return "gemini-cli";
-  return "pi";
+  return "opencode";
 }
 
 /** An engine's name as the Engine field shows it. */
 export function engineName(engine: Engine): string {
   return {
-    pi: "Shipmate",
+    opencode: "OpenCode",
     "claude-code-cli": "Claude Code",
     "codex-cli": "Codex",
     "cursor-cli": "Cursor",
@@ -272,7 +272,7 @@ export function effectiveEngine(
 ): Engine {
   if (form.model !== "default") return form.backend;
   const viaDefault = engineFor(crewDefault);
-  return viaDefault === "pi" ? form.backend : viaDefault;
+  return viaDefault === "opencode" ? form.backend : viaDefault;
 }
 
 export type CodexSandbox = "read-only" | "workspace-write" | "danger-full-access";

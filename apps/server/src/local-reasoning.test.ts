@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -6,6 +6,7 @@ import {
   fauxThinking,
   fauxToolCall,
   fauxAssistantMessage as reply,
+  type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { usageEvents, users } from "@shipmate/db";
@@ -267,6 +268,101 @@ describe.skipIf(!db)("local reasoning through Pi", () => {
     } finally {
       stop();
     }
+  });
+
+  it("defaults to Extended, persists owner choices and rejects unknown lookup modes", async () => {
+    const mode = async () => (await api("GET", "/api/settings")).json().localLookupMode;
+    expect(await mode()).toBe("extended");
+    try {
+      for (const localLookupMode of ["standard", "developer", "unlimited", "extended"]) {
+        expect((await settings({ localLookupMode })).json().localLookupMode).toBe(localLookupMode);
+        await settings({ localReasoning: "auto" });
+        expect(await mode()).toBe(localLookupMode);
+      }
+      expect((await settings({ localLookupMode: "invalid" })).statusCode).toBe(400);
+      expect(await mode()).toBe("extended");
+      await t.app.services.settings.setJson("localLookupMode", "invalid");
+      expect(await mode()).toBe("extended");
+    } finally {
+      await settings({ localLookupMode: "extended" });
+    }
+  });
+
+  it("ends a loop of identical successful Pi calls in Unlimited and resets on the next reply", async () => {
+    const id = await create();
+    const prompts: string[] = [];
+    const visible: string[][] = [];
+    try {
+      await settings({ localLookupMode: "unlimited" });
+      const capture = ({ messages }: TranscriptContext) => {
+        prompts.push(JSON.stringify(messages.findLast((m) => m.role === "user")));
+        visible.push(
+          messages.flatMap((m) =>
+            m.role === "system" ? (m.toolsAdded?.map((t) => t.name) ?? []) : [],
+          ),
+        );
+        return reply("The Captain is on the crew.");
+      };
+      t.faux.setResponses([
+        ...Array.from({ length: 7 }, () => reply(fauxToolCall("list_crew", {}))),
+        capture,
+        reply("YES"),
+        capture,
+      ]);
+      await send(id, "List the crew.");
+      await send(id, "Who is on the crew?");
+      expect(prompts[0]).toContain("Repeated calls made no progress");
+      expect(visible[0]).not.toContain("list_crew");
+      expect(prompts[1]).not.toContain("no progress");
+      expect(visible[1]).toContain("list_crew");
+    } finally {
+      await settings({ localLookupMode: "extended" });
+    }
+  });
+
+  it("applies Standard through Pi and verifies both files edited after 32 lookups", async () => {
+    const id = await create();
+    const dir = t.app.services.crew.folder("captain").dir;
+    const source = "camera.js";
+    const page = "preview.html";
+    writeFileSync(join(dir, source), `${"resize();\n".repeat(31)}createRoom();`);
+    writeFileSync(join(dir, page), '<script src="camera.js?v=6"></script>');
+    const edit = (path: string, oldText: string, newText: string) =>
+      fauxToolCall("edit", { path, edits: [{ oldText, newText }] });
+    const reads = Array.from({ length: 32 }, (_, i) =>
+      fauxToolCall("read", { path: source, offset: i + 1, limit: 1 }),
+    );
+    let request = "";
+    let verification = "";
+    t.faux.setResponses([
+      reply(reads),
+      (ctx) => {
+        request = JSON.stringify(ctx);
+        return reply([
+          edit(source, "createRoom();", "createRoom(); resize();"),
+          edit(page, "v=6", "v=7"),
+        ]);
+      },
+      reply(fauxToolCall("read", { path: page })),
+      (ctx) => {
+        verification = JSON.stringify(ctx.messages.at(-1));
+        return reply("Updated both files.");
+      },
+      reply("YES"),
+    ]);
+    try {
+      await settings({ localLookupMode: "standard" });
+      expect(await send(id, "Edit the JavaScript file and its asset version.")).toBe(
+        "Updated both files.",
+      );
+    } finally {
+      await settings({ localLookupMode: "extended" });
+    }
+    expect(request).toContain("8 finishing calls left");
+    expect(request).toContain('"name":"edit"');
+    expect(verification).toContain("camera.js?v=7");
+    expect(readFileSync(join(dir, source), "utf8")).toContain("createRoom(); resize();");
+    expect(readFileSync(join(dir, page), "utf8")).toContain("camera.js?v=7");
   });
 
   it("meters each local app agent and gives only the lead agent tools and publication rights", async () => {

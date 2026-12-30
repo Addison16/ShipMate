@@ -1,9 +1,10 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ServerEvent } from "@shipmate/core";
 import { childEnv } from "@shipmate/crew";
+import { loadCatalog } from "@shipmate/mcp-catalog";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cliAllowedTools } from "./claude-cli-turn.js";
-import { browserArgs } from "./services/mcp.js";
+import { browserArgs, toConfig } from "./services/mcp.js";
 import { answerBy, TEST_DATABASE_URL, tasksSettled, testApp } from "./testing.js";
 
 describe("crew environment and servers", () => {
@@ -28,6 +29,16 @@ describe("crew environment and servers", () => {
       "/usr/bin/chromium",
     ]);
     expect(browserArgs({})).toEqual(["--isolated"]);
+  });
+
+  it("allows three minutes without progress only for the bundled Playwright server", () => {
+    const catalog = loadCatalog();
+    const browser = catalog.find((entry) => entry.id === "browser");
+    if (!browser) throw new Error("Missing browser");
+    expect(toConfig(browser, {}, "/crew").timeout).toBe(180);
+    expect(toConfig({ ...browser, args: ["another-server"] }, {}, "/crew").timeout).toBeUndefined();
+    for (const entry of catalog.filter((entry) => entry.id !== "browser"))
+      expect(toConfig(entry, {}, "/crew").timeout).toBeUndefined();
   });
 });
 

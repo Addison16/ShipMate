@@ -11,6 +11,17 @@ describe("tool summaries", () => {
     ["read", "Repeated file read blocked.", "repeated call"],
     ["read", "Only files inside /private-folder are available.", "allowed folders"],
     ["read", "No more tool calls this turn.", "tool limit"],
+    [
+      "grep",
+      "Only pending edits and verification of saved changes remain available.",
+      "lookup limit",
+    ],
+    [
+      "mcp__browser__browser_evaluate",
+      "MCP request timed out after 60000ms",
+      "shorter observations",
+    ],
+    ["mcp__other__tool", "MCP request timed out after 60000ms", "tool timed out"],
     ["read", "The person declined this action.", "not approved"],
     ["bash", "Bash found an unmatched quote.", "unmatched quote"],
     ["bash", "This shell has no rg.", "Ripgrep"],

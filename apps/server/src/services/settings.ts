@@ -1,4 +1,9 @@
-import type { LocalReasoning } from "@shipmate/core";
+import {
+  DEFAULT_LOCAL_LOOKUP_MODE,
+  LOCAL_LOOKUP_MODES,
+  type LocalLookupMode,
+  type LocalReasoning,
+} from "@shipmate/core";
 import type { Db } from "@shipmate/db";
 import { settings } from "@shipmate/db";
 import { eq, inArray } from "drizzle-orm";
@@ -9,6 +14,7 @@ export interface InstanceSettings {
   /** Model for photos when a crew member's cannot see images; "" = pick automatically. */
   visionModel: string;
   localReasoning: LocalReasoning;
+  localLookupMode: LocalLookupMode;
   localReviewer: string;
   localSimpleModel: string;
   localComplexModel: string;
@@ -20,6 +26,7 @@ export const DEFAULT_SETTINGS: InstanceSettings = {
   defaultModel: "anthropic/claude-sonnet-5-5",
   visionModel: "",
   localReasoning: "auto",
+  localLookupMode: DEFAULT_LOCAL_LOOKUP_MODE,
   localReviewer: "",
   localSimpleModel: "",
   localComplexModel: "",
@@ -46,6 +53,9 @@ export class SettingsService {
         if (row.value === "auto" || row.value === "off" || row.value === "thorough") {
           out.localReasoning = row.value;
         }
+      } else if (row.key === "localLookupMode") {
+        out.localLookupMode =
+          LOCAL_LOOKUP_MODES.find((mode) => mode === row.value) ?? DEFAULT_LOCAL_LOOKUP_MODE;
       } else if (
         row.key === "captainName" ||
         row.key === "defaultModel" ||

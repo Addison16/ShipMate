@@ -1,4 +1,11 @@
-import { type LocalReasoning, STOCK_CAPTAIN_NAME } from "@shipmate/core";
+import {
+  DEFAULT_LOCAL_LOOKUP_MODE,
+  LOCAL_LOOKUP_LIMITS,
+  LOCAL_LOOKUP_MODES,
+  type LocalLookupMode,
+  type LocalReasoning,
+  STOCK_CAPTAIN_NAME,
+} from "@shipmate/core";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api, errorMessage } from "../api.js";
 import { useCrewName, useThemeText, useThemeWords } from "../appearance.js";
@@ -284,6 +291,8 @@ function InstanceSettings() {
   const [backupModels, setBackupModels] = useState<string[]>([]);
   const [tasksAtOnce, setTasksAtOnce] = useState(3);
   const [localReasoning, setLocalReasoning] = useState<LocalReasoning>("auto");
+  const [localLookupMode, setLocalLookupMode] =
+    useState<LocalLookupMode>(DEFAULT_LOCAL_LOOKUP_MODE);
   const [localReviewer, setLocalReviewer] = useState("");
   const [localSimpleModel, setLocalSimpleModel] = useState("");
   const [localComplexModel, setLocalComplexModel] = useState("");
@@ -303,6 +312,7 @@ function InstanceSettings() {
       setBackupModels(settings.data.backupModels ?? []);
       setTasksAtOnce(settings.data.tasksAtOnce);
       setLocalReasoning(settings.data.localReasoning);
+      setLocalLookupMode(settings.data.localLookupMode ?? DEFAULT_LOCAL_LOOKUP_MODE);
       setLocalReviewer(settings.data.localReviewer);
       setLocalSimpleModel(settings.data.localSimpleModel);
       setLocalComplexModel(settings.data.localComplexModel);
@@ -322,6 +332,7 @@ function InstanceSettings() {
         defaultModel,
         backupModels,
         localReasoning,
+        ...(localLookupMode !== settings.data?.localLookupMode ? { localLookupMode } : {}),
         ...(learnSolutions !== settings.data?.learnSolutions ? { learnSolutions } : {}),
         ...(localSimpleModel !== settings.data?.localSimpleModel ? { localSimpleModel } : {}),
         ...(localComplexModel !== settings.data?.localComplexModel ? { localComplexModel } : {}),
@@ -433,6 +444,23 @@ function InstanceSettings() {
             <option value="auto">Auto</option>
             <option value="thorough">Thorough · plan and review every eligible request</option>
             <option value="off">Off · no extra calls</option>
+          </SelectField>
+          <SelectField
+            label="Lookup limit per local reply"
+            hint="Counts file reads, searches and other lookups. Loop detection stays on even in Unlimited. Approvals and Stop still work."
+            disabled={!owner || localReasoning === "off"}
+            value={localLookupMode}
+            onChange={(e) => setLocalLookupMode(e.target.value as LocalLookupMode)}
+          >
+            {LOCAL_LOOKUP_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {mode.charAt(0).toUpperCase() + mode.slice(1)} ·{" "}
+                {LOCAL_LOOKUP_LIMITS[mode] === null
+                  ? "No fixed limit"
+                  : `${LOCAL_LOOKUP_LIMITS[mode]} lookups`}
+                {mode === DEFAULT_LOCAL_LOOKUP_MODE ? " (default)" : ""}
+              </option>
+            ))}
           </SelectField>
           {(
             [

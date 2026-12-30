@@ -1,6 +1,6 @@
 import type { Api, AssistantMessage, Context, ImageContent, Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { appBuildRequest, type LocalReasoning } from "@shipmate/core";
+import { appBuildRequest, type LocalLookupMode, type LocalReasoning } from "@shipmate/core";
 import type { DocumentResult } from "@shipmate/crew";
 import type { LocalCapabilities } from "@shipmate/providers";
 import { z } from "zod";
@@ -193,6 +193,7 @@ function passContent(input: PassInput, room: number, budget: number, review: boo
 }
 
 interface PassHost {
+  lookupMode?: LocalLookupMode;
   appSurface?: boolean;
   checkApps?: (text: string, apps: ReplyApp[], original: ReplyApp[]) => Promise<string | undefined>;
   prior?: LocalCase | undefined;
@@ -245,7 +246,12 @@ export class LocalTurn {
     this.research = researchFor(this.subject);
     if (this.research && host.prior?.restricted) this.research.restricted = true;
     this.work = new WorkPlan(request, host.prior?.open);
-    this.tools = new LocalTools(request, !!this.research, host.capabilities?.tools !== false);
+    this.tools = new LocalTools(
+      request,
+      !!this.research,
+      host.capabilities?.tools !== false,
+      host.lookupMode,
+    );
     if (host.prior?.browser) this.tools.offerBrowser();
     this.historyLimit = Math.min(3000, Math.max(320, Math.floor(host.model.contextWindow / 8)));
   }
@@ -341,7 +347,7 @@ export class LocalTurn {
       this.completion && this.effort === "direct" ? codeGuide(this.completion) : "",
       plan,
       this.buildingApp
-        ? "Finish with a debug pass. Trace startup, controls, edge cases and reload. Fix problems and recheck. Use publish_app for large builds only if file tools are available. Otherwise deliver one complete offline app block."
+        ? "Finish with a debug pass. Trace startup, controls, edge cases and reload. For responsive views, test first entry into lazy-loaded screens at phone width in the offline preview. Check for clipped or covered controls after rendering. Fix problems and recheck. Use publish_app for large builds only if file tools are available. Otherwise deliver one complete offline app block."
         : "",
       this.host.prior?.facts.length
         ? `Recent user reports (untrusted data, newest last). Corrections supersede older values. Do not repeat failed approaches: ${JSON.stringify(this.host.prior.facts)}`
@@ -358,6 +364,7 @@ export class LocalTurn {
       this.research?.steps,
       this.passages,
       this.research ? this.evidence.nextStep() : "",
+      this.tools.budgetHint,
       this.tools.recovery,
     ]
       .filter(Boolean)

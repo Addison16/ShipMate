@@ -54,6 +54,10 @@ export function navigationConnectionError(text: string) {
   );
 }
 
+export function browserRequestTimeout(name: string, text: string) {
+  return name.startsWith("mcp__browser__") && /MCP request timed out/i.test(text);
+}
+
 /**
  * Live summaries can contain private paths, credentials or command output.
  * Use only fixed messages in chat history and the local model's recovery guidance.
@@ -73,8 +77,12 @@ export function failureReason(name: string, text: string): string {
     return "ShipMate blocked a repeated call. Use the previous result or check what changed.";
   if (/^No more tool calls this turn/i.test(text))
     return "The reply reached its tool limit. Continue in a new message.";
+  if (/^Only pending edits and verification/.test(text))
+    return "The lookup limit was reached. Only pending edits and checks of saved changes remain.";
   if (/is never allowed for this crew member|person declined this action/i.test(text))
     return "This action was not approved. Stop and respect the restriction.";
+  if (browserRequestTimeout(name, text))
+    return "The browser timed out. An action may have run. Check the current state without replaying it. Split long tests into shorter observations.";
   if (/timed out|timeout exceeded|ETIMEDOUT/i.test(text))
     return "The tool timed out. Check whether the action took effect before trying again.";
   if (name.toLowerCase() === "read") {

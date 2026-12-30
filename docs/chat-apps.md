@@ -89,6 +89,14 @@ a star, miss three, restart, and reload to check the best score. A passing code 
 cannot establish that the scoring, controls or saved progress work. Use **Fix it** for
 runtime errors and **Change…** to describe behavior you want corrected.
 
+For a canvas game, try the offline preview at phone width before resizing it.
+Open each screen for the first time and revisit it. Check that each new camera
+uses the current canvas size. After switching views, wait for a rendered frame
+and stable positions before reading coordinates. Check that the point falls
+inside the visible canvas and that `document.elementFromPoint(x, y)` returns
+the intended target. This catches controls hidden behind panels as well as
+controls drawn outside the frame.
+
 ## Apps keep running
 
 Close an app's panel, switch chats or go to another page of Shipmate, and the app keeps going:

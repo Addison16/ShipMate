@@ -1,4 +1,4 @@
-import { browserClick, browserNavigate, browserSnapshot } from "@shipmate/core";
+import { browserClick, browserEvaluate, browserNavigate, browserSnapshot } from "@shipmate/core";
 import { describe, expect, it } from "vitest";
 import { bareTradeTerm, WorkPlan } from "./local-case.js";
 import { LocalTools } from "./local-tools.js";
@@ -52,7 +52,7 @@ describe("local preview navigation", () => {
   );
 
   it("counts preview retries against the existing lookup limit", () => {
-    const tools = new LocalTools("Test my preview", false);
+    const tools = new LocalTools("Test my preview", false, true, "standard");
     for (let i = 0; i < 31; i++) {
       expect(tools.before("read", "read", { path: `file-${i}` })).toBeUndefined();
       tools.result("read", false);
@@ -101,6 +101,211 @@ describe("local preview navigation", () => {
     expect(tools.before("repeat", browserNavigate, { url })?.reason).toContain(
       "Navigation blocked",
     );
+  });
+});
+
+describe("local lookup modes and loop detection", () => {
+  it.each([
+    [undefined, 128],
+    ["standard", 32],
+    ["extended", 128],
+    ["developer", 512],
+  ] as const)(
+    "allows %s mode exactly %i lookups, then protects the finishing calls",
+    (mode, limit) => {
+      const tools = new LocalTools("Debug my game", false, true, mode);
+      for (let i = 0; i < limit; i++) {
+        expect(tools.limited).toBe(false);
+        if (i === limit - 4) expect(tools.budgetHint).toContain("4 lookups");
+        expect(tools.before("read", "read", { path: "file", offset: i + 1 })).toBeUndefined();
+        tools.result("read", false, "identical lines in different places");
+      }
+      expect(tools.loopDetected).toBe(false);
+      expect(tools.limited).toBe(true);
+      expect(tools.budgetHint).toContain("8 finishing calls");
+    },
+  );
+
+  it("allows productive work beyond Developer in Unlimited, then stops an alternating loop", () => {
+    const tools = new LocalTools("Look up a manual", true, true, "unlimited");
+    for (let i = 0; i < 1024; i++) {
+      expect(tools.before("doc", "read_document", { part: i })).toBeUndefined();
+      tools.result("doc", false);
+    }
+    expect(tools.budgetHint).toBe("");
+    for (let i = 0; i < 8; i++) {
+      const name = i % 2 ? browserNavigate : browserSnapshot;
+      expect(tools.before("browser", name, {})).toBeUndefined();
+      tools.result("browser", false, "same page");
+      if (i === 5) expect(tools.budgetHint).toContain("no progress");
+    }
+    expect(tools.loopDetected).toBe(true);
+    expect(tools.stopped).toBe(true);
+    expect(tools.before("next", browserSnapshot, {})?.terminate).toBe(true);
+  });
+
+  it.each(["standard", "extended", "developer", "unlimited"] as const)(
+    "allows changed results in %s and stops repeated commands with unchanged results",
+    (mode) => {
+      const tools = new LocalTools("Debug the app", false, true, mode);
+      const poll = (value: number) => {
+        expect(tools.before("poll", "bash", { command: "status" })).toBeUndefined();
+        tools.result("poll", false, [
+          { type: "text", text: "unchanged private output" },
+          { type: "text", text: `loaded ${value}` },
+        ]);
+      };
+      for (let i = 0; i < 20; i++) poll(i);
+      expect(tools.limited).toBe(false);
+      for (let i = 0; i < 6; i++) poll(19);
+      expect(tools.budgetHint).toContain("no progress");
+      expect(tools.budgetHint).not.toContain("private output");
+      expect(tools.visible("edit")).toBe(true);
+      expect(tools.visible("grep")).toBe(false);
+      expect(tools.before("fix", "edit", { path: "app.js" })).toBeUndefined();
+      tools.result("fix", false);
+      poll(20);
+      expect(tools.budgetHint).toContain("6 finishing calls");
+    },
+  );
+
+  it("resets isolated blocks after progress without reopening a denied action", () => {
+    const tools = new LocalTools("Debug my game", false);
+    const denied = { path: "private.js" };
+    tools.before("denied", "edit", denied);
+    tools.result("denied", true, "The person declined this action.");
+    for (let i = 0; i < 6; i++) {
+      expect(tools.before("again", "edit", denied)?.block).toBe(true);
+      expect(tools.before("save", "edit", { path: `${i}.js` })).toBeUndefined();
+      tools.result("save", false);
+    }
+    expect(tools.limited).toBe(false);
+    expect(tools.before("still-denied", "edit", denied)?.block).toBe(true);
+  });
+
+  it("stops six consecutive failures even with varying inputs, steering and a late result", () => {
+    const tools = new LocalTools("Debug my app", false, true, "unlimited");
+    tools.before("pending", "read", { path: "known" });
+    for (let i = 0; i < 6; i++) {
+      expect(tools.before("miss", "read", { path: `missing-${i}` })).toBeUndefined();
+      tools.result("miss", true, "ENOENT");
+    }
+    tools.include("Use other files");
+    tools.result("pending", false);
+    expect(tools.loopDetected).toBe(true);
+    expect(tools.budgetHint).toContain("8 finishing calls");
+    expect(tools.visible("read")).toBe(false);
+  });
+
+  it("catches an identical write/read cycle despite new file revisions", () => {
+    const tools = new LocalTools("Debug my app", false, true, "unlimited");
+    const write = { path: "index.html", content: "same" };
+    for (let i = 0; i < 4; i++) {
+      expect(tools.before("write", "write", write)).toBeUndefined();
+      tools.result("write", false, "saved");
+      expect(tools.before("read", "read", { path: write.path })).toBeUndefined();
+      tools.result("read", false, write.content);
+    }
+    expect(tools.loopDetected).toBe(true);
+    expect(tools.before("again", "write", write)?.terminate).toBe(true);
+  });
+});
+
+describe("finishing a local coding turn", () => {
+  const exhaust = (tools: LocalTools) => {
+    for (let i = 0; i < 32; i++) {
+      expect(tools.before("read", "read", { path: `src/${i}.js` })).toBeUndefined();
+      tools.result("read", false);
+    }
+  };
+
+  it("saves both remaining edits and verifies them after the lookup limit", () => {
+    const tools = new LocalTools("Fix my game", false, true, "standard");
+    tools.expand();
+    exhaust(tools);
+    expect(tools.visible("edit")).toBe(true);
+    expect(tools.visible("search_web")).toBe(false);
+    expect(tools.visible("server_ssh")).toBe(false);
+    expect(tools.visible("bash")).toBe(false);
+    expect(tools.stopped).toBe(false);
+    expect(tools.budgetHint).toContain("8");
+    for (const path of ["rooms.js", "index.html"]) {
+      expect(tools.before(path, "edit", { path })).toBeUndefined();
+      tools.result(path, false);
+    }
+    expect(tools.before("verify", "read", { path: "./rooms.js" })).toBeUndefined();
+    tools.result("verify", false);
+    for (const name of ["bash", browserNavigate, browserEvaluate, browserSnapshot, "publish_app"]) {
+      expect(tools.visible(name)).toBe(true);
+      expect(tools.before(name, name, {})).toBeUndefined();
+      tools.result(name, false);
+    }
+    tools.include("Keep editing the app");
+    expect(tools.stopped).toBe(true);
+    expect(tools.visible("edit")).toBe(false);
+    expect(tools.before("extra", "write", { path: "next.js" })?.terminate).toBe(true);
+  });
+
+  it("warns before the limit and does not refill the reserve on a failed or pending edit", () => {
+    const tools = new LocalTools("Debug the game", false, true, "standard");
+    for (let i = 0; i < 28; i++) {
+      tools.before("read", "read", { path: String(i) });
+      tools.result("read", false);
+    }
+    expect(tools.budgetHint).toContain("4 lookups");
+    for (let i = 28; i < 32; i++) {
+      tools.before("read", "read", { path: String(i) });
+      tools.result("read", false);
+    }
+    expect(tools.before("denied", "write", { path: "missing.js" })).toBeUndefined();
+    tools.result("denied", true, "The person declined this action.");
+    expect(tools.visible("bash")).toBe(false);
+    expect(tools.visible("read")).toBe(false);
+    for (let i = 0; i < 7; i++)
+      expect(tools.before(String(i), "edit", { path: String(i) })).toBeUndefined();
+    expect(tools.before("extra", "edit", { path: "other" })?.terminate).toBe(true);
+    tools.result("0", false);
+    expect(tools.visible("bash")).toBe(false);
+  });
+
+  it("preserves duplicate protection after three blocks and allows a different fix", () => {
+    const tools = new LocalTools("Debug my game", false);
+    tools.before("old", "edit", { path: "old.js" });
+    tools.result("old", true, "The person declined this action.");
+    for (let i = 0; i < 3; i++)
+      expect(tools.before(String(i), "edit", { path: "old.js" })?.block).toBe(true);
+    expect(tools.before("new", "edit", { path: "new.js" })).toBeUndefined();
+    tools.result("new", false);
+    expect(tools.visible(browserEvaluate)).toBe(false);
+    expect(tools.before("denied", "edit", { path: "old.js" })?.block).toBe(true);
+    expect(tools.before("stop", "write", { path: "next.js" })?.terminate).toBe(true);
+  });
+
+  it("keeps general research, unrelated reads and unsupported models out of the reserve", () => {
+    const research = new LocalTools("Look up an HVAC manual", true, true, "standard");
+    for (let i = 0; i < 32; i++) {
+      research.before("doc", "read_document", { part: i });
+      research.result("doc", false);
+    }
+    expect(research.before("edit", "edit", { path: "example" })?.terminate).toBe(true);
+    const tools = new LocalTools("Fix a game", false, true, "standard");
+    exhaust(tools);
+    tools.before("save", "write", { path: "game.html" });
+    tools.result("save", false);
+    expect(tools.before("elsewhere", "read", { path: "other.html" })?.block).toBe(true);
+    const disabled = new LocalTools("Fix a game", false, false);
+    expect(disabled.visible("write")).toBe(false);
+    expect(disabled.before("save", "write", { path: "game.html" })?.terminate).toBe(true);
+  });
+
+  it("guides shorter observations after a browser timeout without repeating the call", () => {
+    const tools = new LocalTools("Debug my game", false);
+    const args = { function: "async () => window.runLongTest()" };
+    tools.before("test", browserEvaluate, args);
+    tools.result("test", true, "MCP request timed out after 60000ms");
+    expect(tools.recovery).toContain("shorter");
+    expect(tools.before("same", browserEvaluate, args)?.block).toBe(true);
+    expect(tools.before("check", browserSnapshot, {})).toBeUndefined();
   });
 });
 
@@ -223,12 +428,15 @@ describe("adaptive local guardrails", () => {
   });
 
   it("keeps the overall read budget across file changes", () => {
-    const tools = new LocalTools("Edit a file", false);
+    const tools = new LocalTools("Edit a file", false, true, "standard");
     for (let i = 0; i < 32; i++) {
       expect(tools.before("read", "read", { path: "a" })).toBeUndefined();
       tools.result("read", false);
       if (i < 31) {
-        tools.before("edit", "edit", { path: "a" });
+        tools.before("edit", "edit", {
+          path: "a",
+          edits: [{ oldText: String(i), newText: String(i + 1) }],
+        });
         tools.result("edit", false);
       }
     }

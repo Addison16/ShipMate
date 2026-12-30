@@ -8,6 +8,7 @@ export * from "./discord-alerts.js";
 export * from "./host-setup.js";
 export * from "./hosts.js";
 export * from "./live-tools.js";
+export * from "./local-lookups.js";
 export * from "./memory.js";
 export * from "./monitoring.js";
 export * from "./onboarding.js";

@@ -6,7 +6,7 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
-- OpenCode runs local models, API-key agents and ChatGPT plan sessions. Existing Pi crew settings upgrade automatically and keep your model, permissions and chat history. [Using a local model server](docs/local-models.md#using-an-existing-model-server)
+- OpenCode runs local models, API-key agents and ChatGPT plan sessions. Existing Pi crew settings upgrade automatically and keep your model, permissions and chat history. [Release notes for v0.6.31](docs/releases/v0.6.31.md)
 
 - Choose Standard (32), Extended (128, default), Developer (512) or Unlimited under **Settings → General** for local lookups per reply. All four modes detect repeated failures and unchanged results. Local coding agents can finish edits and verify saved files after reaching a limit. Playwright checks can go up to three minutes without reporting progress. [Release notes for v0.6.30](docs/releases/v0.6.30.md)
 

@@ -5,7 +5,7 @@ import { useCrewName, useThemeText, useThemeWords } from "../appearance.js";
 import { isAdmin, useUser } from "../auth.js";
 import { Avatar } from "../components/Avatar.js";
 import { ExportCrewButton, ImportCrewPage } from "../components/CrewBundle.js";
-import { openDirectChat } from "../components/CrewChat.js";
+import { startNewChat } from "../components/CrewChat.js";
 import { CrewSettings } from "../components/CrewSettings.js";
 import { HostAccessCard } from "../components/HostAccessCard.js";
 import { NavIcon } from "../components/icons.js";
@@ -351,6 +351,7 @@ function CrewDetail({ slug }: { slug: string }) {
   const gemini = useResource(() => geminiCliApi.status().then((r) => r.geminiCli));
   const section = useRoute()[2];
   const tab: Tab = section === "persona" || section === "memory" ? section : "settings";
+  const [startingChat, setStartingChat] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   useServerEvents((ev) => {
     if (ev.type === "crew_changed") void detail.reload();
@@ -430,15 +431,17 @@ function CrewDetail({ slug }: { slug: string }) {
               {crew.status === "active" && (
                 <Button
                   variant="primary"
-                  onClick={() =>
-                    crew.captain
-                      ? navigate("/bridge")
-                      : void openDirectChat(crew.slug, () => {}).catch((err) =>
-                          setActionError(errorMessage(err)),
-                        )
-                  }
+                  disabled={startingChat}
+                  onClick={() => {
+                    setActionError(null);
+                    setStartingChat(true);
+                    void startNewChat(crew).catch((err) => {
+                      setActionError(errorMessage(err));
+                      setStartingChat(false);
+                    });
+                  }}
                 >
-                  Chat
+                  {startingChat ? "Starting…" : "New chat"}
                 </Button>
               )}
               <ExportCrewButton slug={crew.slug} />

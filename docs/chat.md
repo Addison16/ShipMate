@@ -18,13 +18,17 @@ computer. Discord, Telegram and Slack are covered in [discord-telegram-slack.md]
 
 ## Who you talk to
 
-Chat opens on "Who would you like to talk to?". Pick the Assistant (it hands work to the right
-agent) or any agent directly. **Chat with…** opens a searchable picker; on a phone the agents
-sit in a row of pictures above your chats. The chat header shows who answers, a link to their
-settings, **Hands-free**, **Start fresh**, and a ⋯ menu.
+Select **New chat** and choose the Assistant or an agent by name or role. The Assistant can
+hand work to other agents. Choosing an agent directly starts a separate conversation every time,
+even if you just talked to that agent or several agents use the same model.
 
-**Start fresh** (or typing `/new`) makes the agent forget the chat so far. The messages stay on
-screen below a divider.
+The cards on the Chat page, the pictures above the chat list on phones and **New chat** on an
+agent’s page also start new conversations. To continue a previous chat, select it from the list
+or search for it. The chat header shows who answers, a link to their settings, **Hands-free**,
+**Start fresh** and the ⋯ menu.
+
+**Start fresh** (or `/new`) resets the context of the current conversation. Earlier messages
+stay above a divider in the same chat.
 
 ## Writing and reading
 

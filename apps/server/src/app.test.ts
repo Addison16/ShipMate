@@ -635,20 +635,12 @@ describe.skipIf(!db)("Shipmate server", () => {
     await api("DELETE", `/api/conversations/${conv.id}`);
   });
 
-  it("keeps one direct chat per crew member and can start it fresh", async () => {
-    const first = (
-      await api("POST", "/api/conversations", { kind: "direct", crewSlug: "galley", reuse: true })
-    ).json().conversation;
-    const again = (
-      await api("POST", "/api/conversations", { kind: "direct", crewSlug: "galley", reuse: true })
-    ).json().conversation;
+  it("keeps direct chats separate unless reuse is requested and resets only the open chat", async () => {
+    const target = { kind: "direct", crewSlug: "galley" };
+    const first = (await api("POST", "/api/conversations", target)).json().conversation;
+    const again = (await api("POST", "/api/conversations", { ...target, reuse: true })).json()
+      .conversation;
     expect(again.id).toBe(first.id);
-    // Without reuse, a new chat is still possible.
-    const other = (
-      await api("POST", "/api/conversations", { kind: "direct", crewSlug: "galley" })
-    ).json().conversation;
-    expect(other.id).not.toBe(first.id);
-    await api("DELETE", `/api/conversations/${other.id}`);
 
     const ws = await t.app.injectWS("/api/ws", { headers: { cookie: ownerCookie } });
     const events: ServerEvent[] = [];
@@ -670,6 +662,27 @@ describe.skipIf(!db)("Shipmate server", () => {
     const list = (await api("GET", "/api/conversations")).json().conversations;
     expect(list.find((c: { id: string }) => c.id === first.id).preview).toBe("Soup tonight.");
 
+    // New chat with the same agent must start empty, including the model's input.
+    const other = (await api("POST", "/api/conversations", { ...target, reuse: false })).json()
+      .conversation;
+    expect(other.id).not.toBe(first.id);
+    const history = async (id: string) =>
+      (await api("GET", `/api/conversations/${id}/messages`)).json().messages;
+    expect(await history(other.id)).toEqual([]);
+    let prompt = "";
+    answerBy(
+      t.faux,
+      ({ all }) => {
+        prompt = all;
+        return fauxAssistantMessage("Pancakes.");
+      },
+      1,
+    );
+    ws.send(JSON.stringify({ type: "send", conversationId: other.id, text: "Breakfast?" }));
+    await idleAfter(2);
+    expect(prompt).toContain("Breakfast?");
+    expect(prompt).not.toContain("Soup tonight.");
+
     const reset = await api("POST", `/api/conversations/${first.id}/reset`);
     expect(reset.statusCode).toBe(200);
     expect(reset.json().message).toMatchObject({
@@ -682,9 +695,9 @@ describe.skipIf(!db)("Shipmate server", () => {
     // The next turn starts a new session; the messages before the reset stay.
     t.faux.setResponses([fauxAssistantMessage("Hello again.")]);
     ws.send(JSON.stringify({ type: "send", conversationId: first.id, text: "Hi" }));
-    await idleAfter(2);
+    await idleAfter(3);
     ws.terminate();
-    const messages = (await api("GET", `/api/conversations/${first.id}/messages`)).json().messages;
+    const messages = await history(first.id);
     expect(messages.map((m: { content: string }) => m.content)).toEqual([
       "Dinner?",
       "Soup tonight.",
@@ -692,6 +705,11 @@ describe.skipIf(!db)("Shipmate server", () => {
       "Hi",
       "Hello again.",
     ]);
+    expect((await history(other.id)).map((m: { content: string }) => m.content)).toEqual([
+      "Breakfast?",
+      "Pancakes.",
+    ]);
+    await api("DELETE", `/api/conversations/${other.id}`);
     const after = (await api("GET", "/api/conversations")).json().conversations;
     expect(after.find((c: { id: string }) => c.id === first.id).preview).toBe("Hello again.");
   });

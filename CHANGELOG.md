@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **New chat** asks who you want to talk to and starts a separate conversation every time. Choose a previous chat from the list to continue it.
+
 - Local replies default to 32 lookups with loop detection. ShipMate recalculates the maximum reply after tool changes and handles Basalt’s reported token allowance. [Release notes for v0.6.32](docs/releases/v0.6.32.md)
 
 - OpenCode runs local models, API-key agents and ChatGPT plan sessions. Existing Pi crew settings upgrade automatically and keep your model, permissions and chat history. [Release notes for v0.6.31](docs/releases/v0.6.31.md)

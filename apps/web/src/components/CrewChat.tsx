@@ -1,39 +1,32 @@
 import type { ConversationDto, CrewDto } from "@shipmate/core";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { api, errorMessage } from "../api.js";
+import { api } from "../api.js";
 import { useCrewName, useThemeText, useThemeWords } from "../appearance.js";
 import { useKeyboardInset } from "../lib/keyboard.js";
 import { href, navigate } from "../router.js";
 import { Avatar } from "./Avatar.js";
 import { Button, cx, ErrorText, focusRing } from "./ui.js";
 
-/** Crew members someone can talk to directly: active ones other than the Captain. */
-export function directCandidates(crew: CrewDto[]): CrewDto[] {
-  return crew.filter((m) => m.status === "active" && !m.captain);
-}
-
-/**
- * Open the person's chat with one crew member: their latest direct chat if there is one, so
- * talking to someone again continues where it left off, or a new one.
- */
-export async function openDirectChat(
-  slug: string,
-  onOpened: (c: ConversationDto) => void,
-): Promise<void> {
-  const { conversation } = await api.createConversation({
-    kind: "direct",
-    crewSlug: slug,
-    reuse: true,
-  });
-  onOpened(conversation);
+/** Choosing an agent always creates a conversation. Only history links reopen an existing ID. */
+export async function startNewChat(
+  target: CrewDto | "private",
+  onCreated?: (conversation: ConversationDto) => void,
+) {
+  const { conversation } = await api.createConversation(
+    target === "private"
+      ? { kind: "bridge", private: true }
+      : target.captain
+        ? { kind: "bridge" }
+        : { kind: "direct", crewSlug: target.slug, reuse: false },
+  );
+  onCreated?.(conversation);
   navigate(`/bridge/${conversation.id}`);
 }
 
-/** Crew slugs the person already has a direct chat with. */
-export function chattedWith(conversations: ConversationDto[] | null): Set<string> {
-  return new Set(
-    (conversations ?? []).flatMap((c) => (c.kind === "direct" && c.crewSlug ? [c.crewSlug] : [])),
-  );
+interface ChatChoices {
+  crew: CrewDto[];
+  opening: CrewDto | "private" | null;
+  onPick: (member: CrewDto) => void;
 }
 
 /** One crew member as a tappable row or card: avatar, name and what they do. */
@@ -92,62 +85,29 @@ function MemberButton({
   );
 }
 
-/**
- * The Bridge with no chat open: who you can talk to, one tap away. The Captain starts a new
- * bridge chat; any other crew member opens your chat with them.
- */
-export function ChatLanding({
-  crew,
-  conversations,
-  onNewBridge,
-  onOpened,
-  creating,
-}: {
-  crew: CrewDto[];
-  conversations: ConversationDto[] | null;
-  onNewBridge: () => void;
-  onOpened: (c: ConversationDto) => void;
-  creating: boolean;
-}) {
-  const [opening, setOpening] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** Shortcuts for starting a conversation from the desktop landing page. */
+export function ChatLanding({ crew, opening, onPick }: ChatChoices) {
   const words = useThemeWords();
-  const crewName = useCrewName();
   const t = useThemeText();
   const captain = crew.find((m) => m.captain);
-  const members = directCandidates(crew);
-  const talked = chattedWith(conversations);
-
-  async function open(slug: string) {
-    setOpening(slug);
-    setError(null);
-    try {
-      await openDirectChat(slug, onOpened);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setOpening(null);
-    }
-  }
+  const members = crew.filter((m) => !m.captain);
 
   return (
     <div className="mx-auto flex w-full max-w-2xl animate-fade-up flex-col gap-6 px-4 py-10">
       <div className="space-y-2">
         <h1 className="text-xl font-semibold tracking-tight">Who would you like to talk to?</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Ask {captain ? crewName(captain.name) : `your ${words.captain}`} and the right{" "}
-          {words.crewMember} is pulled in, or talk to one yourself. Each chat picks up where you
-          left off.
+          Choose someone to start a new chat, or open a previous conversation from the list.
         </p>
       </div>
       {captain && (
         <MemberButton
           card
           member={captain}
-          subtitle={`New chat · hands each job to the right ${words.crewMember}`}
-          busy={creating}
-          disabled={creating || opening !== null}
-          onClick={onNewBridge}
+          subtitle={`Hands each job to the right ${words.crewMember}`}
+          busy={opening === captain}
+          disabled={opening !== null}
+          onClick={() => onPick(captain)}
         />
       )}
       {members.length > 0 && (
@@ -161,16 +121,14 @@ export function ChatLanding({
                 key={m.slug}
                 card
                 member={m}
-                subtitle={talked.has(m.slug) ? `${t(m.role)} · continue chat` : t(m.role)}
-                busy={opening === m.slug}
-                disabled={creating || opening !== null}
-                onClick={() => void open(m.slug)}
+                busy={opening === m}
+                disabled={opening !== null}
+                onClick={() => onPick(m)}
               />
             ))}
           </div>
         </div>
       )}
-      <ErrorText>{error}</ErrorText>
       <a
         href={href("/crew")}
         className={cx(
@@ -184,54 +142,24 @@ export function ChatLanding({
   );
 }
 
-/**
- * Phones: the crew as a row of avatars above the chat list (the landing page needs the room a
- * phone doesn't have), so starting a chat with anyone is one tap.
- */
-export function CrewStrip({
-  crew,
-  creating,
-  onNewBridge,
-  onOpened,
-}: {
-  crew: CrewDto[];
-  creating: boolean;
-  onNewBridge: () => void;
-  onOpened: (c: ConversationDto) => void;
-}) {
-  const [opening, setOpening] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** One-tap shortcuts to new chats above the conversation list on phones. */
+export function CrewStrip({ crew, opening, onPick }: ChatChoices) {
   const crewName = useCrewName();
-  const captain = crew.find((m) => m.captain);
-  const people = [...(captain ? [captain] : []), ...directCandidates(crew)];
-  if (people.length < 2) return null;
-
-  async function open(m: CrewDto) {
-    if (m.captain) return onNewBridge();
-    setOpening(m.slug);
-    setError(null);
-    try {
-      await openDirectChat(m.slug, onOpened);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setOpening(null);
-    }
-  }
+  if (crew.length < 2) return null;
 
   return (
     <div className="md:hidden">
       <ul
-        aria-label="Talk to"
+        aria-label="New chat with"
         className="stagger -mx-3 flex snap-x gap-1 overflow-x-auto px-3 pt-1 [scrollbar-width:none]"
       >
-        {people.map((m) => (
+        {crew.map((m) => (
           <li key={m.slug} className="snap-start">
             <button
               type="button"
-              disabled={creating || opening !== null}
-              onClick={() => void open(m)}
-              title={`${m.captain ? "New chat" : "Chat"} with ${crewName(m.name)}`}
+              disabled={opening !== null}
+              onClick={() => onPick(m)}
+              title={`New chat with ${crewName(m.name)}`}
               className={cx(
                 "flex w-16 flex-col items-center gap-1 rounded-lg py-1.5 transition active:scale-95 disabled:opacity-60",
                 focusRing,
@@ -241,7 +169,7 @@ export function CrewStrip({
                 className={cx(
                   "rounded-full",
                   m.captain && "ring-2 ring-accent-500 ring-offset-2 dark:ring-offset-slate-900",
-                  opening === m.slug && "animate-pulse",
+                  opening === m && "animate-pulse",
                 )}
               >
                 <Avatar name={crewName(m.name)} size="lg" />
@@ -253,37 +181,33 @@ export function CrewStrip({
           </li>
         ))}
       </ul>
-      <ErrorText>{error}</ErrorText>
     </div>
   );
 }
 
-/** A searchable list of crew members to chat with, opened from the conversation list. */
+/** The same choices as the shortcuts, including the Captain, with keyboard search. */
 export function CrewPicker({
   open,
   onClose,
   crew,
-  conversations,
-  onOpened,
-}: {
+  opening,
+  onPick,
+  error,
+}: ChatChoices & {
   open: boolean;
   onClose: () => void;
-  crew: CrewDto[];
-  conversations: ConversationDto[] | null;
-  onOpened: (c: ConversationDto) => void;
+  error: string | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
-  const [opening, setOpening] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const keyboard = useKeyboardInset(open);
   const t = useThemeText();
-  const talked = chattedWith(conversations);
+  const crewName = useCrewName();
   const q = query.trim().toLowerCase();
-  const shown = directCandidates(crew).filter((m) =>
-    `${m.name} ${m.role} ${m.slug}`.toLowerCase().includes(q),
+  const shown = crew.filter((m) =>
+    `${crewName(m.name)} ${t(m.role)} ${m.slug}`.toLowerCase().includes(q),
   );
 
   useEffect(() => {
@@ -292,7 +216,6 @@ export function CrewPicker({
     if (open && !d.open) {
       setQuery("");
       setIndex(0);
-      setError(null);
       d.showModal();
       search.current?.focus();
     } else if (!open && d.open) {
@@ -300,18 +223,12 @@ export function CrewPicker({
     }
   }, [open]);
 
-  async function pick(slug: string) {
-    setOpening(slug);
-    setError(null);
-    try {
-      await openDirectChat(slug, onOpened);
-      onClose();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setOpening(null);
-    }
-  }
+  useEffect(() => {
+    if (open)
+      dialog.current
+        ?.querySelector(`[data-index="${index}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [open, index]);
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -321,7 +238,7 @@ export function CrewPicker({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const m = shown[Math.min(index, shown.length - 1)];
-      if (m && opening === null) void pick(m.slug);
+      if (m && opening === null) onPick(m);
     }
   }
 
@@ -348,7 +265,7 @@ export function CrewPicker({
         <div className="shrink-0 space-y-3 border-b border-slate-200 p-4 dark:border-slate-800">
           <div className="flex items-center justify-between gap-2">
             <h2 id="crew-picker-title" className="text-sm font-semibold">
-              {t("Chat with a crew member")}
+              Who would you like to talk to?
             </h2>
             <Button size="sm" variant="ghost" aria-label="Close" onClick={onClose}>
               ✕
@@ -370,7 +287,7 @@ export function CrewPicker({
             onKeyDown={onKeyDown}
             placeholder="Find by name or role"
             className={cx(
-              "w-full rounded-md border border-control bg-white px-3 py-2 text-sm dark:bg-slate-950",
+              "w-full rounded-md border border-control bg-white px-3 py-2 text-base sm:text-sm dark:bg-slate-950",
               focusRing,
             )}
           />
@@ -385,25 +302,26 @@ export function CrewPicker({
           ) : (
             <ul className="space-y-0.5">
               {shown.map((m, i) => (
-                <li key={m.slug}>
+                <li key={m.slug} data-index={i}>
                   <MemberButton
                     member={m}
-                    subtitle={talked.has(m.slug) ? `${t(m.role)} · continue chat` : t(m.role)}
-                    busy={opening === m.slug}
+                    busy={opening === m}
                     disabled={opening !== null}
                     active={i === index}
-                    onClick={() => void pick(m.slug)}
+                    onClick={() => onPick(m)}
                   />
                 </li>
               ))}
             </ul>
           )}
-          <div className="px-2.5">
+        </div>
+        {error && (
+          <div className="shrink-0 px-4 pb-2">
             <ErrorText>{error}</ErrorText>
           </div>
-        </div>
+        )}
         <p className="border-t border-slate-200 px-4 py-2.5 text-xs max-sm:hidden text-slate-500 dark:border-slate-800 dark:text-slate-400">
-          {t("↑ ↓ to choose, Enter to open. Each crew member keeps one chat with you.")}
+          ↑ ↓ to choose, Enter to start a new chat.
         </p>
       </div>
     </dialog>

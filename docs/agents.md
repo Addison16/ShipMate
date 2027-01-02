@@ -19,8 +19,8 @@ Watches and Shipyard. They are the same things; this guide uses the plain words.
 
 ## The Assistant
 
-The Assistant (stock name "Captain"; rename it in Settings → General) is the agent you chat
-with by default. It:
+The Assistant appears first in **New chat**. Its original name is Captain, and you can rename
+it in **Settings → General**. Here’s what it can do.
 
 - **Hands work out.** It gives a job to the cheapest agent that fits, as a background task with
   a card in the chat, so you can keep chatting while it runs. When the agent finishes, the
@@ -81,9 +81,12 @@ Every agent is a folder under `/data/crew/<name>` with two files (plus its memor
   use it).
 - `CREW.md`: its personality and instructions, in plain words.
 
-Edit them on the agent's page or on disk; both stay in sync. Each agent keeps one direct chat
-with each person, so talking to it again carries on where you left off. **Start fresh** (or
-typing `/new`) makes it forget the chat so far while keeping the messages on screen.
+You can edit both files on the agent's page or on disk. Changes stay in sync.
+
+Choose **New chat** on the agent's page to start a separate conversation. You can have several
+chats with the same agent, each with its own messages and draft. Open an earlier chat from the
+list to continue it. **Start fresh** (or `/new`) resets the context within that chat and leaves
+the messages on screen. The agent's saved [memory](#memory) still applies across chats.
 
 An agent can be shared with the whole household or private to the person who made it (and
 admins).

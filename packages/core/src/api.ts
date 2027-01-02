@@ -2027,6 +2027,12 @@ export interface SavedPromptDto {
 
 // ---------- built-in web search ----------
 
+/** Owner-managed routing of Shipmate's web tools. Agent IDs are crew slugs. */
+export interface WebVpnSettingsDto {
+  mode: "off" | "all" | "selected";
+  agents: string[];
+}
+
 export type WebSearchSource = "duckduckgo" | "searxng" | "off";
 export interface WebSearchSettingsDto {
   /**

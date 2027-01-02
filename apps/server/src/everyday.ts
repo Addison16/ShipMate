@@ -23,6 +23,7 @@ import type { ListService } from "./services/lists.js";
 import { hasAny, householdLines, type ProfileService, profileLines } from "./services/profiles.js";
 import { formatForecast, type WeatherService } from "./services/weather.js";
 import type { WebService } from "./services/web.js";
+import type { WebVpnService } from "./services/web-vpn.js";
 
 /** Build trusted offsets here. Document contents may themselves contain headings
  * or forged page labels and must never decide which page a value belongs to. */
@@ -56,6 +57,7 @@ export class EverydayTools {
       profiles: ProfileService;
       weather: WeatherService;
       web: WebService;
+      webVpn?: WebVpnService;
     },
   ) {
     this.people = new PeopleSettings(deps.db, deps.profiles);
@@ -69,7 +71,7 @@ export class EverydayTools {
     return [
       ...listTools(this.#listHost(user, crew)),
       ...documentTools(this.#documentHost(user)),
-      ...webTools(this.#webHost(), {
+      ...webTools(this.#webHost(crew.slug), {
         search: this.deps.web.snapshot.source !== "off",
         read: this.deps.web.snapshot.readPages,
       }),
@@ -156,17 +158,24 @@ export class EverydayTools {
     return out.join("\n");
   }
 
-  get researchWeb(): Pick<WebService, "search" | "read"> | undefined {
+  #forAgent(slug: string) {
+    const { web, webVpn } = this.deps;
+    return webVpn?.forAgent(slug, web) ?? web;
+  }
+
+  researchWeb(slug: string): Pick<WebService, "search" | "read"> | undefined {
     const { web } = this.deps;
-    return web.snapshot.source !== "off" && web.snapshot.readPages ? web : undefined;
+    return web.snapshot.source !== "off" && web.snapshot.readPages
+      ? this.#forAgent(slug)
+      : undefined;
   }
 
-  readSource(url: string, signal?: AbortSignal) {
-    return this.#webHost().read(url, 0, undefined, undefined, signal);
+  readSource(slug: string, url: string, signal?: AbortSignal) {
+    return this.#webHost(slug).read(url, 0, undefined, undefined, signal);
   }
 
-  #webHost(): WebHost {
-    const web = this.deps.web;
+  #webHost(slug: string): WebHost {
+    const web = this.#forAgent(slug);
     return {
       search: async (query) => {
         const results = await web.search(query);

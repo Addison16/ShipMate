@@ -6,6 +6,8 @@ published as `ghcr.io/addison16/shipmate:<version>` (plus `:<major>.<minor>`, `:
 
 ## Unreleased
 
+- **Web VPN** routes Shipmate’s browser, web search and page reader through a dedicated VPN for selected agents or the whole crew. [Release notes for v0.6.34](docs/releases/v0.6.34.md)
+
 - **New chat** asks who you want to talk to and starts a separate conversation every time. Choose a previous chat from the list to continue it. [Release notes for v0.6.33](docs/releases/v0.6.33.md)
 
 - Local replies default to 32 lookups with loop detection. ShipMate recalculates the maximum reply after tool changes and handles Basalt’s reported token allowance. [Release notes for v0.6.32](docs/releases/v0.6.32.md)

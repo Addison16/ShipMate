@@ -1,0 +1,53 @@
+name: shipmate-web-vpn
+services:
+  gateway:
+    image: qmcgaw/gluetun@sha256:0d0967e284defb6057872de46664cbad03ab10de0eada59752bf60bcbbe9a4de
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun:/dev/net/tun]
+    env_file: ./vpn.env
+    environment:
+      FIREWALL: "on"
+      VPN_INTERFACE: tun0
+      HEALTH_SERVER_ADDRESS: 127.0.0.1:9999
+      HTTP_CONTROL_SERVER_ADDRESS: 127.0.0.1:8000
+      PUBLICIP_ENABLED: "off"
+    restart: unless-stopped
+
+  search:
+    image: searxng/searxng@sha256:2ed146987413cda5e82eda3406d5d4e037a5adb2b7b8ab6d43a116761412c3b1
+    network_mode: service:gateway
+    depends_on:
+      gateway: { condition: service_healthy, restart: true }
+    environment:
+      GRANIAN_HOST: "127.0.0.1"
+      GRANIAN_PORT: "8080"
+    entrypoint: ["/bin/sh", "/search.sh"]
+    volumes:
+      - ./search.sh:/search.sh:ro
+    tmpfs:
+      - /etc/searxng
+      - /var/cache/searxng
+    restart: unless-stopped
+
+  worker:
+    container_name: shipmate-web-vpn
+    build:
+      context: .
+      args:
+        SHIPMATE_IMAGE: ${SHIPMATE_IMAGE:-ghcr.io/addison16/shipmate:latest}
+    network_mode: service:gateway
+    depends_on:
+      gateway: { condition: service_healthy, restart: true }
+    environment:
+      SHIPMATE_WEB_WORKER: "1"
+      HOME: /tmp
+    user: "1500:1500"
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=1g
+      - /data:mode=0700,size=1m
+    shm_size: 512mb
+    restart: unless-stopped

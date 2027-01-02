@@ -78,6 +78,7 @@ export interface CodexCliRunOptions {
    * codexSandboxWorks). The caller isolates the run another way, e.g. with `runAs`.
    */
   unsandboxed?: boolean;
+  disableNativeWeb?: boolean;
   /** Run the CLI as this Linux user (Shipmate itself runs as root in Docker). */
   runAs?: { uid: number; gid: number };
   /** Defaults to codexCliBin(). */
@@ -105,13 +106,21 @@ export const CODEX_PERMISSION_PROFILE = "shipmate";
 export function codexCliArgs(
   options: Pick<
     CodexCliRunOptions,
-    "cwd" | "instructions" | "resume" | "model" | "settings" | "mcp" | "unsandboxed"
+    | "cwd"
+    | "instructions"
+    | "resume"
+    | "model"
+    | "settings"
+    | "mcp"
+    | "unsandboxed"
+    | "disableNativeWeb"
   > & {
     /** More folders Codex may read, e.g. where the codex binary is installed. */
     readable?: string[];
   },
 ): string[] {
   const args = ["exec", "--json", "--skip-git-repo-check"];
+  if (options.disableNativeWeb) args.push("-c", 'web_search="disabled"');
   const sandbox = options.unsandboxed
     ? "danger-full-access"
     : (options.settings?.sandbox ?? "read-only");

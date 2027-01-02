@@ -8,6 +8,7 @@ import { eq, like } from "drizzle-orm";
 import { HttpError } from "../auth.js";
 import type { CrewService } from "./crew.js";
 import type { GoogleClient, GoogleOAuthService } from "./google-oauth.js";
+import { type WebVpnService, workerArgs } from "./web-vpn.js";
 
 /** Vault ref for one MCP server secret, e.g. `mcp:github:GITHUB_PERSONAL_ACCESS_TOKEN`. */
 export const mcpSecretRef = (serverId: string, env: string) => `mcp:${serverId}:${env}`;
@@ -26,6 +27,7 @@ export class McpService {
     private readonly crew: CrewService,
     private readonly enabled: boolean,
     private readonly google?: GoogleOAuthService,
+    readonly webVpn?: WebVpnService,
   ) {}
 
   get isEnabled() {
@@ -163,6 +165,7 @@ export class McpService {
 
   async serversFor(
     crew: CrewFolder,
+    useVpn = this.webVpn?.uses(crew.slug) ?? false,
   ): Promise<{ servers: Record<string, McpServerConfig>; skipped: string[] }> {
     const servers: Record<string, McpServerConfig> = {};
     const skipped: string[] = [];
@@ -178,6 +181,17 @@ export class McpService {
       }
       if (entry.tier !== "core" && !installed.has(id)) {
         skipped.push(`${id} (not installed)`);
+        continue;
+      }
+      if (useVpn && !entry.custom && (id === "browser" || id === "fetch" || id === "web-search")) {
+        servers[id] = {
+          command: "docker",
+          args: workerArgs(id),
+          env: {},
+          exposure: "direct",
+          description: entry.description,
+          ...(id === "browser" ? { timeout: 180 } : {}),
+        };
         continue;
       }
       const env: Record<string, string> = {};

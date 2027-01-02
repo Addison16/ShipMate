@@ -240,7 +240,7 @@ export class WebService {
   readonly #lookup: (host: string) => Promise<string[]>;
 
   constructor(
-    private readonly settings: SettingsService,
+    private readonly settings: Pick<SettingsService, "getJson" | "setJson">,
     deps: WebDeps = {},
   ) {
     this.#fetch = deps.fetch ?? fetch;

@@ -39,6 +39,7 @@ export interface CliStream {
 }
 
 export interface CliTurnInput {
+  webVpn?: boolean;
   /** The same user-scoped index for each CLI, prepared by the Bridge. */
   memoryIndex: string;
   user: UserRow;
@@ -231,6 +232,7 @@ export class ClaudeCliTurns {
         appendSystemPrompt: this.#systemPrompt(input),
         ...(resume ? { resume } : {}),
         ...(input.mcpConfig ? { mcpConfig: input.mcpConfig } : {}),
+        ...(input.webVpn ? { disableNativeWeb: true } : {}),
         ...(workspace
           ? { settingsJson: withWorkspaceGuard(input.settingsJson, workspace.dir) }
           : full

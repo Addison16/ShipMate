@@ -208,6 +208,9 @@ const PRIVATE_CHAT_NOTE =
 /** Apps `publish_app` may put on one reply. */
 const MAX_APPS_PER_REPLY = 4;
 
+const WEB_VPN_NOTE =
+  "Use only Shipmate's available browser, search_web and read_web_page tools for web access, including assigned VPN-routed web MCP tools. If they are unavailable, report it. Never retry via a shell, another agent or an outside web tool.";
+
 /** Where replies are read in the web app, which runs apps written in a reply. */
 const APP_SURFACES = new Set(["web", "task", "watch"]);
 
@@ -299,6 +302,7 @@ const HIDDEN_TOOL_CHIPS = new Set([
 
 /** Everything a cached session's tools need from the turn in progress. */
 interface TurnContext {
+  webVpn?: boolean;
   servers?: HostTools | undefined;
   captain: CaptainHost;
   crew: CrewHost;
@@ -2727,7 +2731,7 @@ export class Bridge {
           intent.restricted || !!options.prior?.restricted || !!prior?.restricted,
           prior,
           {
-            web: this.#everyday?.researchWeb,
+            web: this.#everyday?.researchWeb(folder.slug),
             attachments: options.attached,
             pageRead: (url, excerpt) => {
               if (turn?.research?.requireSource)
@@ -2837,10 +2841,11 @@ export class Bridge {
       // The crew member's installed MCP servers run inside Claude Code, behind the same
       // approvals. Codex, Cursor and Gemini have no hook to ask Shipmate first, so they get only
       // Shipmate's tools.
+      const webVpn = this.deps.mcp.webVpn?.uses(folder.slug) ?? false;
       const mcp =
         options.consultFor || codex || cursor || gemini
           ? { servers: {}, skipped: [] as string[] }
-          : await this.deps.mcp.serversFor(folder);
+          : await this.deps.mcp.serversFor(folder, webVpn);
       // Claude Code works in a Shipyard project with its own file tools and Shipmate's sandboxed
       // shell (see ClaudeCliTurns). The other CLIs refuse project work in their own turns.
       if (conv.projectId && !(codex || cursor || gemini) && !this.#workspaces) {
@@ -2909,6 +2914,7 @@ export class Bridge {
           ]
         : [
             ...(await this.#crewContext(user, folder, isCaptain, grant !== undefined)),
+            ...(webVpn ? [WEB_VPN_NOTE] : []),
             ...(await this.#themeContext(user)),
             ...(servers && grant ? [HOST_NOTE] : []),
             ...(fullAccess && grant ? [this.#fullAccessNote("claude-code")] : []),
@@ -2974,6 +2980,7 @@ export class Bridge {
             emit,
             record: (...args) => this.#recordUsage(run, ...args),
             ...(grant ? { mcp: grant.http } : {}),
+            webVpn,
             addImage: showPicture,
             context,
             oneOff: options.consultFor !== undefined,
@@ -3018,6 +3025,7 @@ export class Bridge {
           emit,
           record: (...args) => this.#recordUsage(run, ...args),
           ...(grant ? { mcpConfig: grant.mcpConfig } : {}),
+          webVpn,
           ...(grant?.settingsJson ? { settingsJson: grant.settingsJson } : {}),
           ...(grant ? { mcpServers: Object.keys(mcp.servers) } : {}),
           ...(workspace ? { workspace: { dir: workspace.dir, prompt: workspace.prompt } } : {}),
@@ -3560,7 +3568,7 @@ export class Bridge {
               } as const;
               this.emit(user.id, { ...event, phase: "start" });
               const page = await this.#everyday
-                .readSource(url, run.assistance?.signal)
+                .readSource(folder.slug, url, run.assistance?.signal)
                 .catch(() => "");
               turn.evidence.record("read_web_page", !page, page);
               this.emit(user.id, { ...event, phase: "end", isError: !page });
@@ -3978,14 +3986,17 @@ export class Bridge {
     const consultFor = mode && "consultFor" in mode ? mode.consultFor : undefined;
     const helperId = mode && "helper" in mode ? mode.helper : undefined;
     const key = sessionKey(folder.slug, mode);
+    // A cached session owns its MCP processes. Recreate them when this agent changes routes.
+    const webVpn = this.deps.mcp.webVpn?.uses(folder.slug) ?? false;
     if (
+      run.hosts.get(key)?.webVpn !== webVpn ||
       run.hosts.get(key)?.servers?.manage !== context.servers?.manage ||
       run.hosts.get(key)?.servers?.hostSsh !== context.servers?.hostSsh
     ) {
       run.sessions.get(key)?.dispose();
       run.sessions.delete(key);
     }
-    run.hosts.set(key, context);
+    run.hosts.set(key, { ...context, webVpn });
     const existing = run.sessions.get(key);
     if (existing) return existing;
     const acting: ActingUser = { id: user.id, displayName: user.displayName, role: user.role };
@@ -4054,7 +4065,7 @@ export class Bridge {
       use: (id) => current().theme.use(id),
     };
     const skills = this.deps.skills;
-    const { servers, skipped } = await this.deps.mcp.serversFor(folder);
+    const { servers, skipped } = await this.deps.mcp.serversFor(folder, webVpn);
     const { model, missing } = await this.#model(folder);
     if (missing && !helperId) {
       // Say so instead of quietly answering on another model (a plan that rejects it, say).
@@ -4137,6 +4148,7 @@ export class Bridge {
       approvals: () => current().approvals,
       appendSystemPrompt: [
         await this.#context(user, folder, memory, isCaptain, skipped),
+        ...(webVpn ? [WEB_VPN_NOTE] : []),
         ...(this.#everyday ? [await this.#everyday.context(user)] : []),
         ...(consultFor
           ? [

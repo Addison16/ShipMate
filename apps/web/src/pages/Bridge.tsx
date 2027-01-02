@@ -37,7 +37,7 @@ import {
   ChatLanding,
   CrewPicker,
   CrewStrip,
-  directCandidates,
+  startNewChat,
   useDraft,
 } from "../components/CrewChat.js";
 import { NavIcon } from "../components/icons.js";
@@ -172,7 +172,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
   const crew = useResource(() => api.listCrew().then((r) => r.crew));
   const models = useModelResource(() => api.listModels().then((r) => r.models));
   const [createError, setCreateError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [opening, setOpening] = useState<CrewDto | "private" | null>(null);
   const [picking, setPicking] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const search = useConversationSearch();
@@ -213,42 +213,32 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
   const tasks = useTasks();
   const task = conversationId && !current ? taskInChat(tasks, conversationId) : null;
 
-  async function createBridge(isPrivate = false) {
-    setCreating(true);
+  async function createChat(target: CrewDto | "private") {
+    if (opening !== null) return;
+    setOpening(target);
     setCreateError(null);
     try {
-      const { conversation } = await api.createConversation({
-        kind: "bridge",
-        ...(isPrivate ? { private: true } : {}),
+      await startNewChat(target, (conversation) => {
+        // Keep pinned chats first and make the new chat visible even after a search.
+        const list = conversations.data ?? [];
+        const at = list.findIndex((c) => !c.pinned);
+        const i = at < 0 ? list.length : at;
+        conversations.setData([...list.slice(0, i), conversation, ...list.slice(i)]);
+        search.setQuery("");
+        setPicking(false);
       });
-      opened(conversation);
-      navigate(`/bridge/${conversation.id}`);
     } catch (err) {
       setCreateError(errorMessage(err));
     } finally {
-      setCreating(false);
+      setOpening(null);
     }
   }
 
-  /** Put a just-opened conversation at the top of the list (once). */
-  /**
-   * Show a just-opened conversation in the list. A reopened one stays where it is (keeping its
-   * preview, which only the list carries); a new one goes first after the pinned ones.
-   */
-  function opened(conversation: ConversationDto) {
-    const list = conversations.data ?? [];
-    if (list.some((x) => x.id === conversation.id)) {
-      conversations.setData(
-        list.map((x) => (x.id === conversation.id ? { ...conversation, preview: x.preview } : x)),
-      );
-      return;
-    }
-    const at = list.findIndex((x) => !x.pinned);
-    const i = at < 0 ? list.length : at;
-    conversations.setData([...list.slice(0, i), conversation, ...list.slice(i)]);
-  }
-
-  const canDirect = directCandidates(crewList).length > 0;
+  const choices = {
+    crew: crewList.filter((m) => m.status === "active"),
+    opening,
+    onPick: createChat,
+  };
   // An app stops with its chat when the chat is deleted or ended here. (Not being in the chat
   // list proves nothing: task chats and chats from other places are not in it.)
   const stopChat = useRunningApps()?.stopChat;
@@ -277,31 +267,31 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
             aria-label="Conversations"
           >
             <div className="space-y-2 border-b border-slate-200 p-3 dark:border-slate-800">
-              <div className="flex gap-2">
-                <Button
-                  variant="primary"
-                  className="flex-1"
-                  disabled={creating}
-                  onClick={() => void createBridge()}
-                >
-                  New chat
-                </Button>
-                {canDirect && (
-                  <Button
-                    disabled={creating}
-                    title="Chat with one of them yourself"
-                    aria-haspopup="dialog"
-                    onClick={() => setPicking(true)}
-                  >
-                    Chat with…
+              <Button
+                variant="primary"
+                className="w-full"
+                disabled={opening !== null || !crew.data}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setCreateError(null);
+                  setPicking(true);
+                }}
+              >
+                New chat
+              </Button>
+              {crew.error && (
+                <div>
+                  <ErrorText>{crew.error}</ErrorText>
+                  <Button size="sm" onClick={() => void crew.reload()}>
+                    Try again
                   </Button>
-                )}
-              </div>
+                </div>
+              )}
               <button
                 type="button"
-                disabled={creating}
+                disabled={opening !== null}
                 title="Deleted when you end it or after an hour without use. Agents cannot save anything from it."
-                onClick={() => void createBridge(true)}
+                onClick={() => void createChat("private")}
                 className={cx(
                   "flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
                   focusRing,
@@ -310,13 +300,8 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
                 <LockGlyph />
                 Private chat
               </button>
-              <ErrorText>{createError}</ErrorText>
-              <CrewStrip
-                crew={crewList}
-                creating={creating}
-                onNewBridge={() => void createBridge()}
-                onOpened={opened}
-              />
+              {!picking && <ErrorText>{createError}</ErrorText>}
+              <CrewStrip {...choices} />
               <RunningAppsList
                 chatTitle={(id) => {
                   const c = conversations.data?.find((x) => x.id === id);
@@ -449,13 +434,7 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
               />
             ) : (
               <div className="relative min-h-0 flex-1 overflow-y-auto">
-                <ChatLanding
-                  crew={crewList}
-                  conversations={conversations.data}
-                  creating={creating}
-                  onNewBridge={() => void createBridge()}
-                  onOpened={opened}
-                />
+                <ChatLanding {...choices} />
               </div>
             )}
           </section>
@@ -463,11 +442,13 @@ export function BridgePage({ conversationId }: { conversationId: string | null }
         </ChatLayout>
       </SidePanelProvider>
       <CrewPicker
+        {...choices}
         open={picking}
-        onClose={() => setPicking(false)}
-        crew={crewList}
-        conversations={conversations.data}
-        onOpened={opened}
+        error={createError}
+        onClose={() => {
+          setPicking(false);
+          setCreateError(null);
+        }}
       />
     </div>
   );
@@ -1455,9 +1436,7 @@ function Thread({
                   )
                 }
                 title={
-                  member && direct
-                    ? `This is your chat with ${crewName(member.name)}`
-                    : "No messages yet"
+                  member && direct ? `New chat with ${crewName(member.name)}` : "No messages yet"
                 }
               >
                 {member && direct

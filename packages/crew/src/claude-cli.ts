@@ -109,6 +109,7 @@ export interface ClaudeCliRunOptions {
    * `--mcp-config` servers start (not the repo's `.mcp.json`).
    */
   lockdown?: { disallowedTools: string[] };
+  disableNativeWeb?: boolean;
   /** Defaults to claudeCliBin(). */
   bin?: string;
   /** Defaults to process.env without Shipmate's own secrets (see childEnv). */
@@ -121,7 +122,13 @@ export interface ClaudeCliRunOptions {
 export function claudeCliArgs(
   options: Pick<
     ClaudeCliRunOptions,
-    "appendSystemPrompt" | "resume" | "settings" | "mcpConfig" | "settingsJson" | "lockdown"
+    | "appendSystemPrompt"
+    | "resume"
+    | "settings"
+    | "mcpConfig"
+    | "settingsJson"
+    | "lockdown"
+    | "disableNativeWeb"
   >,
 ): string[] {
   const s = options.settings ?? {};
@@ -135,16 +142,19 @@ export function claudeCliArgs(
     s.permissionMode ?? "dontAsk",
   ];
   if (s.model) args.push("--model", s.model);
-  if (s.allowedTools?.length) args.push("--allowedTools", s.allowedTools.join(","));
+  const allowed = options.disableNativeWeb
+    ? s.allowedTools?.filter((tool) => !/^Web(Search|Fetch)\b/.test(tool))
+    : s.allowedTools;
+  if (allowed?.length) args.push("--allowedTools", allowed.join(","));
   if (options.appendSystemPrompt) args.push("--append-system-prompt", options.appendSystemPrompt);
   if (options.mcpConfig) args.push("--mcp-config", options.mcpConfig);
   if (options.settingsJson) args.push("--settings", options.settingsJson);
   if (options.lockdown) {
     args.push("--setting-sources", "user", "--strict-mcp-config");
-    if (options.lockdown.disallowedTools.length) {
-      args.push("--disallowedTools", options.lockdown.disallowedTools.join(","));
-    }
   }
+  const denied = [...(options.lockdown?.disallowedTools ?? [])];
+  if (options.disableNativeWeb) denied.push("WebSearch", "WebFetch");
+  if (denied.length) args.push("--disallowedTools", denied.join(","));
   if (options.resume) args.push("--resume", options.resume);
   return args;
 }

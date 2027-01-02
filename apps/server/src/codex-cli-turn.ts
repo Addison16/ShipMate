@@ -258,6 +258,7 @@ export class CodexCliTurns {
           ...(resume ? { resume } : {}),
           ...(model ? { model } : {}),
           ...(input.mcp ? { mcp: input.mcp } : {}),
+          ...(input.webVpn ? { disableNativeWeb: true } : {}),
           settings,
           signal: controller.signal,
           onEvent,

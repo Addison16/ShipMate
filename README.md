@@ -122,6 +122,12 @@ A [cloud reviewer](docs/local-models.md#choosing-a-reviewer) is opt-in. It recei
 request, draft, and selected evidence. For local-only use, also check backup models,
 web search, and any external tools you connect.
 
+## Optional Web VPN
+
+Route browser sessions, web searches and page reads through a VPN for all agents or a
+selection. [Set up the Docker worker](docs/web-vpn.md), then choose **Settings → General →
+Web VPN**. Model connections and other tools keep their usual routes.
+
 ## Versions and updates
 
 - `:latest` tracks stable releases. To pin a version, take a [release tag](https://github.com/Addison16/ShipMate/tags)

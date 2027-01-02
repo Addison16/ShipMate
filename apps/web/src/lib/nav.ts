@@ -342,6 +342,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: [
       "captain",
       "web search",
+      "web vpn",
       "searxng",
       "internet",
       "coordinator",

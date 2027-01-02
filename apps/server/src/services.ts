@@ -59,6 +59,7 @@ import { UsageService } from "./services/usage.js";
 import { WatchService } from "./services/watches.js";
 import { WeatherService } from "./services/weather.js";
 import { type WebDeps, WebService } from "./services/web.js";
+import { WebVpnService } from "./services/web-vpn.js";
 import { DockerClient, endpointFromEnv } from "./shipyard/docker.js";
 import { ShipyardService } from "./shipyard/service.js";
 import type { SlackPort } from "./slack/port.js";
@@ -103,6 +104,7 @@ export interface Services {
   apiKeys: ApiKeyService;
   chatImport: ChatImportService;
   web: WebService;
+  webVpn: WebVpnService;
   profiles: ProfileService;
   crewBundles: CrewBundleService;
   push: PushService;
@@ -170,7 +172,9 @@ export async function createServices(
     credentialsDir: join(config.dirs.mcp, "google"),
     fetch: options.googleFetch,
   });
-  const mcp = new McpService(db, vault, crew, config.SHIPMATE_MCP === "on", google);
+  const webVpn = new WebVpnService(settings);
+  await webVpn.load();
+  const mcp = new McpService(db, vault, crew, config.SHIPMATE_MCP === "on", google, webVpn);
   const usage = new UsageService(db);
   const audit = new AuditService(db);
   const skills = new SkillService(config.dirs.root, crew);
@@ -240,6 +244,7 @@ export async function createServices(
       lists,
       documents,
       web,
+      webVpn,
       profiles,
       weather: options.weather ?? new WeatherService(),
     }),
@@ -451,6 +456,7 @@ export async function createServices(
     apiKeys: new ApiKeyService({ db, bridge, crew }),
     chatImport: new ChatImportService(db),
     web,
+    webVpn,
     profiles,
     crewBundles: new CrewBundleService({ crew, settings, providers, mcp, skills }),
     starters: new StarterService(config.TEMPLATES_DIR, crew, mcp, watches),

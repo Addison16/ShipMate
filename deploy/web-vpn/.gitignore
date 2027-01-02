@@ -1,0 +1,8 @@
+*
+!.gitignore
+!.gitattributes
+!.dockerignore
+!Dockerfile
+!compose.yml
+!vpn.env.example
+!search.sh
